@@ -1,4 +1,5 @@
-import type { Request, Response } from 'express'
+import type { Context } from 'hono'
+import type { AppEnv } from '../types/context.js'
 import { response } from '../utils/response.js'
 import { AppError } from '../utils/AppError.js'
 import * as documentsService from '../services/documents.service.js'
@@ -10,9 +11,10 @@ import {
 } from '../utils/resourceAccess.js'
 import type { UserType } from '@prisma/client'
 
-const requireFile = (req: Request) => {
-  if (!req.file) throw new AppError('No file uploaded', 400, 'NO_FILE_400')
-  return req.file
+const requireFile = (c: Context<AppEnv>) => {
+  const file = c.get('uploadedFile')
+  if (!file) throw new AppError('No file uploaded', 400, 'NO_FILE_400')
+  return file
 }
 
 type EntityConfig = {
@@ -44,11 +46,12 @@ const ENTITY_CONFIGS: Record<string, EntityConfig> = {
 }
 
 function buildEntityHandlers(config: EntityConfig) {
-  const upload = async (req: Request, res: Response): Promise<void> => {
-    const entityId = (req.validated.params as Record<string, string>)[config.paramName]
-    await config.assertAccess(req.user!.type, req.user!.userId, entityId)
-    const file = requireFile(req)
-    const { category } = req.validated.body as { category: string }
+  const upload = async (c: Context<AppEnv>): Promise<Response> => {
+    const entityId = (c.get('validatedParams') as Record<string, string>)[config.paramName]
+    const user = c.get('user')
+    await config.assertAccess(user.type, user.userId, entityId)
+    const file = requireFile(c)
+    const { category } = c.get('validatedBody') as { category: string }
 
     const doc = await documentsService.createDocument(file, {
       entityId,
@@ -57,15 +60,16 @@ function buildEntityHandlers(config: EntityConfig) {
       relationField: config.relationField,
       relationId: entityId,
     })
-    response(res, 201, 'Document uploaded successfully', await documentsService.serializeDocument(doc))
+    return response(c, 201, 'Document uploaded successfully', await documentsService.serializeDocument(doc))
   }
 
-  const list = async (req: Request, res: Response): Promise<void> => {
-    const entityId = (req.validated.params as Record<string, string>)[config.paramName]
-    await config.assertAccess(req.user!.type, req.user!.userId, entityId)
+  const list = async (c: Context<AppEnv>): Promise<Response> => {
+    const entityId = (c.get('validatedParams') as Record<string, string>)[config.paramName]
+    const user = c.get('user')
+    await config.assertAccess(user.type, user.userId, entityId)
     const docs = await documentsService.getDocumentsByEntity(entityId, config.entityType)
-    const serialized = await Promise.all(docs.map((d) => documentsService.serializeDocument(d)))
-    response(res, 200, 'Documents retrieved successfully', serialized)
+    const serialized = await Promise.all(docs.map((d: Parameters<typeof documentsService.serializeDocument>[0]) => documentsService.serializeDocument(d)))
+    return response(c, 200, 'Documents retrieved successfully', serialized)
   }
 
   return { upload, list }
@@ -82,11 +86,12 @@ export const getLecturerDocuments = lecturerHandlers.list
 export const uploadHeadLecturerDocument = headLecturerHandlers.upload
 export const getHeadLecturerDocuments = headLecturerHandlers.list
 
-export const deleteDocument = async (req: Request, res: Response): Promise<void> => {
-  const { documentId } = req.validated.params as { documentId: string }
+export const deleteDocument = async (c: Context<AppEnv>): Promise<Response> => {
+  const { documentId } = c.get('validatedParams') as { documentId: string }
+  const user = c.get('user')
   const doc = await documentsService.getDocumentById(documentId)
-  await assertCanAccessDocumentOwner(req.user!.type, req.user!.userId, doc.entityType, doc.entityId)
+  await assertCanAccessDocumentOwner(user.type, user.userId, doc.entityType, doc.entityId)
   await documentsService.removeStoredFile(doc)
   await documentsService.softDeleteDocument(documentId)
-  res.status(204).end()
+  return c.body(null, 204)
 }

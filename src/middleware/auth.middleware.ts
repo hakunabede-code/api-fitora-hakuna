@@ -1,12 +1,13 @@
-import type { Request, Response, NextFunction } from 'express'
+import { createMiddleware } from 'hono/factory'
+import type { UserType } from '@prisma/client'
 import { AppError } from '../utils/AppError.js'
 import { supabase } from '../config/supabase.js'
-import type { UserType } from '@prisma/client'
 import { isAccessTokenBlacklisted } from '../redis/accessTokenBlacklist.js'
 import { ensureDbUser } from '../services/authBootstrap.service.js'
+import type { AppEnv } from '../types/context.js'
 
-export const authenticate = async (req: Request, _res: Response, next: NextFunction) => {
-  const header = req.headers.authorization
+export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
+  const header = c.req.header('Authorization')
   if (!header?.startsWith('Bearer ')) {
     throw new AppError('Unauthorized', 401, 'UNAUTHORIZED_401')
   }
@@ -34,32 +35,34 @@ export const authenticate = async (req: Request, _res: Response, next: NextFunct
   }
 
   const name = dbUser.name ?? nameFromAuth ?? null
-  req.user = {
+  c.set('user', {
     userId: authUser.id,
     email: authUser.email ?? '',
     name,
     type: dbUser.type as UserType,
     status: dbUser.status,
     isEmailVerified: !!authUser.email_confirmed_at,
-  }
-  next()
-}
+  })
 
-export const authorize = (...roles: UserType[]) => {
-  return (req: Request, _res: Response, next: NextFunction) => {
-    if (!req.user) {
+  await next()
+})
+
+export const authorize = (...roles: UserType[]) =>
+  createMiddleware<AppEnv>(async (c, next) => {
+    const user = c.get('user')
+    if (!user) {
       throw new AppError('Unauthorized', 401, 'UNAUTHORIZED_401')
     }
-    if (!roles.includes(req.user.type as UserType)) {
+    if (!roles.includes(user.type)) {
       throw new AppError('You do not have permission to perform this action', 403, 'FORBIDDEN_403')
     }
-    next()
-  }
-}
+    await next()
+  })
 
-export const requireVerifiedEmail = (req: Request, _res: Response, next: NextFunction) => {
-  if (!req.user?.isEmailVerified) {
+export const requireVerifiedEmail = createMiddleware<AppEnv>(async (c, next) => {
+  const user = c.get('user')
+  if (!user?.isEmailVerified) {
     throw new AppError('Please verify your email first', 403, 'EMAIL_NOT_VERIFIED_403')
   }
-  next()
-}
+  await next()
+})

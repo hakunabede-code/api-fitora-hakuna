@@ -1,13 +1,17 @@
-import type { Request } from 'express'
+import type { Context } from 'hono'
 
-export const buildPagination = (req: Request, page: number, limit: number, total: number) => {
+export const buildPagination = (c: Context, page: number, limit: number, total: number) => {
   const totalPages = Math.ceil(total / limit) || 1
   const hasNext = page < totalPages
   const hasPrev = page > 1
-  const basePath = `${req.baseUrl}${req.path}`
+  const basePath = c.req.path
 
   const buildUrl = (p: number) => {
-    const params = new URLSearchParams(req.query as Record<string, string>)
+    const params = new URLSearchParams()
+    const query = c.req.query()
+    for (const [k, v] of Object.entries(query)) {
+      if (k !== 'page' && k !== 'limit') params.set(k, v)
+    }
     params.set('page', String(p))
     params.set('limit', String(limit))
     return `${basePath}?${params}`

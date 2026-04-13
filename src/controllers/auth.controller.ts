@@ -1,24 +1,25 @@
-import type { Request, Response } from 'express'
+import type { Context } from 'hono'
+import type { AppEnv } from '../types/context.js'
 import { response } from '../utils/response.js'
 import { AppError } from '../utils/AppError.js'
 import * as authService from '../services/auth.service.js'
-import { setRefreshCookie, clearRefreshCookie, readRefreshTokenFromRequest } from '../utils/cookies.js'
+import { setRefreshCookie, clearRefreshCookie, readRefreshTokenFromRequest, readRefreshTokenFromRequestOrBody } from '../utils/cookies.js'
 
-export const register = async (req: Request, res: Response): Promise<void> => {
-  const data = req.validated.body as { name: string; email: string; password: string; studentNumber?: string }
+export const register = async (c: Context<AppEnv>): Promise<Response> => {
+  const data = c.get('validatedBody') as { name: string; email: string; password: string; studentNumber?: string }
   const result = await authService.register(data)
-  response(res, 201, 'Registration successful. Please check your email to verify your account.', result)
+  return response(c, 201, 'Registration successful. Please check your email to verify your account.', result)
 }
 
-export const login = async (req: Request, res: Response): Promise<void> => {
-  const data = req.validated.body as { email: string; password: string }
+export const login = async (c: Context<AppEnv>): Promise<Response> => {
+  const data = c.get('validatedBody') as { email: string; password: string }
   const result = await authService.login(data)
-  setRefreshCookie(res, result.refreshToken)
-  response(res, 200, 'Login successful', { accessToken: result.accessToken, user: result.user })
+  setRefreshCookie(c, result.refreshToken)
+  return response(c, 200, 'Login successful', { accessToken: result.accessToken, user: result.user })
 }
 
-export const oauthSession = async (req: Request, res: Response): Promise<void> => {
-  const { refreshToken, oauthFlow, googleLinkConsent } = req.validated.body as {
+export const oauthSession = async (c: Context<AppEnv>): Promise<Response> => {
+  const { refreshToken, oauthFlow, googleLinkConsent } = c.get('validatedBody') as {
     refreshToken: string
     oauthFlow?: 'login' | 'link' | 'password'
     googleLinkConsent?: boolean
@@ -27,129 +28,131 @@ export const oauthSession = async (req: Request, res: Response): Promise<void> =
     const result = await authService.establishOAuthSession(refreshToken, oauthFlow ?? 'login', {
       googleLinkConsent: googleLinkConsent === true,
     })
-    setRefreshCookie(res, result.refreshToken)
-    response(res, 200, 'Session established', { accessToken: result.accessToken, user: result.user })
+    setRefreshCookie(c, result.refreshToken)
+    return response(c, 200, 'Session established', { accessToken: result.accessToken, user: result.user })
   } catch (e) {
     if (e instanceof AppError && e.errorCode === 'AUTH_EMAIL_CONFLICT_409') {
-      clearRefreshCookie(res)
+      clearRefreshCookie(c)
     }
     throw e
   }
 }
 
-export const loginHint = async (req: Request, res: Response): Promise<void> => {
-  const { email } = req.validated.body as { email: string }
+export const loginHint = async (c: Context<AppEnv>): Promise<Response> => {
+  const { email } = c.get('validatedBody') as { email: string }
   const hint = await authService.getLoginHint(email)
-  response(res, 200, 'OK', hint)
+  return response(c, 200, 'OK', hint)
 }
 
-export const refresh = async (req: Request, res: Response): Promise<void> => {
-  const refreshToken = readRefreshTokenFromRequest(req)
+export const refresh = async (c: Context<AppEnv>): Promise<Response> => {
+  const refreshToken = await readRefreshTokenFromRequestOrBody(c)
   if (!refreshToken) {
-    response(res, 401, 'No refresh token', null, 'UNAUTHORIZED_401')
-    return
+    return response(c, 401, 'No refresh token', null, 'UNAUTHORIZED_401')
   }
   try {
     const result = await authService.refreshTokens(refreshToken)
     if (result.refreshToken) {
-      setRefreshCookie(res, result.refreshToken)
+      setRefreshCookie(c, result.refreshToken)
     }
-    response(res, 200, 'Token refreshed successfully', { accessToken: result.accessToken })
+    return response(c, 200, 'Token refreshed successfully', { accessToken: result.accessToken })
   } catch (e) {
     if (e instanceof AppError && e.statusCode === 401) {
-      clearRefreshCookie(res)
+      clearRefreshCookie(c)
     }
     throw e
   }
 }
 
-export const logout = async (req: Request, res: Response): Promise<void> => {
-  const token = req.headers.authorization?.slice(7) ?? ''
-  const refreshToken = readRefreshTokenFromRequest(req)
-  await authService.logout(req.user!.userId, token, refreshToken || undefined)
-  clearRefreshCookie(res)
-  response(res, 200, 'Logged out successfully')
+export const logout = async (c: Context<AppEnv>): Promise<Response> => {
+  const token = c.req.header('Authorization')?.slice(7) ?? ''
+  const refreshToken = readRefreshTokenFromRequest(c)
+  const user = c.get('user')
+  await authService.logout(user.userId, token, refreshToken || undefined)
+  clearRefreshCookie(c)
+  return response(c, 200, 'Logged out successfully')
 }
 
-export const resendVerification = async (req: Request, res: Response): Promise<void> => {
-  const { email } = req.validated.body as { email: string }
+export const resendVerification = async (c: Context<AppEnv>): Promise<Response> => {
+  const { email } = c.get('validatedBody') as { email: string }
   await authService.resendVerification(email)
-  response(res, 200, 'Verification email resent. Please check your inbox.')
+  return response(c, 200, 'Verification email resent. Please check your inbox.')
 }
 
-export const forgotPassword = async (req: Request, res: Response): Promise<void> => {
-  const { email } = req.validated.body as { email: string }
+export const forgotPassword = async (c: Context<AppEnv>): Promise<Response> => {
+  const { email } = c.get('validatedBody') as { email: string }
   const { sent } = await authService.forgotPassword(email)
   if (!sent) {
-    response(
-      res,
+    return response(
+      c,
       503,
       'We could not send a reset email right now. Please try again later.',
       null,
       'EMAIL_DELIVERY_FAILED_503',
     )
-    return
   }
-  response(res, 200, 'If this email is registered, a reset link has been sent.')
+  return response(c, 200, 'If this email is registered, a reset link has been sent.')
 }
 
-export const verifyEmail = async (req: Request, res: Response): Promise<void> => {
-  const { email, code } = req.validated.body as { email: string; code: string }
+export const verifyEmail = async (c: Context<AppEnv>): Promise<Response> => {
+  const { email, code } = c.get('validatedBody') as { email: string; code: string }
   const result = await authService.verifyEmailWithOtp(email, code)
-  response(
-    res,
+  return response(
+    c,
     200,
     result.alreadyVerified ? 'Email was already verified' : 'Email verified successfully',
     result,
   )
 }
 
-export const resetPassword = async (req: Request, res: Response): Promise<void> => {
-  const { token, newPassword } = req.validated.body as { token: string; newPassword: string }
+export const resetPassword = async (c: Context<AppEnv>): Promise<Response> => {
+  const { token, newPassword } = c.get('validatedBody') as { token: string; newPassword: string }
   await authService.resetPasswordWithToken(token, newPassword)
-  response(res, 200, 'Password reset successfully. You can sign in with your new password.')
+  return response(c, 200, 'Password reset successfully. You can sign in with your new password.')
 }
 
-export const getMe = async (req: Request, res: Response): Promise<void> => {
-  const accessToken = req.headers.authorization?.startsWith('Bearer ')
-    ? req.headers.authorization.slice(7)
+export const getMe = async (c: Context<AppEnv>): Promise<Response> => {
+  const accessToken = c.req.header('Authorization')?.startsWith('Bearer ')
+    ? c.req.header('Authorization')!.slice(7)
     : undefined
-  const user = await authService.getMe(req.user!.userId, accessToken ? { accessToken } : undefined)
-  response(res, 200, 'Profile retrieved successfully', user)
+  const user = c.get('user')
+  const me = await authService.getMe(user.userId, accessToken ? { accessToken } : undefined)
+  return response(c, 200, 'Profile retrieved successfully', me)
 }
 
-export const updateMe = async (req: Request, res: Response): Promise<void> => {
-  const data = req.validated.body as { name: string }
-  const user = await authService.updateMe(req.user!.userId, data)
-  response(res, 200, 'Profile updated successfully', user)
+export const updateMe = async (c: Context<AppEnv>): Promise<Response> => {
+  const data = c.get('validatedBody') as { name: string }
+  const user = c.get('user')
+  const updated = await authService.updateMe(user.userId, data)
+  return response(c, 200, 'Profile updated successfully', updated)
 }
 
-export const updateProfile = async (req: Request, res: Response): Promise<void> => {
-  const data = req.validated.body as Record<string, unknown>
-  const user = await authService.updateProfile(req.user!.userId, req.user!.type, data as Parameters<typeof authService.updateProfile>[2])
-  response(res, 200, 'Profile updated successfully', user)
+export const updateProfile = async (c: Context<AppEnv>): Promise<Response> => {
+  const data = c.get('validatedBody') as Record<string, unknown>
+  const user = c.get('user')
+  const updated = await authService.updateProfile(user.userId, user.type, data as Parameters<typeof authService.updateProfile>[2])
+  return response(c, 200, 'Profile updated successfully', updated)
 }
 
-export const changePassword = async (req: Request, res: Response): Promise<void> => {
-  const { currentPassword, newPassword } = req.validated.body as { currentPassword?: string; newPassword: string }
-  const accessToken = req.headers.authorization?.startsWith('Bearer ')
-    ? req.headers.authorization.slice(7)
+export const changePassword = async (c: Context<AppEnv>): Promise<Response> => {
+  const { currentPassword, newPassword } = c.get('validatedBody') as { currentPassword?: string; newPassword: string }
+  const accessToken = c.req.header('Authorization')?.startsWith('Bearer ')
+    ? c.req.header('Authorization')!.slice(7)
     : ''
   if (!accessToken) {
     throw new AppError('Unauthorized', 401, 'UNAUTHORIZED_401')
   }
-  const xf = req.headers['x-forwarded-for']
-  const clientIp = typeof xf === 'string' ? xf.split(',')[0]?.trim() : undefined
-  const refreshToken = readRefreshTokenFromRequest(req)
-  const result = await authService.changePassword(req.user!.userId, currentPassword, newPassword, accessToken, {
-    userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
-    clientIp: clientIp || req.socket.remoteAddress || undefined,
+  const clientIp = c.req.header('x-forwarded-for')?.split(',')[0]?.trim()
+  const refreshToken = readRefreshTokenFromRequest(c)
+  const user = c.get('user')
+  const result = await authService.changePassword(user.userId, currentPassword, newPassword, accessToken, {
+    userAgent: c.req.header('user-agent'),
+    clientIp: clientIp || undefined,
     currentRefreshToken: refreshToken || undefined,
   })
   if (result.refreshToken) {
-    setRefreshCookie(res, result.refreshToken)
+    setRefreshCookie(c, result.refreshToken)
   }
-  response(res, 200, 'Password changed successfully', {
+  return response(c, 200, 'Password changed successfully', {
     accessToken: result.accessToken,
     othersSignedOut: result.othersSignedOut,
     securityEmailSent: result.securityEmailSent,

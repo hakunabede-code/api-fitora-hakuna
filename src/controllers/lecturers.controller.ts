@@ -1,4 +1,5 @@
-import type { Request, Response } from 'express'
+import type { Context } from 'hono'
+import type { AppEnv } from '../types/context.js'
 import { response } from '../utils/response.js'
 import { buildPagination } from '../utils/pagination.js'
 import * as lecturersService from '../services/lecturers.service.js'
@@ -6,39 +7,39 @@ import { serializeWithDocuments } from '../services/documents.service.js'
 import { enrichWithAuthUser, enrichWithAuthUsers } from '../utils/enrichAuthUser.js'
 import type { PaginationQuery } from '../validations/shared/paginationSchema.js'
 
-export const getAllLecturers = async (req: Request, res: Response): Promise<void> => {
-  const { page, limit } = req.validated.query as PaginationQuery
+export const getAllLecturers = async (c: Context<AppEnv>): Promise<Response> => {
+  const { page, limit } = c.get('validatedQuery') as PaginationQuery
   const { items, total } = await lecturersService.getAll(page, limit)
   const enriched = await enrichWithAuthUsers(items)
-  const serialized = await Promise.all(enriched.map((item) => serializeWithDocuments(item)))
-  const { meta, links } = buildPagination(req, page, limit, total)
-  response(res, 200, 'Lecturers retrieved successfully', serialized, null, [], meta, links)
+  const serialized = await Promise.all(enriched.map((item) => serializeWithDocuments(item as { documents?: unknown[] })))
+  const { meta, links } = buildPagination(c, page, limit, total)
+  return response(c, 200, 'Lecturers retrieved successfully', serialized, null, [], meta, links)
 }
 
-export const getLecturerById = async (req: Request, res: Response): Promise<void> => {
-  const { lecturerId } = req.validated.params as { lecturerId: string }
+export const getLecturerById = async (c: Context<AppEnv>): Promise<Response> => {
+  const { lecturerId } = c.get('validatedParams') as { lecturerId: string }
   const lecturer = await lecturersService.getById(lecturerId)
   const enriched = await enrichWithAuthUser(lecturer)
-  response(res, 200, 'Lecturer retrieved successfully', await serializeWithDocuments(enriched))
+  return response(c, 200, 'Lecturer retrieved successfully', await serializeWithDocuments(enriched))
 }
 
-export const createLecturer = async (req: Request, res: Response): Promise<void> => {
-  const data = req.validated.body as Parameters<typeof lecturersService.create>[0]
+export const createLecturer = async (c: Context<AppEnv>): Promise<Response> => {
+  const data = c.get('validatedBody') as Parameters<typeof lecturersService.create>[0]
   const lecturer = await lecturersService.create(data)
   const enriched = await enrichWithAuthUser(lecturer)
-  response(res, 201, 'Lecturer created successfully', enriched)
+  return response(c, 201, 'Lecturer created successfully', enriched)
 }
 
-export const updateLecturer = async (req: Request, res: Response): Promise<void> => {
-  const { lecturerId } = req.validated.params as { lecturerId: string }
-  const data = req.validated.body as Parameters<typeof lecturersService.update>[1]
+export const updateLecturer = async (c: Context<AppEnv>): Promise<Response> => {
+  const { lecturerId } = c.get('validatedParams') as { lecturerId: string }
+  const data = c.get('validatedBody') as Parameters<typeof lecturersService.update>[1]
   const lecturer = await lecturersService.update(lecturerId, data)
   const enriched = await enrichWithAuthUser(lecturer)
-  response(res, 200, 'Lecturer updated successfully', enriched)
+  return response(c, 200, 'Lecturer updated successfully', enriched)
 }
 
-export const deleteLecturer = async (req: Request, res: Response): Promise<void> => {
-  const { lecturerId } = req.validated.params as { lecturerId: string }
+export const deleteLecturer = async (c: Context<AppEnv>): Promise<Response> => {
+  const { lecturerId } = c.get('validatedParams') as { lecturerId: string }
   await lecturersService.remove(lecturerId)
-  res.status(204).end()
+  return c.body(null, 204)
 }

@@ -1,3 +1,4 @@
+import { serve } from '@hono/node-server'
 import { env } from './config/env.js'
 import app from './app.js'
 import prisma, { connectDB } from './config/db.js'
@@ -5,8 +6,11 @@ import logger from './utils/logger.js'
 
 await connectDB()
 
-const server = app.listen(env.PORT, () => {
-  logger.info(`Server is running on port ${env.PORT}`)
+const server = serve({
+  fetch: app.fetch,
+  port: env.PORT,
+}, (info) => {
+  logger.info(`Server is running on port ${info.port}`)
 })
 
 const shutdown = async (signal: string) => {

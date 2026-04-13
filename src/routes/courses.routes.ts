@@ -1,19 +1,20 @@
-import { Router } from 'express'
+import { Hono } from 'hono'
+import type { AppEnv } from '../types/context.js'
 import * as coursesController from '../controllers/courses.controller.js'
 import { validateZod } from '../middleware/validateZod.middleware.js'
 import { authenticate, authorize, requireVerifiedEmail } from '../middleware/auth.middleware.js'
 import { paginationSchema } from '../validations/shared/paginationSchema.js'
 import { courseParamsSchema, createCourseSchema, updateCourseSchema } from '../validations/courseValidation.js'
 
-const router: Router = Router()
+const courses = new Hono<AppEnv>()
 
-router.use(authenticate, requireVerifiedEmail)
+courses.use('*', authenticate, requireVerifiedEmail)
 
-router.get('/list', coursesController.getCoursesForSelect)
-router.get('/', authorize('LECTURER', 'HEAD_LECTURER'), validateZod(paginationSchema, 'query'), coursesController.getAllCourses)
-router.get('/:courseId', authorize('LECTURER', 'HEAD_LECTURER'), validateZod(courseParamsSchema, 'params'), coursesController.getCourseById)
-router.post('/', authorize('HEAD_LECTURER'), validateZod(createCourseSchema, 'body'), coursesController.createCourse)
-router.patch('/:courseId', authorize('HEAD_LECTURER'), validateZod(courseParamsSchema, 'params'), validateZod(updateCourseSchema, 'body'), coursesController.updateCourse)
-router.delete('/:courseId', authorize('HEAD_LECTURER'), validateZod(courseParamsSchema, 'params'), coursesController.deleteCourse)
+courses.get('/list', coursesController.getCoursesForSelect)
+courses.get('/', authorize('LECTURER', 'HEAD_LECTURER'), validateZod(paginationSchema, 'query'), coursesController.getAllCourses)
+courses.get('/:courseId', authorize('LECTURER', 'HEAD_LECTURER'), validateZod(courseParamsSchema, 'params'), coursesController.getCourseById)
+courses.post('/', authorize('HEAD_LECTURER'), validateZod(createCourseSchema, 'body'), coursesController.createCourse)
+courses.patch('/:courseId', authorize('HEAD_LECTURER'), validateZod(courseParamsSchema, 'params'), validateZod(updateCourseSchema, 'body'), coursesController.updateCourse)
+courses.delete('/:courseId', authorize('HEAD_LECTURER'), validateZod(courseParamsSchema, 'params'), coursesController.deleteCourse)
 
-export default router
+export default courses

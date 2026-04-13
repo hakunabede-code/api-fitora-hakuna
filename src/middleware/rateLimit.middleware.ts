@@ -1,34 +1,36 @@
-import type { Request, Response, NextFunction } from 'express'
+import { createMiddleware } from 'hono/factory'
 import type { Ratelimit } from '@upstash/ratelimit'
 import { authLimiter, loginHintLimiter, apiLimiter } from '../config/ratelimit.js'
-import { response } from '../utils/response.js'
+import type { AppEnv } from '../types/context.js'
 
-const getIdentifier = (req: Request): string =>
-  (typeof req.headers['x-forwarded-for'] === 'string'
-    ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
-    : undefined) ??
-  req.ip ??
-  'unknown'
+const getIdentifier = (c: { req: { header: (name: string) => string | undefined } }): string =>
+  c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
 
 const createRateLimitMiddleware = (limiter: Ratelimit, message = 'Too many requests, please try again later') =>
-  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  createMiddleware<AppEnv>(async (c, next): Promise<Response | void> => {
     try {
-      const { success, limit, remaining, reset, pending } = await limiter.limit(getIdentifier(req))
+      const { success, limit, remaining, reset, pending } = await limiter.limit(getIdentifier(c))
       void pending
 
-      res.setHeader('RateLimit-Limit', String(limit))
-      res.setHeader('RateLimit-Remaining', String(remaining))
-      res.setHeader('RateLimit-Reset', new Date(reset).toISOString())
+      c.header('RateLimit-Limit', String(limit))
+      c.header('RateLimit-Remaining', String(remaining))
+      c.header('RateLimit-Reset', new Date(reset).toISOString())
 
       if (!success) {
-        response(res, 429, message, null, 'RATE_LIMIT_429')
-        return
+        return c.json({
+          statusCode: 429,
+          success: false as const,
+          message,
+          errorCode: 'RATE_LIMIT_429',
+          timestamp: new Date().toISOString(),
+          errors: [] as unknown[],
+        }, 429)
       }
-      next()
+      await next()
     } catch {
-      next()
+      await next()
     }
-  }
+  })
 
 export const authRateLimit = createRateLimitMiddleware(
   authLimiter,

@@ -1,16 +1,14 @@
-import type { Request } from 'express'
+import type { Context } from 'hono'
 
-/**
- * Safe, grep-friendly context for logs (no tokens / full email in payload).
- * `userId` / `userType` exist only after `authenticate` has run.
- */
-export function requestLogFields(req: Request | undefined): Record<string, string> {
-  if (!req) return {}
+export function requestLogFields(c: Context | undefined): Record<string, string> {
+  if (!c) return {}
   const o: Record<string, string> = {}
-  if (req.id != null && req.id !== '') o.requestId = String(req.id)
-  if (req.user) {
-    o.userId = req.user.userId
-    o.userType = req.user.type
+  const requestId = (c.get as (key: string) => string | undefined)('requestId')
+  if (requestId) o.requestId = requestId
+  const user = (c.get as (key: string) => { userId: string; type: string } | undefined)('user')
+  if (user) {
+    o.userId = user.userId
+    o.userType = user.type
   }
   return o
 }

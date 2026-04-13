@@ -1,4 +1,5 @@
-import { Router } from 'express'
+import { Hono } from 'hono'
+import type { AppEnv } from '../types/context.js'
 import * as authController from '../controllers/auth.controller.js'
 import { validateZod } from '../middleware/validateZod.middleware.js'
 import { authenticate } from '../middleware/auth.middleware.js'
@@ -17,41 +18,23 @@ import {
 } from '../validations/authValidation.js'
 import { updateProfileSchema } from '../validations/profileValidation.js'
 
-const router: Router = Router()
+const auth = new Hono<AppEnv>()
 
-router.post('/register', authRateLimit, validateZod(registerSchema, 'body'), authController.register)
-router.post('/login', authRateLimit, validateZod(loginSchema, 'body'), authController.login)
-router.post('/login-hint', loginHintRateLimit, validateZod(loginHintSchema, 'body'), authController.loginHint)
-router.post('/oauth-session', authRateLimit, validateZod(oauthSessionSchema, 'body'), authController.oauthSession)
-router.post('/refresh', authRateLimit, authController.refresh)
-router.post('/logout', authenticate, authController.logout)
+auth.post('/register', authRateLimit, validateZod(registerSchema, 'body'), authController.register)
+auth.post('/login', authRateLimit, validateZod(loginSchema, 'body'), authController.login)
+auth.post('/login-hint', loginHintRateLimit, validateZod(loginHintSchema, 'body'), authController.loginHint)
+auth.post('/oauth-session', authRateLimit, validateZod(oauthSessionSchema, 'body'), authController.oauthSession)
+auth.post('/refresh', authRateLimit, authController.refresh)
+auth.post('/logout', authenticate, authController.logout)
 
-router.post('/resend-verification', authRateLimit, validateZod(resendVerificationSchema, 'body'), authController.resendVerification)
+auth.post('/resend-verification', authRateLimit, validateZod(resendVerificationSchema, 'body'), authController.resendVerification)
+auth.post('/forgot-password', authRateLimit, validateZod(forgotPasswordSchema, 'body'), authController.forgotPassword)
+auth.post('/verify-email', authRateLimit, validateZod(verifyEmailSchema, 'body'), authController.verifyEmail)
+auth.post('/reset-password', authRateLimit, validateZod(resetPasswordSchema, 'body'), authController.resetPassword)
 
-router.post(
-  '/forgot-password',
-  authRateLimit,
-  validateZod(forgotPasswordSchema, 'body'),
-  authController.forgotPassword,
-)
+auth.get('/me', authenticate, authController.getMe)
+auth.patch('/me', authenticate, validateZod(updateMeSchema, 'body'), authController.updateMe)
+auth.patch('/me/profile', authenticate, validateZod(updateProfileSchema, 'body'), authController.updateProfile)
+auth.patch('/me/password', authenticate, validateZod(changePasswordSchema, 'body'), authController.changePassword)
 
-router.post(
-  '/verify-email',
-  authRateLimit,
-  validateZod(verifyEmailSchema, 'body'),
-  authController.verifyEmail,
-)
-
-router.post(
-  '/reset-password',
-  authRateLimit,
-  validateZod(resetPasswordSchema, 'body'),
-  authController.resetPassword,
-)
-
-router.get('/me', authenticate, authController.getMe)
-router.patch('/me', authenticate, validateZod(updateMeSchema, 'body'), authController.updateMe)
-router.patch('/me/profile', authenticate, validateZod(updateProfileSchema, 'body'), authController.updateProfile)
-router.patch('/me/password', authenticate, validateZod(changePasswordSchema, 'body'), authController.changePassword)
-
-export default router
+export default auth

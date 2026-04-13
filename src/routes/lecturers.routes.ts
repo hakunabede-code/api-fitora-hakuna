@@ -1,18 +1,19 @@
-import { Router } from 'express'
+import { Hono } from 'hono'
+import type { AppEnv } from '../types/context.js'
 import * as lecturersController from '../controllers/lecturers.controller.js'
 import { validateZod } from '../middleware/validateZod.middleware.js'
 import { authenticate, authorize, requireVerifiedEmail } from '../middleware/auth.middleware.js'
 import { paginationSchema } from '../validations/shared/paginationSchema.js'
 import { lecturerParamsSchema, createLecturerSchema, updateLecturerSchema } from '../validations/lecturerValidation.js'
 
-const router: Router = Router()
+const lecturers = new Hono<AppEnv>()
 
-router.use(authenticate, requireVerifiedEmail, authorize('HEAD_LECTURER'))
+lecturers.use('*', authenticate, requireVerifiedEmail, authorize('HEAD_LECTURER'))
 
-router.get('/', validateZod(paginationSchema, 'query'), lecturersController.getAllLecturers)
-router.get('/:lecturerId', validateZod(lecturerParamsSchema, 'params'), lecturersController.getLecturerById)
-router.post('/', validateZod(createLecturerSchema, 'body'), lecturersController.createLecturer)
-router.patch('/:lecturerId', validateZod(lecturerParamsSchema, 'params'), validateZod(updateLecturerSchema, 'body'), lecturersController.updateLecturer)
-router.delete('/:lecturerId', validateZod(lecturerParamsSchema, 'params'), lecturersController.deleteLecturer)
+lecturers.get('/', validateZod(paginationSchema, 'query'), lecturersController.getAllLecturers)
+lecturers.get('/:lecturerId', validateZod(lecturerParamsSchema, 'params'), lecturersController.getLecturerById)
+lecturers.post('/', validateZod(createLecturerSchema, 'body'), lecturersController.createLecturer)
+lecturers.patch('/:lecturerId', validateZod(lecturerParamsSchema, 'params'), validateZod(updateLecturerSchema, 'body'), lecturersController.updateLecturer)
+lecturers.delete('/:lecturerId', validateZod(lecturerParamsSchema, 'params'), lecturersController.deleteLecturer)
 
-export default router
+export default lecturers

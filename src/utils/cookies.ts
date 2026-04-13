@@ -1,35 +1,14 @@
-import type { Request, Response } from 'express'
+import type { Context } from 'hono'
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { env } from '../config/env.js'
 
-/**
- * Host-only cookies on `localhost` are shared across ALL ports (3000, 4000, etc.).
- * A generic name like `refreshToken` is often overwritten by other local apps.
- */
 export const REFRESH_TOKEN_COOKIE = 'fp_sb_refresh' as const
 
-/** Old name — cleared whenever we set/clear session so poisoned values stop breaking refresh. */
 const LEGACY_REFRESH_COOKIE = 'refreshToken'
 
-/**
- * Supabase refresh tokens can include characters that break the Cookie header when stored raw
- * (e.g. `;` truncates the value). Store as base64url with a version prefix.
- */
 const COOKIE_V2_PREFIX = 'v2.'
 
-const COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: env.NODE_ENV === 'production',
-  sameSite: 'strict' as const,
-  maxAge: 7 * 24 * 60 * 60 * 1000,
-  path: '/',
-}
-
-const clearOpts = {
-  httpOnly: true,
-  secure: env.NODE_ENV === 'production',
-  sameSite: 'strict' as const,
-  path: '/',
-}
+const isSecure = env.NODE_ENV === 'production'
 
 function encodeRefreshForCookie(token: string): string {
   return `${COOKIE_V2_PREFIX}${Buffer.from(token, 'utf8').toString('base64url')}`
@@ -48,25 +27,42 @@ function decodeStoredRefreshToken(raw: string): string {
   return t
 }
 
-export const setRefreshCookie = (res: Response, token: string): void => {
-  res.clearCookie(LEGACY_REFRESH_COOKIE, clearOpts)
+export const setRefreshCookie = (c: Context, token: string): void => {
+  deleteCookie(c, LEGACY_REFRESH_COOKIE, { path: '/', secure: isSecure, httpOnly: true })
+
   if (!token) {
-    res.clearCookie(REFRESH_TOKEN_COOKIE, clearOpts)
+    deleteCookie(c, REFRESH_TOKEN_COOKIE, { path: '/', secure: isSecure, httpOnly: true })
     return
   }
-  res.cookie(REFRESH_TOKEN_COOKIE, encodeRefreshForCookie(token), COOKIE_OPTIONS)
+  setCookie(c, REFRESH_TOKEN_COOKIE, encodeRefreshForCookie(token), {
+    httpOnly: true,
+    secure: isSecure,
+    sameSite: 'Strict',
+    maxAge: 7 * 24 * 60 * 60,
+    path: '/',
+  })
 }
 
-export const clearRefreshCookie = (res: Response): void => {
-  res.clearCookie(REFRESH_TOKEN_COOKIE, clearOpts)
-  res.clearCookie(LEGACY_REFRESH_COOKIE, clearOpts)
+export const clearRefreshCookie = (c: Context): void => {
+  deleteCookie(c, REFRESH_TOKEN_COOKIE, { path: '/', secure: isSecure, httpOnly: true })
+  deleteCookie(c, LEGACY_REFRESH_COOKIE, { path: '/', secure: isSecure, httpOnly: true })
 }
 
-export function readRefreshTokenFromRequest(req: Request): string {
-  const fromCookie = req.cookies?.[REFRESH_TOKEN_COOKIE] ?? req.cookies?.[LEGACY_REFRESH_COOKIE]
+export function readRefreshTokenFromRequest(c: Context): string {
+  const fromCookie = getCookie(c, REFRESH_TOKEN_COOKIE) ?? getCookie(c, LEGACY_REFRESH_COOKIE)
   if (typeof fromCookie === 'string' && fromCookie.trim()) {
     return decodeStoredRefreshToken(fromCookie)
   }
-  const fromBody = (req.body as { refreshToken?: string })?.refreshToken
-  return typeof fromBody === 'string' ? fromBody.trim() : ''
+  return ''
+}
+
+export async function readRefreshTokenFromRequestOrBody(c: Context): Promise<string> {
+  const fromCookie = readRefreshTokenFromRequest(c)
+  if (fromCookie) return fromCookie
+  try {
+    const body = await c.req.json<{ refreshToken?: string }>().catch((): { refreshToken?: string } => ({}))
+    return typeof body?.refreshToken === 'string' ? body.refreshToken.trim() : ''
+  } catch {
+    return ''
+  }
 }

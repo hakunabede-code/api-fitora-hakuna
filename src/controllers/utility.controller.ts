@@ -1,9 +1,10 @@
-import type { Request, Response } from 'express'
+import type { Context } from 'hono'
+import type { AppEnv } from '../types/context.js'
 import { response } from '../utils/response.js'
 import * as statsService from '../services/stats.service.js'
 
-export const getEnums = async (_req: Request, res: Response): Promise<void> => {
-  response(res, 200, 'Enums retrieved successfully', {
+export const getEnums = async (c: Context<AppEnv>): Promise<Response> => {
+  return response(c, 200, 'Enums retrieved successfully', {
     genders: ['Male', 'Female'],
     races: ['Malay', 'Chinese', 'Indian', 'Others'],
     states: [
@@ -17,7 +18,7 @@ export const getEnums = async (_req: Request, res: Response): Promise<void> => {
   })
 }
 
-export const getStats = async (_req: Request, res: Response): Promise<void> => {
+export const getStats = async (c: Context<AppEnv>): Promise<Response> => {
   const stats = await statsService.getDashboardStats()
-  response(res, 200, 'Stats retrieved successfully', stats)
+  return response(c, 200, 'Stats retrieved successfully', stats)
 }

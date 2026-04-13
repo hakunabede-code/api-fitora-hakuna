@@ -1,7 +1,6 @@
-import type { Request, Response } from 'express'
+import type { Context } from 'hono'
 import type { ErrorDetail } from './AppError.js'
 import logger from './logger.js'
-import { requestLogFields } from './requestLogFields.js'
 
 type PaginationMeta = {
   page: number
@@ -21,7 +20,7 @@ type PaginationLinks = {
 }
 
 export const response = (
-  res: Response,
+  c: Context,
   statusCode: number,
   message: string,
   data: unknown = null,
@@ -46,21 +45,18 @@ export const response = (
     resBody.errors = errors
   }
 
-  // Structured line in error.log (warn file target): same shape as JSON body for 4xx client errors.
-  // 5xx is logged in errorHandler with stack — skip here to avoid duplicate lines.
-  if (!success && statusCode < 500) {
-    const req = res.req as Request | undefined
+  if (!success && statusCode < 500 && errorCode) {
+    const requestId = (c.get as (key: string) => string | undefined)('requestId') ?? ''
     logger.warn({
-      type: 'api_error_response',
-      severity: 'warning' as const,
+      type: 'api_client_error',
       message,
-      success,
-      errorCode: errorCode ?? undefined,
+      errorCode,
       statusCode,
-      ...(errors.length > 0 ? { errors } : {}),
-      ...requestLogFields(req),
+      method: c.req.method,
+      path: c.req.path,
+      requestId,
     })
   }
 
-  return res.status(statusCode).json(resBody)
+  return c.json(resBody, statusCode as 200)
 }

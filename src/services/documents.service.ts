@@ -5,6 +5,7 @@ import { AppError } from '../utils/AppError.js'
 import { uploadToStorage, deleteFromStorage } from '../utils/storage.js'
 import logger from '../utils/logger.js'
 import { getCachedSignedUrl } from '../redis/signedUrlCache.js'
+import type { UploadedFile } from '../types/context.js'
 
 const SIGNED_URL_TTL_SEC = 3600
 
@@ -50,7 +51,7 @@ export async function serializeWithDocuments<T extends { documents?: unknown[] }
 }
 
 export const createDocument = async (
-  file: Express.Multer.File,
+  file: UploadedFile,
   opts: {
     entityId: string
     entityType: EntityType | string
@@ -59,11 +60,10 @@ export const createDocument = async (
     relationId: string
   },
 ) => {
-  const buf = file.buffer
-  if (!buf || !Buffer.isBuffer(buf)) {
+  const buffer = file.buffer
+  if (!buffer || !Buffer.isBuffer(buffer)) {
     throw new AppError('Invalid upload', 400, 'NO_FILE_400')
   }
-  const buffer = buf
 
   const category = opts.category as FileCategory
 

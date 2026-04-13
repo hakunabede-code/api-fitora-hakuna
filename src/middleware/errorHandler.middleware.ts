@@ -1,48 +1,58 @@
-import type { Request, Response, NextFunction } from 'express'
-import multer from 'multer'
+import type { ErrorHandler } from 'hono'
+import type { AppEnv } from '../types/context.js'
 import { AppError } from '../utils/AppError.js'
-import { response } from '../utils/response.js'
 import logger from '../utils/logger.js'
-import { requestLogFields } from '../utils/requestLogFields.js'
 
-export const errorHandler = (err: Error, req: Request, res: Response, next: NextFunction): void => {
-  void next
-  if (err instanceof multer.MulterError) {
-    const messages: Record<string, string> = {
-      LIMIT_FILE_SIZE: 'File size exceeds the allowed limit',
-      LIMIT_FILE_COUNT: 'Too many files uploaded',
-      LIMIT_UNEXPECTED_FILE: 'Unexpected file field name',
+export const errorHandler: ErrorHandler<AppEnv> = (err, c) => {
+  const requestId = c.get('requestId') ?? ''
+
+  if (err instanceof AppError) {
+    const statusCode = err.statusCode
+    if (statusCode >= 500) {
+      logger.error({
+        type: 'api_error_response',
+        severity: 'error',
+        message: err.message,
+        errorCode: err.errorCode,
+        statusCode,
+        stack: err.stack,
+        method: c.req.method,
+        path: c.req.path,
+        requestId,
+      })
     }
-    const message = messages[err.code] ?? `Upload error: ${err.message}`
-    response(res, 400, message, null, `UPLOAD_${err.code}_400`)
-    return
+
+    const body: Record<string, unknown> = {
+      statusCode,
+      success: false,
+      message: err.message,
+      errorCode: err.errorCode,
+      timestamp: new Date().toISOString(),
+      errors: err.details ?? [],
+    }
+    if (err.data !== undefined && err.data !== null) {
+      body.data = err.data
+    }
+
+    return c.json(body, statusCode as 400)
   }
 
-  const isAppError = err instanceof AppError
-  const statusCode = isAppError ? err.statusCode : 500
-  const errorCode = isAppError ? err.errorCode : 'INTERNAL_SERVER_ERROR_500'
-  const message = isAppError ? err.message : 'Internal Server Error'
-  const errors = isAppError && err.details ? err.details : []
+  logger.error({
+    type: 'api_error_response',
+    severity: 'error',
+    message: (err as Error).message,
+    stack: (err as Error).stack,
+    method: c.req.method,
+    path: c.req.path,
+    requestId,
+  })
 
-  const logPayload = {
-    type: 'api_error_response' as const,
-    severity: 'error' as const,
-    message,
-    errorCode,
-    statusCode,
-    stack: err.stack,
-    method: req.method,
-    path: req.originalUrl,
-    ip: req.ip,
-    userAgent: req.get('user-agent'),
-    ...requestLogFields(req),
-  }
-
-  // 4xx: response() already logs message, success, errorCode, statusCode to error.log.
-  if (statusCode >= 500) {
-    logger.error(logPayload)
-  }
-
-  const errorPayload = isAppError && err.data !== undefined && err.data !== null ? err.data : null
-  response(res, statusCode, message, errorPayload, errorCode, errors)
+  return c.json({
+    statusCode: 500,
+    success: false,
+    message: 'Internal Server Error',
+    errorCode: 'INTERNAL_SERVER_ERROR_500',
+    timestamp: new Date().toISOString(),
+    errors: [] as unknown[],
+  }, 500)
 }
