@@ -1,9 +1,19 @@
-/** Render: IPv6 to Supabase often fails — force IPv4 in dns.lookup when RENDER=true. */
+/**
+ * Render: IPv6 to Supabase often fails — force IPv4 in `dns.lookup`.
+ * - `RENDER=true` — set automatically on Render.
+ * - `DATABASE_DNS_FORCE_IPV4=true` — opt-in locally (e.g. Windows + pooler :6543 issues).
+ * `dotenv` must load before this module (see `server.ts`).
+ */
 import dns from 'node:dns'
 
 dns.setDefaultResultOrder('ipv4first')
 
-if (process.env.RENDER === 'true') {
+const forceIpv4Lookup =
+  process.env.RENDER === 'true' ||
+  process.env.DATABASE_DNS_FORCE_IPV4 === 'true' ||
+  process.env.DATABASE_DNS_FORCE_IPV4 === '1'
+
+if (forceIpv4Lookup) {
   const orig = dns.lookup
 
   function patchedLookup(

@@ -12,6 +12,10 @@ import {
 } from '../../utils/authIdentities.js'
 import { findAuthUserByEmail } from '../../utils/authUserLookup.js'
 import { type AuthUser, formatUserResponse, userInclude, throwDuplicateEmailConflict } from './userPayload.js'
+import {
+  supabaseFailureDetail,
+  throwMappedSupabaseClientAuthError,
+} from '../../utils/supabaseAuthErrorMap.js'
 
 export const register = async (data: {
   name: string
@@ -30,26 +34,42 @@ export const register = async (data: {
 
   const frontendOrigin = getPrimaryFrontendOrigin()
 
+  const emailRedirectTo = `${frontendOrigin}/auth/callback?oauth_flow=login`
+
   const { data: authData, error } = await supabase.auth.signUp({
     email: data.email,
     password: data.password,
     options: {
       data: { name: data.name },
       /** Opens `/auth/callback` so the browser completes the same session bridge as Google OAuth (implicit hash tokens). */
-      emailRedirectTo: `${frontendOrigin}/auth/callback?oauth_flow=login`,
+      emailRedirectTo,
     },
   })
 
   if (error) {
-    logger.error({ supabaseError: error.message, code: error.status }, 'Supabase signUp failed')
-    if (error.message?.toLowerCase().includes('already registered')) {
+    const raw = (error.message ?? '').trim()
+    const lower = raw.toLowerCase()
+    logger.error(
+      { supabaseError: raw, status: error.status, emailRedirectTo },
+      'Supabase signUp failed',
+    )
+    if (lower.includes('already registered') || lower.includes('user already registered')) {
       await throwDuplicateEmailConflict(data.email)
     }
-    throw new AppError('Registration failed', 400, 'REGISTRATION_FAILED_400')
+    throwMappedSupabaseClientAuthError(error.message, {
+      redirectUrl: emailRedirectTo,
+      supabaseStatus: error.status,
+      supabaseCode: typeof (error as { code?: string }).code === 'string' ? (error as { code: string }).code : undefined,
+    })
+    throw new AppError(
+      supabaseFailureDetail('Registration failed', raw),
+      400,
+      'REGISTRATION_FAILED_400',
+    )
   }
 
   if (!authData.user) {
-    throw new AppError('Registration failed', 400, 'REGISTRATION_FAILED_400')
+    throw new AppError('Registration failed (no user returned from Supabase)', 400, 'REGISTRATION_FAILED_400')
   }
 
   if (Array.isArray(authData.user.identities) && authData.user.identities.length === 0) {
@@ -97,6 +117,10 @@ export const login = async (data: { email: string; password: string }) => {
 
   if (error) {
     logger.warn({ supabaseError: error.message, status: error.status }, 'Supabase signInWithPassword failed')
+    throwMappedSupabaseClientAuthError(error.message, {
+      supabaseStatus: error.status,
+      supabaseCode: typeof (error as { code?: string }).code === 'string' ? (error as { code: string }).code : undefined,
+    })
     const msg = (error.message ?? '').toLowerCase()
     const looksLikeEmailNotConfirmed =
       msg.includes('confirm') ||

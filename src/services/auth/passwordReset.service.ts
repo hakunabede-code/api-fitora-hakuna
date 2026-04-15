@@ -2,6 +2,10 @@ import prisma from '../../config/db.js'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { resend } from '../../config/resend.js'
 import { AppError } from '../../utils/AppError.js'
+import {
+  supabaseFailureDetail,
+  throwMappedSupabaseClientAuthError,
+} from '../../utils/supabaseAuthErrorMap.js'
 import { env } from '../../config/env.js'
 import { getPrimaryFrontendOrigin } from '../../utils/frontendOrigin.js'
 import logger from '../../utils/logger.js'
@@ -13,40 +17,50 @@ import {
 import { findAuthUserByEmail } from '../../utils/authUserLookup.js'
 import { sendPasswordResetLinkEmail } from '../../utils/emails/passwordReset.email.js'
 
-async function forgotPasswordViaSupabase(emailNorm: string): Promise<{ sent: boolean }> {
+async function forgotPasswordViaSupabase(emailNorm: string): Promise<void> {
+  const redirectTo = `${getPrimaryFrontendOrigin()}/reset-password`
   const { error } = await supabase.auth.resetPasswordForEmail(emailNorm, {
-    redirectTo: `${env.FRONTEND_URL}/reset-password`,
+    redirectTo,
   })
   if (error) {
     logger.warn(
       {
         email: emailNorm,
-        redirectTo: `${env.FRONTEND_URL}/reset-password`,
+        redirectTo,
         supabaseError: error.message,
         status: error.status,
         code: error.code,
       },
       'Supabase forgot password failed',
     )
-    return { sent: false }
+    throwMappedSupabaseClientAuthError(error.message, {
+      redirectUrl: redirectTo,
+      supabaseStatus: error.status,
+      supabaseCode: typeof (error as { code?: string }).code === 'string' ? (error as { code: string }).code : undefined,
+    })
+    throw new AppError(
+      supabaseFailureDetail('Could not send password reset email', error.message),
+      503,
+      'EMAIL_RESET_FAILED_503',
+    )
   }
-  return { sent: true }
 }
 
-export const forgotPassword = async (email: string): Promise<{ sent: boolean }> => {
+export const forgotPassword = async (email: string): Promise<void> => {
   const emailNorm = email.trim().toLowerCase()
   const from = env.FROM_EMAIL?.trim()
 
   if (resend && from) {
     const authUser = await findAuthUserByEmail(emailNorm)
     if (!authUser) {
-      return { sent: true }
+      return
     }
     const raw = generatePasswordResetRawToken()
     try {
       await storePasswordResetToken(raw, authUser.id)
     } catch {
-      return forgotPasswordViaSupabase(emailNorm)
+      await forgotPasswordViaSupabase(emailNorm)
+      return
     }
     const dbUser = await prisma.user.findUnique({
       where: { userId: authUser.id },
@@ -61,12 +75,13 @@ export const forgotPassword = async (email: string): Promise<{ sent: boolean }> 
       teamName: env.EMAIL_SECURITY_TEAM_NAME,
     })
     if (!sent) {
-      return forgotPasswordViaSupabase(emailNorm)
+      await forgotPasswordViaSupabase(emailNorm)
+      return
     }
-    return { sent: true }
+    return
   }
 
-  return forgotPasswordViaSupabase(emailNorm)
+  await forgotPasswordViaSupabase(emailNorm)
 }
 
 export const resetPasswordWithToken = async (token: string, newPassword: string) => {
@@ -79,7 +94,11 @@ export const resetPasswordWithToken = async (token: string, newPassword: string)
   })
   if (error) {
     logger.error({ supabaseError: error.message, userId }, 'Supabase password reset updateUserById failed')
-    throw new AppError('Password reset failed', 400, 'RESET_FAILED_400')
+    throw new AppError(
+      supabaseFailureDetail('Password reset failed', error.message),
+      400,
+      'RESET_FAILED_400',
+    )
   }
 
   const now = new Date()

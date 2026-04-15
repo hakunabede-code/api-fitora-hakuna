@@ -1,3 +1,4 @@
+import 'dotenv/config'
 import './config/dns-prefer-ipv4.js'
 import { serve } from '@hono/node-server'
 import { env } from './config/env.js'

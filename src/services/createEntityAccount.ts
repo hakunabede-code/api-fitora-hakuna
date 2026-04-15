@@ -2,6 +2,10 @@ import prisma from '../config/db.js'
 import { supabaseAdmin } from '../config/supabase.js'
 import { AppError } from '../utils/AppError.js'
 import logger from '../utils/logger.js'
+import {
+  supabaseFailureDetail,
+  throwMappedSupabaseClientAuthError,
+} from '../utils/supabaseAuthErrorMap.js'
 import type { UserType } from '@prisma/client'
 
 interface CreateAccountInput {
@@ -32,10 +36,16 @@ export async function createEntityAccount(input: CreateAccountInput): Promise<Cr
 
   if (error) {
     logger.error({ supabaseError: error.message, status: error.status }, `Supabase createUser failed for ${label}`)
-    if (error.message?.toLowerCase().includes('already') || error.message?.toLowerCase().includes('registered')) {
+    const em = (error.message ?? '').toLowerCase()
+    if (em.includes('already') || em.includes('registered')) {
       throw new AppError('Email already registered', 409, 'DUPLICATE_EMAIL_409')
     }
-    throw new AppError(`Failed to create ${label} account`, 400, 'CREATE_FAILED_400')
+    throwMappedSupabaseClientAuthError(error.message, undefined)
+    throw new AppError(
+      supabaseFailureDetail(`Failed to create ${label} account`, error.message),
+      400,
+      'CREATE_FAILED_400',
+    )
   }
 
   if (!authData.user) {

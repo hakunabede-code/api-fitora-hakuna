@@ -4,6 +4,7 @@ import type { FileCategory } from '@prisma/client'
 import { supabaseAdmin } from '../config/supabase.js'
 import { AppError } from './AppError.js'
 import logger from './logger.js'
+import { supabaseFailureDetail } from './supabaseAuthErrorMap.js'
 
 const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const
 const PROFILE_ALLOWED = ['image/jpeg', 'image/png', 'image/webp'] as const
@@ -53,7 +54,11 @@ export async function uploadToStorage(buffer: Buffer, category: FileCategory): P
 
   if (error) {
     logger.warn({ message: error.message, bucket, filename }, 'Supabase storage upload failed')
-    throw new AppError('Upload failed. Please try again.', 500, 'UPLOAD_FAILED_500')
+    throw new AppError(
+      supabaseFailureDetail('Upload failed. Please try again.', error.message),
+      500,
+      'UPLOAD_FAILED_500',
+    )
   }
 
   const publicUrl =

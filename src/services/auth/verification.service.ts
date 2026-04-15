@@ -3,6 +3,7 @@ import prisma from '../../config/db.js'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { resend } from '../../config/resend.js'
 import { AppError } from '../../utils/AppError.js'
+import { supabaseFailureDetail } from '../../utils/supabaseAuthErrorMap.js'
 import { env } from '../../config/env.js'
 import logger from '../../utils/logger.js'
 import { storeEmailVerifyOtp, verifyAndConsumeEmailOtp } from '../../redis/emailVerifyOtp.js'
@@ -79,7 +80,11 @@ export const verifyEmailWithOtp = async (email: string, code: string) => {
   })
   if (error) {
     logger.error({ supabaseError: error.message, userId: authUser.id }, 'Supabase email confirm failed')
-    throw new AppError('Email verification failed', 400, 'VERIFY_FAILED_400')
+    throw new AppError(
+      supabaseFailureDetail('Email verification failed', error.message),
+      400,
+      'VERIFY_FAILED_400',
+    )
   }
   return { alreadyVerified: false as const }
 }

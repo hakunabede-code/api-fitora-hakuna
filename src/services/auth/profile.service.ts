@@ -1,6 +1,7 @@
 import prisma from '../../config/db.js'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { AppError } from '../../utils/AppError.js'
+import { supabaseFailureDetail } from '../../utils/supabaseAuthErrorMap.js'
 import { env } from '../../config/env.js'
 import { getPrimaryFrontendOrigin } from '../../utils/frontendOrigin.js'
 import logger from '../../utils/logger.js'
@@ -257,7 +258,11 @@ export const changePassword = async (
   })
   if (updateError) {
     logger.error({ supabaseError: updateError.message, userId }, 'Supabase password update failed')
-    throw new AppError('Password update failed', 400, 'UPDATE_FAILED_400')
+    throw new AppError(
+      supabaseFailureDetail('Password update failed', updateError.message),
+      400,
+      'UPDATE_FAILED_400',
+    )
   }
 
   const now = new Date()
@@ -276,7 +281,10 @@ export const changePassword = async (
       'signIn after password change failed — user must sign in manually',
     )
     throw new AppError(
-      'Password was updated but we could not start a new session. Please sign in with your new password.',
+      supabaseFailureDetail(
+        'Password was updated but we could not start a new session. Please sign in with your new password.',
+        newSessionErr?.message,
+      ),
       503,
       'SESSION_REISSUE_FAILED_503',
     )

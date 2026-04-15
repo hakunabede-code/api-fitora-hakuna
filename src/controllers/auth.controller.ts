@@ -84,16 +84,7 @@ export const resendVerification = async (c: Context<AppEnv>): Promise<Response> 
 
 export const forgotPassword = async (c: Context<AppEnv>): Promise<Response> => {
   const { email } = c.get('validatedBody') as { email: string }
-  const { sent } = await authService.forgotPassword(email)
-  if (!sent) {
-    return response(
-      c,
-      503,
-      'We could not send a reset email right now. Please try again later.',
-      null,
-      'EMAIL_DELIVERY_FAILED_503',
-    )
-  }
+  await authService.forgotPassword(email)
   return response(c, 200, 'If this email is registered, a reset link has been sent.')
 }
 
