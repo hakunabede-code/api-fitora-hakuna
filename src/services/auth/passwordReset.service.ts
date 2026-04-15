@@ -80,8 +80,16 @@ export const resetPasswordWithToken = async (token: string, newPassword: string)
     logger.error({ supabaseError: error.message, userId }, 'Supabase password reset updateUserById failed')
     throw new AppError('Password reset failed', 400, 'RESET_FAILED_400')
   }
-  await prisma.user.update({
+
+  const now = new Date()
+  await prisma.user.upsert({
     where: { userId },
-    data: { lastPasswordChangeAt: new Date() },
+    create: {
+      userId,
+      type: 'STUDENT',
+      status: 'ACTIVE',
+      lastPasswordChangeAt: now,
+    },
+    update: { lastPasswordChangeAt: now },
   })
 }

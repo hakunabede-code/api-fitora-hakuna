@@ -29,7 +29,11 @@ export const oauthSession = async (c: Context<AppEnv>): Promise<Response> => {
       googleLinkConsent: googleLinkConsent === true,
     })
     setRefreshCookie(c, result.refreshToken)
-    return response(c, 200, 'Session established', { accessToken: result.accessToken, user: result.user })
+    return response(c, 200, 'Session established', {
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+      user: result.user,
+    })
   } catch (e) {
     if (e instanceof AppError && e.errorCode === 'AUTH_EMAIL_CONFLICT_409') {
       clearRefreshCookie(c)
