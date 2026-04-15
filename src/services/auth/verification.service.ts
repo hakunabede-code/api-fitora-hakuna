@@ -37,7 +37,7 @@ export const resendVerification = async (email: string) => {
         to: authUser.email ?? emailNorm,
         recipientName: dbUser?.name ?? null,
         code,
-        teamName: 'Monash College',
+        teamName: env.EMAIL_OTP_BRAND_NAME,
       })
       if (!sent) {
         const { error } = await supabase.auth.resend({ type: 'signup', email: emailNorm })

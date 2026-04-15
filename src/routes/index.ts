@@ -18,8 +18,8 @@ const api = new Hono<AppEnv>()
 
 api.get('/', (c) => {
   return c.json({
-    message: 'SUCCESS - Welcome to Monash API',
-    version: '1.0.1',
+    message: `SUCCESS - Welcome to ${env.APP_NAME}`,
+    version: env.API_VERSION,
     apiVersion: 'v1',
     timestamp: new Date().toISOString(),
   })

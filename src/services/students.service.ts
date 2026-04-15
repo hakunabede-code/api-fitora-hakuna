@@ -1,4 +1,5 @@
 import prisma from '../config/db.js'
+import { env } from '../config/env.js'
 import { AppError } from '../utils/AppError.js'
 import { handlePrismaError } from '../utils/prismaErrors.js'
 import { createEntityAccount } from './createEntityAccount.js'
@@ -90,7 +91,7 @@ export const create = async (data: {
 
   const { authUserId } = await createEntityAccount({
     email: data.email,
-    password: `Monash@${data.studentNumber}`,
+    password: `${env.DEFAULT_STUDENT_PASSWORD_PREFIX}@${data.studentNumber}`,
     name: data.name,
     userType: 'STUDENT',
   })

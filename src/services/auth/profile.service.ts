@@ -2,6 +2,7 @@ import prisma from '../../config/db.js'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { AppError } from '../../utils/AppError.js'
 import { env } from '../../config/env.js'
+import { getPrimaryFrontendOrigin } from '../../utils/frontendOrigin.js'
 import logger from '../../utils/logger.js'
 import { blacklistAccessToken } from '../../redis/accessTokenBlacklist.js'
 import {
@@ -298,7 +299,7 @@ export const changePassword = async (
   const support =
     env.SUPPORT_EMAIL?.trim() || env.FROM_EMAIL?.trim() || 'support@example.com'
   const locationHint = env.SECURITY_EMAIL_LOCATION_HINT?.trim() ?? ''
-  const base = env.FRONTEND_URL.replace(/\/$/, '')
+  const base = getPrimaryFrontendOrigin()
 
   let resetUrl = `${base}/forgot-password`
   try {
@@ -318,7 +319,7 @@ export const changePassword = async (
     locationHint,
     resetUrl,
     supportEmail: support,
-    teamName: 'Monash College Security Team',
+    teamName: env.EMAIL_SECURITY_TEAM_NAME,
   })
 
   return {

@@ -5,8 +5,14 @@ const envSchema = z.object({
   PORT: z.coerce.number({ message: 'PORT is required' }),
   NODE_ENV: z.enum(['development', 'production', 'test'], { message: 'NODE_ENV is required' }),
   APP_URL: z.string().min(1, 'APP_URL is required'),
+  /** Product name — API root message, welcome JSON, OpenAPI title, emails can use related vars below. */
+  APP_NAME: z.string().min(1).default('Monash College Management'),
+  /** Shown in API root `/`, `/api/v1/`, OpenAPI `info.version`. */
+  API_VERSION: z.string().min(1).default('1.0.1'),
   FRONTEND_URL: z.string().min(1).optional().default('http://localhost:3000'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  /** Local dev: when set (and not on Render), overrides Prisma runtime URL — use direct db.*:5432 if pooler :6543 is blocked. */
+  DATABASE_URL_DIRECT: z.string().optional().default(''),
   DIRECT_URL: z.string().min(1, 'DIRECT_URL is required'),
   SUPABASE_URL: z.string().min(1, 'SUPABASE_URL is required'),
   SUPABASE_ANON_KEY: z.string().min(1, 'SUPABASE_ANON_KEY is required'),
@@ -17,6 +23,14 @@ const envSchema = z.object({
   SUPPORT_EMAIL: z.string().optional().default(''),
   /** Shown in password-change emails (e.g. "Kuala Lumpur, MY") when set */
   SECURITY_EMAIL_LOCATION_HINT: z.string().optional().default(''),
+  /** Footer / “team” line in password-change and password-reset emails */
+  EMAIL_SECURITY_TEAM_NAME: z.string().min(1).default('Monash College Security Team'),
+  /** Short brand in OTP verification email */
+  EMAIL_OTP_BRAND_NAME: z.string().min(1).default('Monash College'),
+  /** IANA timezone for security-email timestamps (e.g. Asia/Kuala_Lumpur) */
+  APP_TIMEZONE: z.string().min(1).default('Asia/Kuala_Lumpur'),
+  /** Human label next to time in emails (e.g. Malaysia time) */
+  APP_TIMEZONE_LABEL: z.string().min(1).default('Malaysia time'),
   UPSTASH_REDIS_REST_URL: z.string().min(1, 'UPSTASH_REDIS_REST_URL is required'),
   UPSTASH_REDIS_REST_TOKEN: z.string().min(1, 'UPSTASH_REDIS_REST_TOKEN is required'),
   RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(10),
@@ -34,6 +48,10 @@ const envSchema = z.object({
   REDIS_SIGNED_URL_CACHE_TTL_SEC: z.coerce.number().int().positive().default(3000),
   /** When JWT has no exp claim, blacklist TTL for revoked access tokens. */
   REDIS_ACCESS_BLACKLIST_FALLBACK_TTL_SEC: z.coerce.number().int().positive().default(900),
+  /** Max multipart upload size (bytes). Default 10 MiB — keep in sync with frontend `MAX_FILE_SIZE` if you change this. */
+  MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
+  /** Initial password pattern for auto-created student accounts: `{prefix}@{studentNumber}` */
+  DEFAULT_STUDENT_PASSWORD_PREFIX: z.string().min(1).default('Monash'),
   /**
    * Expose Swagger UI at GET /api/v1/docs (and /api/v1/docs/).
    * Default: off in production, on otherwise. Set API_DOCS_ENABLED=false to disable locally.

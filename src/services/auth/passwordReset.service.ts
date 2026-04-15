@@ -3,6 +3,7 @@ import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { resend } from '../../config/resend.js'
 import { AppError } from '../../utils/AppError.js'
 import { env } from '../../config/env.js'
+import { getPrimaryFrontendOrigin } from '../../utils/frontendOrigin.js'
 import logger from '../../utils/logger.js'
 import {
   consumePasswordResetToken,
@@ -51,13 +52,13 @@ export const forgotPassword = async (email: string): Promise<{ sent: boolean }> 
       where: { userId: authUser.id },
       select: { name: true },
     })
-    const base = env.FRONTEND_URL.replace(/\/$/, '')
+    const base = getPrimaryFrontendOrigin()
     const resetUrl = `${base}/reset-password?token=${raw}`
     const sent = await sendPasswordResetLinkEmail({
       to: authUser.email ?? emailNorm,
       recipientName: dbUser?.name ?? null,
       resetUrl,
-      teamName: 'Monash College Security Team',
+      teamName: env.EMAIL_SECURITY_TEAM_NAME,
     })
     if (!sent) {
       return forgotPasswordViaSupabase(emailNorm)

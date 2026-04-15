@@ -30,6 +30,18 @@ app.use('*', cors({
 app.use('/api/v1/*', apiRateLimit)
 app.route('/api/v1', api)
 
+app.get('/', (c) =>
+  c.json({
+    success: true,
+    message: `${env.APP_NAME} API`,
+    version: env.API_VERSION,
+    apiBase: '/api/v1',
+  }),
+)
+
+app.on('HEAD', '/', (c) => c.body(null, 200))
+app.get('/favicon.ico', (c) => c.body(null, 204))
+
 app.use('/public/*', serveStatic({ root: './' }))
 
 app.notFound((c) => {

@@ -1,3 +1,5 @@
+import { env } from '../config/env.js'
+
 /**
  * OpenAPI 3.0 spec for Swagger UI at /api/v1/docs.
  * Extend paths/components as routes evolve.
@@ -5,9 +7,9 @@
 export const openApiSpec = {
   openapi: '3.0.3',
   info: {
-    title: 'Monash College Management API',
+    title: `${env.APP_NAME} API`,
     description: 'REST API v1 — bearer JWT from Supabase (Authorization header or cookies per client).',
-    version: '1.0.1',
+    version: env.API_VERSION,
   },
   servers: [{ url: '/api/v1', description: 'Current host' }],
   tags: [

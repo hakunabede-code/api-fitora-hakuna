@@ -15,7 +15,7 @@ type PasswordChangeEmailInput = {
 }
 
 function formatWhen(d: Date) {
-  const timeZone = 'Asia/Kuala_Lumpur'
+  const timeZone = env.APP_TIMEZONE
   return {
     dateLine: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone }),
     timeLine: d.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone }),
@@ -32,8 +32,24 @@ function escapeHtml(s: string): string {
 
 export type PasswordChangeEmailSendResult = {
   sent: boolean
-  /** Why the alert email was not delivered (for API/UI when `sent` is false). */
+  /** Short, user-facing reason (no vendor jargon). */
   failureReason?: string
+}
+
+/** Turn Resend/API errors into plain language for clients (no vendor URLs or admin-only steps). */
+function userFriendlyFailureReason(raw: string): string {
+  const t = raw.toLowerCase()
+  if (
+    t.includes('only send testing emails') ||
+    t.includes('verify a domain') ||
+    t.includes('resend.com/domains')
+  ) {
+    return 'Your password was updated. We could not send a confirmation email because outgoing mail is still limited to test addresses. Your account remains secure.'
+  }
+  if (t.includes('not configured') || t.includes('missing resend') || t.includes('from_email')) {
+    return 'Your password was updated. Confirmation emails are not enabled on the server yet.'
+  }
+  return 'Your password was updated. We could not send a confirmation email just now — please try again later if you need one.'
 }
 
 export async function sendPasswordChangeSecurityEmail(
@@ -44,7 +60,9 @@ export async function sendPasswordChangeSecurityEmail(
     logger.debug('Skipping password-change email: RESEND_API_KEY or FROM_EMAIL not set')
     return {
       sent: false,
-      failureReason: 'Security email is not configured on the server (missing RESEND_API_KEY or FROM_EMAIL).',
+      failureReason: userFriendlyFailureReason(
+        'Security email is not configured on the server (missing RESEND_API_KEY or FROM_EMAIL).',
+      ),
     }
   }
 
@@ -77,7 +95,7 @@ export async function sendPasswordChangeSecurityEmail(
     </tr>
     <tr>
       <td style="padding:4px 12px 4px 0;color:#555;">Time:</td>
-      <td>${escapeHtml(timeLine)} (Malaysia time)</td>
+      <td>${escapeHtml(timeLine)} (${escapeHtml(env.APP_TIMEZONE_LABEL)})</td>
     </tr>
     <tr>
       <td style="padding:4px 12px 4px 0;color:#555;">Device:</td>
@@ -126,7 +144,7 @@ export async function sendPasswordChangeSecurityEmail(
     `Your account password was recently ${action}.`,
     '',
     `Date:   ${dateLine}`,
-    `Time:   ${timeLine} (Malaysia time)`,
+    `Time:   ${timeLine} (${env.APP_TIMEZONE_LABEL})`,
     `Device: ${input.deviceLabel}`,
     ...(input.locationHint ? [`Location: ${input.locationHint}`] : []),
     '',
@@ -148,11 +166,12 @@ export async function sendPasswordChangeSecurityEmail(
 
   if (error) {
     logger.warn({ resendError: error }, 'Resend password-change email failed')
-    const msg =
+    const raw =
       typeof error === 'object' && error !== null && 'message' in error && typeof (error as { message: unknown }).message === 'string'
         ? (error as { message: string }).message
         : 'The security alert email could not be sent.'
-    return { sent: false, failureReason: msg }
+    logger.warn({ resendError: error, rawFailureMessage: raw }, 'Resend password-change email failed')
+    return { sent: false, failureReason: userFriendlyFailureReason(raw) }
   }
 
   logger.info({ to: input.to, subject, id: data?.id }, 'Password change security email sent')

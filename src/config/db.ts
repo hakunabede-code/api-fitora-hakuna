@@ -6,7 +6,13 @@ import logger from '../utils/logger.js'
 
 const { Pool } = pg
 
-/** Remove sslmode from query string — pg v8+ maps sslmode=require → verify-full, which breaks relaxed TLS below. */
+function runtimeDatabaseUrl(): string {
+  if (process.env.RENDER === 'true') return env.DATABASE_URL
+  const d = env.DATABASE_URL_DIRECT.trim()
+  return d.length > 0 ? d : env.DATABASE_URL
+}
+
+/** pg v8+ maps sslmode=require → verify-full; strip for relaxed TLS with Supabase on Node. */
 function stripSslModeParam(connectionString: string): string {
   const q = connectionString.indexOf('?')
   if (q === -1) return connectionString
@@ -17,12 +23,8 @@ function stripSslModeParam(connectionString: string): string {
   return rest ? `${base}?${rest}` : base
 }
 
-/**
- * Supabase + Render: TLS "self-signed certificate in certificate chain".
- * Use a real Pool with ssl.rejectUnauthorized: false, and do not rely on sslmode=require in the URL.
- */
 function createPgPool(): pg.Pool {
-  const raw = env.DATABASE_URL
+  const raw = runtimeDatabaseUrl()
   const isSupabase =
     raw.includes('supabase.co') || raw.includes('pooler.supabase.com')
   if (!isSupabase) {

@@ -1,9 +1,8 @@
 import { createMiddleware } from 'hono/factory'
 import type { z } from 'zod'
+import { env } from '../config/env.js'
 import { AppError } from '../utils/AppError.js'
 import type { AppEnv } from '../types/context.js'
-
-const MAX_SIZE = 10 * 1024 * 1024 // 10 MB
 
 /**
  * Replaces Multer. Parses multipart body, extracts the `file` field into
@@ -19,7 +18,7 @@ export const handleUpload = <T extends z.ZodType>(bodySchema?: T) =>
       throw new AppError('No file uploaded', 400, 'NO_FILE_400')
     }
 
-    if (file.size > MAX_SIZE) {
+    if (file.size > env.MAX_UPLOAD_BYTES) {
       throw new AppError('File size exceeds the allowed limit', 400, 'UPLOAD_LIMIT_FILE_SIZE_400')
     }
 

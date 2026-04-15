@@ -1,6 +1,6 @@
 import prisma from '../../config/db.js'
 import { supabase } from '../../config/supabase.js'
-import { env } from '../../config/env.js'
+import { getPrimaryFrontendOrigin } from '../../utils/frontendOrigin.js'
 import { AppError } from '../../utils/AppError.js'
 import logger from '../../utils/logger.js'
 import { registerRefreshTokenFingerprint } from '../../redis/refreshTokenRotation.js'
@@ -28,7 +28,7 @@ export const register = async (data: {
     }
   }
 
-  const frontendOrigin = env.FRONTEND_URL.split(',')[0]?.trim().replace(/\/$/, '') ?? 'http://localhost:3000'
+  const frontendOrigin = getPrimaryFrontendOrigin()
 
   const { data: authData, error } = await supabase.auth.signUp({
     email: data.email,
