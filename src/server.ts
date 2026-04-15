@@ -1,12 +1,9 @@
-import dns from 'node:dns'
+import './config/dns-prefer-ipv4.js'
 import { serve } from '@hono/node-server'
 import { env } from './config/env.js'
 import app from './app.js'
 import prisma, { connectDB } from './config/db.js'
 import logger from './utils/logger.js'
-
-// Render often fails with ENETUNREACH when Supabase resolves to IPv6 first — prefer IPv4.
-dns.setDefaultResultOrder('ipv4first')
 
 await connectDB()
 
