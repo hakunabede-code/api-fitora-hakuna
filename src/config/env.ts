@@ -10,6 +10,17 @@ const envSchema = z.object({
   /** Shown in API root `/`, `/api/v1/`, OpenAPI `info.version`. */
   API_VERSION: z.string().min(1).default('1.0.1'),
   FRONTEND_URL: z.string().min(1).optional().default('http://localhost:3000'),
+  /**
+   * Public web app URL for links in emails (password reset, security alerts). No trailing slash.
+   * If unset, the API uses the request `Origin` when it matches an entry in `FRONTEND_URL`, else the first `FRONTEND_URL`.
+   * Set in production (e.g. https://your-app.vercel.app) so emails never point at localhost.
+   */
+  EMAIL_PUBLIC_BASE_URL: z.string().optional().default(''),
+  /**
+   * httpOnly refresh cookie `max-age` (seconds). Rolling: each successful `/auth/refresh` resets it.
+   * Default 7 days — align Supabase Auth refresh token lifetime to this or higher in the dashboard.
+   */
+  REFRESH_COOKIE_MAX_AGE_SEC: z.coerce.number().int().positive().default(7 * 24 * 60 * 60),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   /** Local dev: when set (and not on Render), overrides Prisma runtime URL — use direct db.*:5432 if pooler :6543 is blocked. */
   DATABASE_URL_DIRECT: z.string().optional().default(''),
@@ -66,6 +77,25 @@ const envSchema = z.object({
     },
     z.boolean(),
   ),
+  /** Redis response cache TTLs (seconds). */
+  CACHE_COURSES_SELECT_TTL_SEC: z.coerce.number().int().positive().default(120),
+  CACHE_COURSES_LIST_TTL_SEC: z.coerce.number().int().positive().default(45),
+  CACHE_COURSES_BY_ID_TTL_SEC: z.coerce.number().int().positive().default(60),
+  CACHE_STUDENTS_LIST_TTL_SEC: z.coerce.number().int().positive().default(30),
+  CACHE_STATS_DASHBOARD_TTL_SEC: z.coerce.number().int().positive().default(45),
+  /** Process Redis list queue for async email (same process as HTTP server). */
+  JOB_WORKER_ENABLED: z.preprocess(
+    (v) => (v === 'false' || v === '0' ? false : true),
+    z.boolean(),
+  ).default(true),
+  JOB_WORKER_POLL_MS: z.coerce.number().int().positive().default(3000),
+  /** Set OTEL_ENABLED=true and OTEL_EXPORTER_OTLP_ENDPOINT to export traces (e.g. Grafana Cloud, Jaeger). */
+  OTEL_ENABLED: z.preprocess(
+    (v) => v === 'true' || v === '1',
+    z.boolean(),
+  ).default(false),
+  OTEL_SERVICE_NAME: z.string().min(1).default('api-monash'),
+  OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional().default(''),
 })
 
 const result = envSchema.safeParse(process.env)

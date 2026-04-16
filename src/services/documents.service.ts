@@ -1,5 +1,6 @@
 import type { Document, EntityType, FileCategory } from '@prisma/client'
 import prisma from '../config/db.js'
+import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 import { supabaseAdmin } from '../config/supabase.js'
 import { AppError } from '../utils/AppError.js'
 import { uploadToStorage, deleteFromStorage } from '../utils/storage.js'
@@ -78,7 +79,7 @@ export const createDocument = async (
     })
     for (const d of existing) {
       await removeStoredFile(d)
-      await softDeleteDocument(d.documentId)
+      await softDeleteDocument(d.documentId, { skipInvalidate: true })
     }
   }
 
@@ -86,7 +87,7 @@ export const createDocument = async (
   const fileName = storagePath.split('/').pop() ?? storagePath
   const fileUrl = publicUrl ?? ''
 
-  return prisma.document.create({
+  const doc = await prisma.document.create({
     data: {
       entityId: opts.entityId,
       entityType: opts.entityType as EntityType,
@@ -100,6 +101,8 @@ export const createDocument = async (
       [opts.relationField]: opts.relationId,
     },
   })
+  await invalidateAllEntityReadCaches()
+  return doc
 }
 
 export const getDocumentsByEntity = async (entityId: string, entityType: EntityType | string) => {
@@ -117,11 +120,18 @@ export const getDocumentById = async (documentId: string) => {
   return doc
 }
 
-export const softDeleteDocument = async (documentId: string) => {
-  return prisma.document.update({
+export const softDeleteDocument = async (
+  documentId: string,
+  options?: { skipInvalidate?: boolean },
+) => {
+  const row = await prisma.document.update({
     where: { documentId },
     data: { deletedAt: new Date() },
   })
+  if (!options?.skipInvalidate) {
+    await invalidateAllEntityReadCaches()
+  }
+  return row
 }
 
 /** Remove file from Supabase storage (object keys may look like `uploads/...` inside the documents bucket). */

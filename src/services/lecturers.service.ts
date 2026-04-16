@@ -2,6 +2,7 @@ import prisma from '../config/db.js'
 import { AppError } from '../utils/AppError.js'
 import { handlePrismaError } from '../utils/prismaErrors.js'
 import { createEntityAccount } from './createEntityAccount.js'
+import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 
 const lecturerInclude = {
   user: { select: { userId: true, status: true } },
@@ -64,6 +65,7 @@ export const create = async (data: {
       },
       include: lecturerInclude,
     })
+    await invalidateAllEntityReadCaches()
     return lecturer
   } catch (err) {
     return handlePrismaError(err, 'Lecturer')
@@ -92,7 +94,9 @@ export const update = async (lecturerId: string, data: {
         data: { name: data.name },
       })
     }
-    return await prisma.lecturer.update({ where: { lecturerId }, data: updateData, include: lecturerInclude })
+    const row = await prisma.lecturer.update({ where: { lecturerId }, data: updateData, include: lecturerInclude })
+    await invalidateAllEntityReadCaches()
+    return row
   } catch (err) {
     return handlePrismaError(err, 'Lecturer')
   }
@@ -102,6 +106,7 @@ export const remove = async (lecturerId: string) => {
   const lecturer = await getById(lecturerId)
   try {
     await prisma.user.update({ where: { userId: lecturer.user.userId }, data: { deletedAt: new Date() } })
+    await invalidateAllEntityReadCaches()
   } catch (err) {
     return handlePrismaError(err, 'Lecturer')
   }

@@ -8,6 +8,7 @@ import {
   documentIdParamsSchema, studentDocParamsSchema,
   lecturerDocParamsSchema, headLecturerDocParamsSchema, uploadCategorySchema,
 } from '../validations/documentValidation.js'
+import { timeout } from '../middleware/timeout.middleware.js'
 
 const documents = new Hono<AppEnv>()
 
@@ -31,6 +32,7 @@ documents.post(
   '/lecturers/:lecturerId/documents',
   authorize('LECTURER', 'HEAD_LECTURER'),
   validateZod(lecturerDocParamsSchema, 'params'),
+  timeout(60_000),
   handleUpload(uploadCategorySchema),
   documentsController.uploadLecturerDocument,
 )
@@ -45,6 +47,7 @@ documents.post(
   '/head-lecturers/:headLecturerId/documents',
   authorize('HEAD_LECTURER'),
   validateZod(headLecturerDocParamsSchema, 'params'),
+  timeout(60_000),
   handleUpload(uploadCategorySchema),
   documentsController.uploadHeadLecturerDocument,
 )

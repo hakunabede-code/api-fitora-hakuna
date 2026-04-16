@@ -52,6 +52,13 @@ export type AuthUser = {
   headLecturer: unknown
 }
 
+/** Map Supabase Auth ISO timestamps to `Date` for API responses. */
+export function authTimestampToDate(value: unknown): Date | null {
+  if (value == null || value === '') return null
+  const d = value instanceof Date ? value : new Date(String(value))
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
 export function formatUserResponse(user: AuthUser) {
   const profile = user.profile as Record<string, unknown> | null
   let formattedProfile = null

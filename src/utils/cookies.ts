@@ -2,6 +2,8 @@ import type { Context } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { env } from '../config/env.js'
 
+const refreshCookieMaxAgeSec = env.REFRESH_COOKIE_MAX_AGE_SEC
+
 export const REFRESH_TOKEN_COOKIE = 'fp_sb_refresh' as const
 
 const LEGACY_REFRESH_COOKIE = 'refreshToken'
@@ -9,6 +11,22 @@ const LEGACY_REFRESH_COOKIE = 'refreshToken'
 const COOKIE_V2_PREFIX = 'v2.'
 
 const isSecure = env.NODE_ENV === 'production'
+
+/** Cross-origin SPA (Vercel / localhost) calling the API must use SameSite=None + Secure; Strict blocks credentialed fetch. */
+function refreshCookieAttributes(): {
+  path: string
+  secure: boolean
+  httpOnly: boolean
+  sameSite: 'Lax' | 'None'
+  maxAge?: number
+} {
+  return {
+    path: '/',
+    httpOnly: true,
+    secure: isSecure,
+    sameSite: isSecure ? 'None' : 'Lax',
+  }
+}
 
 function encodeRefreshForCookie(token: string): string {
   return `${COOKIE_V2_PREFIX}${Buffer.from(token, 'utf8').toString('base64url')}`
@@ -28,24 +46,23 @@ function decodeStoredRefreshToken(raw: string): string {
 }
 
 export const setRefreshCookie = (c: Context, token: string): void => {
-  deleteCookie(c, LEGACY_REFRESH_COOKIE, { path: '/', secure: isSecure, httpOnly: true })
+  const base = refreshCookieAttributes()
+  deleteCookie(c, LEGACY_REFRESH_COOKIE, base)
 
   if (!token) {
-    deleteCookie(c, REFRESH_TOKEN_COOKIE, { path: '/', secure: isSecure, httpOnly: true })
+    deleteCookie(c, REFRESH_TOKEN_COOKIE, base)
     return
   }
   setCookie(c, REFRESH_TOKEN_COOKIE, encodeRefreshForCookie(token), {
-    httpOnly: true,
-    secure: isSecure,
-    sameSite: 'Strict',
-    maxAge: 7 * 24 * 60 * 60,
-    path: '/',
+    ...base,
+    maxAge: refreshCookieMaxAgeSec,
   })
 }
 
 export const clearRefreshCookie = (c: Context): void => {
-  deleteCookie(c, REFRESH_TOKEN_COOKIE, { path: '/', secure: isSecure, httpOnly: true })
-  deleteCookie(c, LEGACY_REFRESH_COOKIE, { path: '/', secure: isSecure, httpOnly: true })
+  const base = refreshCookieAttributes()
+  deleteCookie(c, REFRESH_TOKEN_COOKIE, base)
+  deleteCookie(c, LEGACY_REFRESH_COOKIE, base)
 }
 
 export function readRefreshTokenFromRequest(c: Context): string {

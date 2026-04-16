@@ -17,11 +17,12 @@ import {
   changePasswordSchema,
 } from '../validations/authValidation.js'
 import { updateProfileSchema } from '../validations/profileValidation.js'
+import { timeout } from '../middleware/timeout.middleware.js'
 
 const auth = new Hono<AppEnv>()
 
 auth.post('/register', authRateLimit, validateZod(registerSchema, 'body'), authController.register)
-auth.post('/login', authRateLimit, validateZod(loginSchema, 'body'), authController.login)
+auth.post('/login', authRateLimit, validateZod(loginSchema, 'body'), timeout(10_000), authController.login)
 auth.post('/login-hint', loginHintRateLimit, validateZod(loginHintSchema, 'body'), authController.loginHint)
 auth.post('/oauth-session', authRateLimit, validateZod(oauthSessionSchema, 'body'), authController.oauthSession)
 auth.post('/refresh', authRateLimit, authController.refresh)

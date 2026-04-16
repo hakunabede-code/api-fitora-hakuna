@@ -2,6 +2,7 @@ import prisma from '../config/db.js'
 import { AppError } from '../utils/AppError.js'
 import { handlePrismaError } from '../utils/prismaErrors.js'
 import { createEntityAccount } from './createEntityAccount.js'
+import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 
 const headLecturerInclude = {
   user: { select: { userId: true, status: true } },
@@ -58,6 +59,7 @@ export const create = async (data: {
       },
       include: headLecturerInclude,
     })
+    await invalidateAllEntityReadCaches()
     return headLecturer
   } catch (err) {
     return handlePrismaError(err, 'Head Lecturer')
@@ -80,7 +82,9 @@ export const update = async (headLecturerId: string, data: {
         data: { name: data.name },
       })
     }
-    return await prisma.headLecturer.update({ where: { headLecturerId }, data: updateData, include: headLecturerInclude })
+    const row = await prisma.headLecturer.update({ where: { headLecturerId }, data: updateData, include: headLecturerInclude })
+    await invalidateAllEntityReadCaches()
+    return row
   } catch (err) {
     return handlePrismaError(err, 'Head Lecturer')
   }
@@ -90,6 +94,7 @@ export const remove = async (headLecturerId: string) => {
   const hl = await getById(headLecturerId)
   try {
     await prisma.user.update({ where: { userId: hl.user.userId }, data: { deletedAt: new Date() } })
+    await invalidateAllEntityReadCaches()
   } catch (err) {
     return handlePrismaError(err, 'Head Lecturer')
   }

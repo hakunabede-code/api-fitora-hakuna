@@ -1,32 +1,36 @@
-BE: api-ts-prisma/  (Express + TypeScript + Prisma + Redis)
+BE: api-ts-prisma/  (Hono + TypeScript + Prisma 7 + Redis + Supabase)
 │  Root: package.json, tsconfig.json, prisma.config.ts, ESLint/Husky as configured.
-│  HTTP API base path: **/api/v1** (see src/app.ts).
-│
-├─ .husky/                       (git hooks, if present)
+│  HTTP API base path: **/api/v1** (see src/app.ts, src/routes/index.ts).
 │
 ├─ prisma/
 │  ├─ schema.prisma              (data model, datasource, generators)
-│  └─ seed.ts                    (db seed script)
+│  ├─ seed.ts                    (db seed script)
+│  ├─ migrations/                (versioned SQL)
+│  ├─ clear-data.sql             (pnpm run db:clear)
+│  └─ nuke-public.sql            (pnpm run db:nuke)
 │
-├─ logs/                         (runtime logs, e.g. error.log — typically gitignored)
+├─ supabase/
+│  └─ storage-policies.sql       (reference SQL for buckets)
+│
+├─ public/                       (static files served at /public/* via Hono serve-static)
+├─ logs/                         (runtime logs — typically gitignored)
 │
 └─ src/
-   ├─ server.ts                  (entry: connect DB, listen PORT, graceful shutdown)
-   ├─ app.ts                     (Express app: helmet, cors, pino-http, /api/v1 routes, static, 404, errorHandler)
+   ├─ server.ts                  (entry: @hono/node-server serve, DB connect, graceful shutdown)
+   ├─ app.ts                     (Hono: onError, requestId, secureHeaders, httpLogger, cors,
+   │                              /api/v1 mount + apiRateLimit, welcome /, static /public/*, 404)
    │
    ├─ config/
    │  ├─ db.ts                   (Prisma client singleton, connectDB)
-   │  ├─ env.ts                  (typed env / configuration)
+   │  ├─ env.ts                  (typed env / Zod)
+   │  ├─ dns-prefer-ipv4.ts      (optional DNS tweak for Supabase)
    │  ├─ ratelimit.ts
    │  ├─ redis.ts
-   │  ├─ resend.ts               (email)
-   │  ├─ supabase.ts
-   │  └─ upload.ts
+   │  ├─ resend.ts
+   │  └─ supabase.ts
    │
    ├─ routes/
-   │  ├─ index.ts                (mounts: /auth, /me, /students, /courses, /lecturers, /head-lecturers,
-   │  │                            documents routes at '' → nested paths like …/students/:id/documents;
-   │  │                            health, enums, stats; optional Swagger at /docs)
+   │  ├─ index.ts                (welcome, health, enums, stats, docs route, mount child routers)
    │  ├─ auth.routes.ts
    │  ├─ me.routes.ts
    │  ├─ students.routes.ts
@@ -43,10 +47,9 @@ BE: api-ts-prisma/  (Express + TypeScript + Prisma + Redis)
    │  ├─ lecturers.controller.ts
    │  ├─ headLecturers.controller.ts
    │  ├─ documents.controller.ts
-   │  └─ utility.controller.ts   (enums, stats — wired in routes/index.ts)
+   │  └─ utility.controller.ts
    │
-   ├─ services/                  (business logic; controllers stay thin)
-   │  ├─ auth.service.ts
+   ├─ services/
    │  ├─ auth/
    │  │  ├─ index.ts
    │  │  ├─ credentials.service.ts
@@ -56,6 +59,7 @@ BE: api-ts-prisma/  (Express + TypeScript + Prisma + Redis)
    │  │  ├─ session.service.ts
    │  │  ├─ userPayload.ts
    │  │  └─ verification.service.ts
+   │  ├─ auth.service.ts
    │  ├─ authBootstrap.service.ts
    │  ├─ createEntityAccount.ts
    │  ├─ courses.service.ts
@@ -67,64 +71,23 @@ BE: api-ts-prisma/  (Express + TypeScript + Prisma + Redis)
    │  └─ students.service.ts
    │
    ├─ middleware/
-   │  ├─ auth.middleware.ts      (JWT / roles / verified email helpers)
+   │  ├─ auth.middleware.ts      (Bearer JWT, c.set('user', …))
    │  ├─ errorHandler.middleware.ts
+   │  ├─ httpLogger.middleware.ts
    │  ├─ rateLimit.middleware.ts
    │  ├─ requestId.middleware.ts
+   │  ├─ upload.middleware.ts
    │  └─ validateZod.middleware.ts
    │
-   ├─ validations/               (Zod schemas; pair with validateZod middleware)
-   │  ├─ authValidation.ts
-   │  ├─ courseValidation.ts
-   │  ├─ documentValidation.ts
-   │  ├─ headLecturerValidation.ts
-   │  ├─ lecturerValidation.ts
-   │  ├─ profileValidation.ts
-   │  ├─ studentValidation.ts
+   ├─ validations/
    │  └─ shared/
-   │     ├─ id.validation.ts
-   │     ├─ mykad.validation.ts
-   │     ├─ paginationSchema.ts
-   │     └─ phone.validation.ts
    │
-   ├─ redis/                     (token / OTP / cache helpers)
-   │  ├─ accessTokenBlacklist.ts
-   │  ├─ crypto.ts
-   │  ├─ emailVerifyOtp.ts
-   │  ├─ passwordResetToken.ts
-   │  ├─ refreshTokenRotation.ts
-   │  └─ signedUrlCache.ts
-   │
-   ├─ utils/
-   │  ├─ AppError.ts
-   │  ├─ authIdentities.ts
-   │  ├─ authUserLookup.ts
-   │  ├─ clientDevice.ts
-   │  ├─ cookies.ts
-   │  ├─ enrichAuthUser.ts
-   │  ├─ logger.ts
-   │  ├─ pagination.ts
-   │  ├─ prismaErrors.ts
-   │  ├─ requestLogFields.ts
-   │  ├─ resourceAccess.ts
-   │  ├─ response.ts             (JSON envelope helper)
-   │  ├─ storage.ts
-   │  └─ emails/
-   │     ├─ emailVerifyOtp.email.ts
-   │     ├─ passwordChange.email.ts
-   │     └─ passwordReset.email.ts
-   │
+   ├─ redis/                     (blacklist, OTP, refresh, reset tokens, signed URL cache)
    ├─ docs/
-   │  └─ openapiSpec.ts          (OpenAPI doc for Swagger UI when API_DOCS_ENABLED)
-   │
+   │  └─ openapiSpec.ts
+   ├─ utils/
+   │  └─ emails/
    └─ types/
-      └─ express.d.ts            (extend Express Request with user, etc.)
+      └─ context.ts             (Hono AppEnv — Variables: user, validatedBody, …)
 
-──────────────────────────────────────────────────────────────────────────────
-Request flow (typical):
-  server.ts → app.ts → /api/v1 → routes/*.routes.ts → controller → service → Prisma / Redis / storage
-
-Public endpoints (examples):
-  GET  /api/v1/           (welcome JSON)
-  GET  /api/v1/health     (DB ping)
-  GET  /api/v1/docs       (Swagger UI, if enabled)
+Canonical duplicate: ../SOURCE_TREE.md (repo root).

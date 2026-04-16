@@ -1,7 +1,7 @@
 import prisma from '../config/db.js'
 import { supabaseAdmin } from '../config/supabase.js'
 
-type ItemWithUser = { user: { userId: string; status: string }; [k: string]: unknown }
+export type ItemWithUser = { user: { userId: string; status: string }; [k: string]: unknown }
 type Enriched<T extends ItemWithUser> = T & { user: T['user'] & { name: string | null; email: string } }
 
 export async function enrichWithAuthUser<T extends ItemWithUser>(item: T): Promise<Enriched<T>> {

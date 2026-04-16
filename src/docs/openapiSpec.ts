@@ -39,9 +39,11 @@ export const openApiSpec = {
       HealthOk: {
         type: 'object',
         properties: {
-          status: { type: 'string', example: 'Ok' },
-          database: { type: 'string', example: 'connected' },
+          status: { type: 'string', enum: ['ok', 'degraded'] },
+          database: { type: 'string', enum: ['connected', 'disconnected'] },
+          cache: { type: 'string', enum: ['connected', 'disconnected'] },
           timestamp: { type: 'string', format: 'date-time' },
+          uptime: { type: 'integer', description: 'Process uptime in seconds' },
         },
       },
       ErrorBody: {
@@ -73,15 +75,15 @@ export const openApiSpec = {
       get: {
         tags: ['Meta'],
         summary: 'Health check',
-        description: 'Verifies database connectivity.',
+        description: 'Verifies Postgres and Upstash Redis (timeouts: DB 3s, Redis 2s).',
         responses: {
           '200': {
-            description: 'Database reachable',
+            description: 'All dependencies reachable',
             content: { 'application/json': { schema: { $ref: '#/components/schemas/HealthOk' } } },
           },
-          '500': {
-            description: 'Database error',
-            content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorBody' } } },
+          '503': {
+            description: 'Degraded — DB or Redis unreachable (use for load balancer / Render health checks)',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/HealthOk' } } },
           },
         },
       },

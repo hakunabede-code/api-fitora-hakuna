@@ -9,6 +9,7 @@ import logger from '../../utils/logger.js'
 import { storeEmailVerifyOtp, verifyAndConsumeEmailOtp } from '../../redis/emailVerifyOtp.js'
 import { findAuthUserByEmail } from '../../utils/authUserLookup.js'
 import { sendEmailVerifyOtpEmail } from '../../utils/emails/emailVerifyOtp.email.js'
+import { enqueue } from '../../utils/queue.js'
 
 export const resendVerification = async (email: string) => {
   const emailNorm = email.trim().toLowerCase()
@@ -34,11 +35,23 @@ export const resendVerification = async (email: string) => {
         where: { userId: authUser.id },
         select: { name: true },
       })
+      const to = authUser.email ?? emailNorm
+      const recipientName = dbUser?.name ?? null
+      const teamName = env.EMAIL_OTP_BRAND_NAME
+
+      if (env.JOB_WORKER_ENABLED) {
+        await enqueue({
+          type: 'email-verify-otp',
+          payload: { to, recipientName, code, teamName },
+        })
+        return
+      }
+
       const sent = await sendEmailVerifyOtpEmail({
-        to: authUser.email ?? emailNorm,
-        recipientName: dbUser?.name ?? null,
+        to,
+        recipientName,
         code,
-        teamName: env.EMAIL_OTP_BRAND_NAME,
+        teamName,
       })
       if (!sent) {
         const { error } = await supabase.auth.resend({ type: 'signup', email: emailNorm })

@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
+import { compress } from 'hono/compress'
 import { secureHeaders } from 'hono/secure-headers'
 import { serveStatic } from '@hono/node-server/serve-static'
 import type { AppEnv } from './types/context.js'
@@ -8,14 +9,56 @@ import { httpLogger } from './middleware/httpLogger.middleware.js'
 import { apiRateLimit } from './middleware/rateLimit.middleware.js'
 import { errorHandler } from './middleware/errorHandler.middleware.js'
 import { env } from './config/env.js'
+import { isShuttingDown } from './config/shutdownState.js'
 import api from './routes/index.js'
 
 const app = new Hono<AppEnv>()
 
 app.onError(errorHandler)
 
+const useLooseSecurityHeaders =
+  env.NODE_ENV === 'development' || env.API_DOCS_ENABLED
+
 app.use('*', requestId)
-app.use('*', secureHeaders())
+app.use('*', async (c, next) => {
+  if (isShuttingDown()) {
+    return c.json(
+      { success: false, message: 'Server shutting down' },
+      503,
+    )
+  }
+  return next()
+})
+if (useLooseSecurityHeaders) {
+  app.use('*', secureHeaders())
+} else {
+  app.use(
+    '*',
+    secureHeaders({
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'https:'],
+        connectSrc: ["'self'"],
+        fontSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        mediaSrc: ["'self'"],
+        frameSrc: ["'none'"],
+      },
+      strictTransportSecurity: 'max-age=31536000; includeSubDomains',
+      xContentTypeOptions: 'nosniff',
+      xFrameOptions: 'DENY',
+      referrerPolicy: 'strict-origin-when-cross-origin',
+      permissionsPolicy: {
+        camera: [],
+        microphone: [],
+        geolocation: [],
+      },
+    }),
+  )
+}
+app.use('*', compress({ threshold: 1024 }))
 app.use('*', httpLogger)
 
 const corsOrigins = env.FRONTEND_URL
