@@ -4,12 +4,13 @@ REST API for the Monash College management system: students, lecturers, courses,
 
 ## Tech stack
 
-- **Runtime:** Node.js, TypeScript, Express 5  
+- **Runtime:** Node.js, TypeScript, **Hono** (`hono` + `@hono/node-server`)  
 - **Database:** **PostgreSQL** on **Supabase**, accessed with **Prisma 7**  
 - **Auth:** Supabase Auth (JWT access tokens, httpOnly refresh cookies)  
 - **Cache / limits:** Upstash Redis (rate limiting, OTP, refresh rotation, signed URL cache)  
 - **Email:** Resend (optional; verification OTP, password reset, security notices)  
 - **Validation:** Zod  
+- **Uploads:** Multipart middleware + `file-type` sniffing → Supabase Storage  
 
 ## Getting started (clone to running locally)
 
@@ -112,7 +113,7 @@ Production: `pnpm run build && pnpm start`.
 
 After the API is healthy, use **[`../frontend/README.md`](../frontend/README.md)**. Set **`NEXT_PUBLIC_API_URL`** to the API origin and use the **same Supabase project** as the backend.
 
-Monorepo overview: **[`../README.md`](../README.md)**.
+Monorepo overview: **[`../README.md`](../README.md)** · source trees: **[`../SOURCE_TREE.md`](../SOURCE_TREE.md)**.
 
 ---
 
@@ -437,9 +438,9 @@ api-ts-prisma/
 ├── supabase/                  # reference SQL (e.g. storage policies)
 ├── logs/                      # file logs in dev (don’t commit secrets)
 └── src/
-    ├── app.ts                  # Express app: security headers, parsers, `/api/v1` mount
-    ├── server.ts               # `listen` + graceful concerns
-    ├── config/                 # env (Zod), db, redis, supabase, resend, ratelimit, upload
+    ├── app.ts                  # Hono app: CORS, secure headers, `/api/v1`, static `/public/*`
+    ├── server.ts               # `@hono/node-server` `serve()` + graceful shutdown
+    ├── config/                 # env (Zod), db, redis, supabase, resend, ratelimit, dns-prefer-ipv4
     ├── routes/                 # Routers mounted under `/api/v1`
     │   ├── index.ts            # welcome, health, Swagger `/docs`, utility routes, router merge
     │   ├── auth.routes.ts
@@ -482,8 +483,10 @@ api-ts-prisma/
     │   ├── auth.middleware.ts
     │   ├── validateZod.middleware.ts
     │   ├── errorHandler.middleware.ts
+    │   ├── httpLogger.middleware.ts
     │   ├── rateLimit.middleware.ts
-    │   └── requestId.middleware.ts
+    │   ├── requestId.middleware.ts
+    │   └── upload.middleware.ts
     ├── validations/          # Zod schemas per domain
     │   └── shared/           # pagination, ids, mykad, phone, …
     ├── redis/                 # Upstash helpers: OTP, refresh rotation, blacklist, reset tokens, signed URL cache
@@ -492,10 +495,12 @@ api-ts-prisma/
     ├── utils/                 # response envelope, logger, pagination, cookies, storage, auth helpers, …
     │   └── emails/            # transactional templates (Resend)
     └── types/
-        └── express.d.ts       # `req.user` augmentation
+        └── context.ts         # Hono `AppEnv` (`user`, validated body, …)
 ```
 
-**Flow:** `routes/*` → `validateZod` / `auth` / `rateLimit` → `controllers/*` → `services/*` → Prisma / Supabase / Redis.
+**Flow:** `routes/*` → `validateZod` / `auth` / `rateLimit` / `upload` → `controllers/*` → `services/*` → Prisma / Supabase / Redis.
+
+Canonical tree copy: **[`../SOURCE_TREE.md`](../SOURCE_TREE.md)**.
 
 ## License
 
