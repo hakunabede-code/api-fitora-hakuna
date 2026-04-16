@@ -1,6 +1,6 @@
 import prisma from '../../config/db.js'
 import { supabase } from '../../config/supabase.js'
-import { getPrimaryFrontendOrigin } from '../../utils/frontendOrigin.js'
+import { resolvePublicWebBaseForEmailLinks } from '../../utils/frontendOrigin.js'
 import { AppError } from '../../utils/AppError.js'
 import logger from '../../utils/logger.js'
 import { registerRefreshTokenFingerprint } from '../../redis/refreshTokenRotation.js'
@@ -11,18 +11,27 @@ import {
   resolveHasPasswordLogin,
 } from '../../utils/authIdentities.js'
 import { findAuthUserByEmail } from '../../utils/authUserLookup.js'
-import { type AuthUser, formatUserResponse, userInclude, throwDuplicateEmailConflict } from './userPayload.js'
+import {
+  type AuthUser,
+  authTimestampToDate,
+  formatUserResponse,
+  userInclude,
+  throwDuplicateEmailConflict,
+} from './userPayload.js'
 import {
   supabaseFailureDetail,
   throwMappedSupabaseClientAuthError,
 } from '../../utils/supabaseAuthErrorMap.js'
 
-export const register = async (data: {
-  name: string
-  email: string
-  password: string
-  studentNumber?: string
-}) => {
+export const register = async (
+  data: {
+    name: string
+    email: string
+    password: string
+    studentNumber?: string
+  },
+  opts?: { requestOrigin?: string },
+) => {
   if (data.studentNumber) {
     const existingStudent = await prisma.student.findUnique({
       where: { studentNumber: data.studentNumber },
@@ -32,7 +41,7 @@ export const register = async (data: {
     }
   }
 
-  const frontendOrigin = getPrimaryFrontendOrigin()
+  const frontendOrigin = resolvePublicWebBaseForEmailLinks({ requestOrigin: opts?.requestOrigin })
 
   const emailRedirectTo = `${frontendOrigin}/auth/callback?oauth_flow=login`
 
@@ -190,8 +199,8 @@ export const login = async (data: { email: string; password: string }) => {
     }),
     hasGoogleLogin:
       hasGoogleIdentity(sessionData.user.identities) || hasGoogleProvider(sessionData.user),
-    emailVerifiedAt: null,
-    lastLoginAt: null,
+    emailVerifiedAt: authTimestampToDate(sessionData.user.email_confirmed_at),
+    lastLoginAt: authTimestampToDate(sessionData.user.last_sign_in_at),
     createdAt: dbUser.createdAt,
     updatedAt: dbUser.updatedAt,
     profile: dbUser.profile,

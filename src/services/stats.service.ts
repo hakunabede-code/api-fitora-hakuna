@@ -1,6 +1,18 @@
 import prisma from '../config/db.js'
+import { env } from '../config/env.js'
+import { CACHE_PREFIX, getCached, setCached } from '../utils/cache.js'
 
 export const getDashboardStats = async () => {
+  const key = `${CACHE_PREFIX}stats:dashboard`
+  const cached = await getCached(key)
+  if (cached != null) return cached as Awaited<ReturnType<typeof getDashboardStatsUncached>>
+
+  const data = await getDashboardStatsUncached()
+  await setCached(key, data, env.CACHE_STATS_DASHBOARD_TTL_SEC)
+  return data
+}
+
+async function getDashboardStatsUncached() {
   const [totalStudents, totalLecturers, totalHeadLecturers, totalCourses, activeUsers] = await Promise.all([
     prisma.student.count({ where: { user: { deletedAt: null } } }),
     prisma.lecturer.count({ where: { user: { deletedAt: null } } }),

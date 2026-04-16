@@ -3,7 +3,7 @@ import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { AppError } from '../../utils/AppError.js'
 import { supabaseFailureDetail } from '../../utils/supabaseAuthErrorMap.js'
 import { env } from '../../config/env.js'
-import { getPrimaryFrontendOrigin } from '../../utils/frontendOrigin.js'
+import { resolvePublicWebBaseForEmailLinks } from '../../utils/frontendOrigin.js'
 import logger from '../../utils/logger.js'
 import { blacklistAccessToken } from '../../redis/accessTokenBlacklist.js'
 import {
@@ -23,7 +23,12 @@ import { mykadSchema } from '../../validations/shared/mykad.validation.js'
 import { describeUserAgent } from '../../utils/clientDevice.js'
 import { sendPasswordChangeSecurityEmail } from '../../utils/emails/passwordChange.email.js'
 import type { UserType, Gender, Race, State } from '@prisma/client'
-import { type AuthUser, formatUserResponse, userInclude } from './userPayload.js'
+import {
+  type AuthUser,
+  authTimestampToDate,
+  formatUserResponse,
+  userInclude,
+} from './userPayload.js'
 
 export const getMe = async (userId: string, opts?: { accessToken?: string }) => {
   const dbUser = await prisma.user.findUnique({
@@ -60,8 +65,8 @@ export const getMe = async (userId: string, opts?: { accessToken?: string }) => 
     }),
     hasGoogleLogin:
       hasGoogleIdentity(authUser?.identities) || hasGoogleProvider(authUser ?? {}),
-    emailVerifiedAt: null,
-    lastLoginAt: null,
+    emailVerifiedAt: authTimestampToDate(authUser?.email_confirmed_at),
+    lastLoginAt: authTimestampToDate(authUser?.last_sign_in_at),
     createdAt: dbUser.createdAt,
     updatedAt: dbUser.updatedAt,
     profile: dbUser.profile,
@@ -202,7 +207,13 @@ export const changePassword = async (
   currentPassword: string | undefined,
   newPassword: string,
   currentAccessToken: string,
-  meta?: { userAgent?: string; clientIp?: string; currentRefreshToken?: string },
+  meta?: {
+    userAgent?: string
+    clientIp?: string
+    currentRefreshToken?: string
+    /** Browser origin — used to build reset links when it matches `FRONTEND_URL` */
+    requestOrigin?: string
+  },
 ): Promise<ChangePasswordResult> => {
   const { data: { user: authUser } } = await supabaseAdmin.auth.admin.getUserById(userId)
   if (!authUser?.email) throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
@@ -307,7 +318,7 @@ export const changePassword = async (
   const support =
     env.SUPPORT_EMAIL?.trim() || env.FROM_EMAIL?.trim() || 'support@example.com'
   const locationHint = env.SECURITY_EMAIL_LOCATION_HINT?.trim() ?? ''
-  const base = getPrimaryFrontendOrigin()
+  const base = resolvePublicWebBaseForEmailLinks({ requestOrigin: meta?.requestOrigin })
 
   let resetUrl = `${base}/forgot-password`
   try {

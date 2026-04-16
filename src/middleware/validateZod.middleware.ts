@@ -21,17 +21,18 @@ export const validateZod = <T extends z.ZodType>(
 
     if (!result.success) {
       const errors = result.error.issues.map((issue) => ({
-        field: issue.path.length > 0 ? issue.path.join('.') : 'field',
+        field: issue.path.length > 0 ? issue.path.join('.') : 'root',
         message: issue.message,
+        code: issue.code,
       }))
       return c.json({
-        statusCode: 400,
+        statusCode: 422,
         success: false,
         message: 'Validation failed',
-        errorCode: 'VALIDATION_ERROR_400',
+        errorCode: 'VALIDATION_ERROR_422',
         timestamp: new Date().toISOString(),
         errors,
-      }, 400)
+      }, 422)
     }
 
     if (source === 'body') c.set('validatedBody', result.data)

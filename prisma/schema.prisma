@@ -88,6 +88,9 @@ model User {
   lecturer     Lecturer?
   headLecturer HeadLecturer?
 
+  @@index([type])
+  @@index([status])
+  @@index([type, status])
   @@map("users")
 }
 
@@ -124,6 +127,8 @@ model Student {
   course   Course?    @relation(fields: [courseId], references: [courseId])
   documents Document[]
 
+  @@index([courseId])
+  @@index([createdAt])
   @@map("students")
 }
 
@@ -140,6 +145,8 @@ model Lecturer {
   course     Course     @relation(fields: [courseId], references: [courseId])
   documents  Document[]
 
+  @@index([courseId])
+  @@index([createdAt])
   @@map("lecturers")
 }
 
@@ -169,12 +176,13 @@ model Course {
   students  Student[]
   lecturers Lecturer[]
 
+  @@index([isActive])
   @@map("courses")
 }
 
 model Document {
   documentId     String        @id @default(uuid()) @map("document_id") @db.Uuid
-  entityId       String        @map("entity_id") @db.Uuid
+  entityId       String        @map("entity_id") @db.VarChar(191)
   entityType     EntityType    @map("entity_type")
   fileName       String        @map("file_name") @db.VarChar(255)
   originalName   String        @map("original_name") @db.VarChar(255)
@@ -195,5 +203,6 @@ model Document {
   headLecturer   HeadLecturer?   @relation(fields: [headLecturerId], references: [headLecturerId])
 
   @@index([entityId, entityType])
+  @@index([category])
   @@map("documents")
 }

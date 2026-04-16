@@ -1,7 +1,10 @@
 import prisma from '../config/db.js'
 import { env } from '../config/env.js'
 import { AppError } from '../utils/AppError.js'
+import { CACHE_PREFIX, getCached, setCached, stableHash } from '../utils/cache.js'
+import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 import { handlePrismaError } from '../utils/prismaErrors.js'
+import { sanitizeString } from '../utils/sanitize.js'
 import { createEntityAccount } from './createEntityAccount.js'
 import { getLecturerScope } from '../utils/resourceAccess.js'
 import type { UserType } from '@prisma/client'
@@ -9,6 +12,39 @@ import type { UserType } from '@prisma/client'
 const studentInclude = {
   user: { include: { profile: true } },
   course: { select: { courseId: true, courseCode: true, courseName: true } },
+} as const
+
+/** Lean relations for list views — avoids loading full profile rows. */
+const studentListInclude = {
+  user: {
+    select: {
+      userId: true,
+      name: true,
+      status: true,
+      type: true,
+      profile: { select: { gender: true } },
+    },
+  },
+  course: { select: { courseId: true, courseCode: true, courseName: true } },
+  documents: {
+    where: { deletedAt: null, category: 'PROFILE_PICTURE' as const },
+    orderBy: { createdAt: 'desc' as const },
+    take: 1,
+    select: {
+      documentId: true,
+      entityId: true,
+      entityType: true,
+      fileName: true,
+      originalName: true,
+      mimeType: true,
+      filePath: true,
+      fileUrl: true,
+      category: true,
+      fileSize: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+  },
 } as const
 
 async function resolveScopeForActor(actorType: UserType, actorUserId: string): Promise<string | undefined> {
@@ -53,21 +89,26 @@ export const getAll = async (
     ? { user: { name: dir } }
     : { [sortBy]: dir }
 
+  const listKey = `${CACHE_PREFIX}students:list:${stableHash(
+    JSON.stringify({ page, limit, filters, restrict: restrictToCourseId ?? null, sortBy, dir }),
+  )}`
+  const cached = await getCached(listKey)
+  if (cached != null) return cached as { items: unknown[]; total: number }
+
   const skip = (page - 1) * limit
   const [items, total] = await Promise.all([
     prisma.student.findMany({
       where,
-      include: {
-        ...studentInclude,
-        documents: { where: { deletedAt: null, category: 'PROFILE_PICTURE' }, orderBy: { createdAt: 'desc' }, take: 1 },
-      },
+      include: studentListInclude,
       orderBy,
       skip,
       take: limit,
     }),
     prisma.student.count({ where }),
   ])
-  return { items, total }
+  const payload = { items, total }
+  await setCached(listKey, payload, env.CACHE_STUDENTS_LIST_TTL_SEC)
+  return payload
 }
 
 export const getById = async (studentId: string) => {
@@ -89,15 +130,17 @@ export const create = async (data: {
   const course = await prisma.course.findUnique({ where: { courseCode: data.courseCode } })
   if (!course) throw new AppError('Course not found', 404, 'COURSE_NOT_FOUND_404')
 
+  const safeName = sanitizeString(data.name)
+
   const { authUserId } = await createEntityAccount({
     email: data.email,
     password: `${env.DEFAULT_STUDENT_PASSWORD_PREFIX}@${data.studentNumber}`,
-    name: data.name,
+    name: safeName,
     userType: 'STUDENT',
   })
 
   try {
-    return await prisma.student.create({
+    const row = await prisma.student.create({
       data: {
         studentNumber: data.studentNumber,
         mykadNumber: data.mykadNumber ?? null,
@@ -106,6 +149,8 @@ export const create = async (data: {
       },
       include: studentInclude,
     })
+    await invalidateAllEntityReadCaches()
+    return row
   } catch (err) {
     return handlePrismaError(err, 'Student')
   }
@@ -130,14 +175,16 @@ export const update = async (studentId: string, data: {
     if (data.name) {
       await prisma.user.update({
         where: { userId: student.user.userId },
-        data: { name: data.name },
+        data: { name: sanitizeString(data.name) },
       })
     }
-    return await prisma.student.update({
+    const row = await prisma.student.update({
       where: { studentId },
       data: updateData,
       include: studentInclude,
     })
+    await invalidateAllEntityReadCaches()
+    return row
   } catch (err) {
     return handlePrismaError(err, 'Student')
   }
@@ -147,6 +194,7 @@ export const remove = async (studentId: string) => {
   const student = await getById(studentId)
   try {
     await prisma.user.update({ where: { userId: student.user.userId }, data: { deletedAt: new Date() } })
+    await invalidateAllEntityReadCaches()
   } catch (err) {
     return handlePrismaError(err, 'Student')
   }

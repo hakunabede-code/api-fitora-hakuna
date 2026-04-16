@@ -1,4 +1,5 @@
 import type { UserType, UserStatus } from '@prisma/client'
+import type { Logger } from 'pino'
 
 export type TokenPayload = {
   userId: string
@@ -19,6 +20,10 @@ export type UploadedFile = {
 export type AppEnv = {
   Variables: {
     requestId: string
+    /** Set by `httpLogger` after `requestId` — use in controllers for correlated logs. */
+    reqLogger?: Logger
+    /** Set by `timeout()` middleware for cooperative cancellation (optional). */
+    abortSignal?: AbortSignal
     user: TokenPayload
     validatedBody: unknown
     validatedParams: unknown

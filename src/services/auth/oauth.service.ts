@@ -18,6 +18,7 @@ import {
 import { findAuthUserByEmail } from '../../utils/authUserLookup.js'
 import {
   type AuthUser,
+  authTimestampToDate,
   formatUserResponse,
   isGoogleIdentityOlderThanEmail,
   userInclude,
@@ -211,8 +212,8 @@ export const establishOAuthSession = async (
       appMetadataProviders: identityUser.app_metadata?.providers as string[] | undefined,
     }),
     hasGoogleLogin: sessionHasGoogle,
-    emailVerifiedAt: null,
-    lastLoginAt: null,
+    emailVerifiedAt: authTimestampToDate(sessionUser.email_confirmed_at),
+    lastLoginAt: authTimestampToDate(sessionUser.last_sign_in_at),
     createdAt: dbUser.createdAt,
     updatedAt: dbUser.updatedAt,
     profile: dbUser.profile,

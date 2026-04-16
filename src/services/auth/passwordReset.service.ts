@@ -7,7 +7,7 @@ import {
   throwMappedSupabaseClientAuthError,
 } from '../../utils/supabaseAuthErrorMap.js'
 import { env } from '../../config/env.js'
-import { getPrimaryFrontendOrigin } from '../../utils/frontendOrigin.js'
+import { resolvePublicWebBaseForEmailLinks } from '../../utils/frontendOrigin.js'
 import logger from '../../utils/logger.js'
 import {
   consumePasswordResetToken,
@@ -17,8 +17,12 @@ import {
 import { findAuthUserByEmail } from '../../utils/authUserLookup.js'
 import { sendPasswordResetLinkEmail } from '../../utils/emails/passwordReset.email.js'
 
-async function forgotPasswordViaSupabase(emailNorm: string): Promise<void> {
-  const redirectTo = `${getPrimaryFrontendOrigin()}/reset-password`
+async function forgotPasswordViaSupabase(
+  emailNorm: string,
+  opts?: { requestOrigin?: string },
+): Promise<void> {
+  const base = resolvePublicWebBaseForEmailLinks({ requestOrigin: opts?.requestOrigin })
+  const redirectTo = `${base}/reset-password`
   const { error } = await supabase.auth.resetPasswordForEmail(emailNorm, {
     redirectTo,
   })
@@ -46,7 +50,10 @@ async function forgotPasswordViaSupabase(emailNorm: string): Promise<void> {
   }
 }
 
-export const forgotPassword = async (email: string): Promise<void> => {
+export const forgotPassword = async (
+  email: string,
+  opts?: { requestOrigin?: string },
+): Promise<void> => {
   const emailNorm = email.trim().toLowerCase()
   const from = env.FROM_EMAIL?.trim()
 
@@ -59,14 +66,14 @@ export const forgotPassword = async (email: string): Promise<void> => {
     try {
       await storePasswordResetToken(raw, authUser.id)
     } catch {
-      await forgotPasswordViaSupabase(emailNorm)
+      await forgotPasswordViaSupabase(emailNorm, opts)
       return
     }
     const dbUser = await prisma.user.findUnique({
       where: { userId: authUser.id },
       select: { name: true },
     })
-    const base = getPrimaryFrontendOrigin()
+    const base = resolvePublicWebBaseForEmailLinks({ requestOrigin: opts?.requestOrigin })
     const resetUrl = `${base}/reset-password?token=${raw}`
     const sent = await sendPasswordResetLinkEmail({
       to: authUser.email ?? emailNorm,
@@ -75,13 +82,13 @@ export const forgotPassword = async (email: string): Promise<void> => {
       teamName: env.EMAIL_SECURITY_TEAM_NAME,
     })
     if (!sent) {
-      await forgotPasswordViaSupabase(emailNorm)
+      await forgotPasswordViaSupabase(emailNorm, opts)
       return
     }
     return
   }
 
-  await forgotPasswordViaSupabase(emailNorm)
+  await forgotPasswordViaSupabase(emailNorm, opts)
 }
 
 export const resetPasswordWithToken = async (token: string, newPassword: string) => {

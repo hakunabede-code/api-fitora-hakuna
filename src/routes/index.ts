@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import type { AppEnv } from '../types/context.js'
 import prisma from '../config/db.js'
+import { redis } from '../config/redis.js'
 import { env } from '../config/env.js'
 import logger from '../utils/logger.js'
 import { authenticate, authorize, requireVerifiedEmail } from '../middleware/auth.middleware.js'
@@ -26,13 +27,48 @@ api.get('/', (c) => {
 })
 
 api.get('/health', async (c) => {
-  try {
-    await prisma.$queryRaw`SELECT 1`
-    return c.json({ status: 'Ok', database: 'connected', timestamp: new Date().toISOString() })
-  } catch (err) {
-    logger.error({ message: 'Health check failed', err })
-    return c.json({ status: 'ERROR', database: 'disconnected', timestamp: new Date().toISOString() }, 500)
+  const timeout = (ms: number) =>
+    new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error('timeout')), ms)
+    })
+
+  const checkDb = async (): Promise<'connected' | 'disconnected'> => {
+    try {
+      await Promise.race([prisma.$queryRaw`SELECT 1`, timeout(3000)])
+      return 'connected'
+    } catch {
+      return 'disconnected'
+    }
   }
+
+  const checkRedis = async (): Promise<'connected' | 'disconnected'> => {
+    try {
+      await Promise.race([redis.ping(), timeout(2000)])
+      return 'connected'
+    } catch {
+      return 'disconnected'
+    }
+  }
+
+  const [db, cache] = await Promise.allSettled([checkDb(), checkRedis()])
+  const database = db.status === 'fulfilled' && db.value === 'connected' ? 'connected' : 'disconnected'
+  const redisStatus =
+    cache.status === 'fulfilled' && cache.value === 'connected' ? 'connected' : 'disconnected'
+  const healthy = database === 'connected' && redisStatus === 'connected'
+
+  const body = {
+    status: healthy ? 'ok' : 'degraded',
+    database,
+    cache: redisStatus,
+    timestamp: new Date().toISOString(),
+    uptime: Math.floor(process.uptime()),
+  }
+
+  if (!healthy) {
+    logger.warn({ body }, 'Health check degraded')
+  }
+
+  return c.json(body, healthy ? 200 : 503)
 })
 
 api.get('/enums', authenticate, getEnums)

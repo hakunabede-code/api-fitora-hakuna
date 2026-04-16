@@ -4,10 +4,12 @@ import { response } from '../utils/response.js'
 import { AppError } from '../utils/AppError.js'
 import * as authService from '../services/auth.service.js'
 import { setRefreshCookie, clearRefreshCookie, readRefreshTokenFromRequest, readRefreshTokenFromRequestOrBody } from '../utils/cookies.js'
+import { browserOriginFromRequestHeaders } from '../utils/frontendOrigin.js'
 
 export const register = async (c: Context<AppEnv>): Promise<Response> => {
   const data = c.get('validatedBody') as { name: string; email: string; password: string; studentNumber?: string }
-  const result = await authService.register(data)
+  const requestOrigin = browserOriginFromRequestHeaders((name) => c.req.header(name))
+  const result = await authService.register(data, { requestOrigin })
   return response(c, 201, 'Registration successful. Please check your email to verify your account.', result)
 }
 
@@ -84,7 +86,8 @@ export const resendVerification = async (c: Context<AppEnv>): Promise<Response> 
 
 export const forgotPassword = async (c: Context<AppEnv>): Promise<Response> => {
   const { email } = c.get('validatedBody') as { email: string }
-  await authService.forgotPassword(email)
+  const requestOrigin = browserOriginFromRequestHeaders((name) => c.req.header(name))
+  await authService.forgotPassword(email, { requestOrigin })
   return response(c, 200, 'If this email is registered, a reset link has been sent.')
 }
 
@@ -139,10 +142,12 @@ export const changePassword = async (c: Context<AppEnv>): Promise<Response> => {
   const clientIp = c.req.header('x-forwarded-for')?.split(',')[0]?.trim()
   const refreshToken = readRefreshTokenFromRequest(c)
   const user = c.get('user')
+  const requestOrigin = browserOriginFromRequestHeaders((name) => c.req.header(name))
   const result = await authService.changePassword(user.userId, currentPassword, newPassword, accessToken, {
     userAgent: c.req.header('user-agent'),
     clientIp: clientIp || undefined,
     currentRefreshToken: refreshToken || undefined,
+    requestOrigin,
   })
   if (result.refreshToken) {
     setRefreshCookie(c, result.refreshToken)

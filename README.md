@@ -398,9 +398,13 @@ Without courses (and without a head-lecturer account to create them), new studen
 
 ## CORS, cookies, and production
 
-- Set **`FRONTEND_URL`** to your web app origin(s); comma-separated for multiple. The API enables CORS for those origins with credentials.  
-- **Refresh cookies** are **httpOnly** and **SameSite=Strict** — the browser must call the API from an allowed origin (or same site) for cookie auth to work.  
-- Use **`APP_URL`** and **`NODE_ENV=production`** with **HTTPS** in real deployments so cookies and redirects behave as expected.
+- Set **`FRONTEND_URL`** to your web app origin(s); comma-separated for multiple. The API enables CORS for those origins with **`credentials: true`**.
+- **Refresh cookies** (`fp_sb_refresh`) are **httpOnly**. In production they use **`SameSite=None`** and **`Secure`** so the browser sends them on **cross-origin** XHR/fetch from your Next app (localhost or Vercel) to the API host. Without that, **`POST /auth/refresh`** returns **401 No refresh token** after a full page reload.
+- Local API (`NODE_ENV=development`) uses **`SameSite=Lax`** and **`Secure: false`** when the server is HTTP.
+- **`GET /api/v1/health`** checks Postgres (`SELECT 1`, 3s timeout) and **Upstash Redis** (`PING`, 2s timeout). Returns **503** if either dependency fails — suitable for Render / load balancer health checks.
+- `validateZod` failures return **422** with **`VALIDATION_ERROR_422`** and per-field **`errors`** including **`code`** (Zod issue code).
+- Responses use **`hono/compress`** when `Accept-Encoding` allows it (threshold 1 KiB).
+- Use **`APP_URL`** and **`NODE_ENV=production`** with **HTTPS** in real deployments.
 
 ## File uploads
 

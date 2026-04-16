@@ -4,7 +4,7 @@ import { response } from '../utils/response.js'
 import { buildPagination } from '../utils/pagination.js'
 import * as studentsService from '../services/students.service.js'
 import { serializeWithDocuments } from '../services/documents.service.js'
-import { enrichWithAuthUser, enrichWithAuthUsers } from '../utils/enrichAuthUser.js'
+import { enrichWithAuthUser, enrichWithAuthUsers, type ItemWithUser } from '../utils/enrichAuthUser.js'
 import { assertCanAccessStudent } from '../utils/resourceAccess.js'
 import type { studentQuerySchema } from '../validations/studentValidation.js'
 import type { z } from 'zod'
@@ -15,7 +15,7 @@ export const getAllStudents = async (c: Context<AppEnv>): Promise<Response> => {
   const { page, limit, ...filters } = c.get('validatedQuery') as StudentQuery
   const user = c.get('user')
   const { items, total } = await studentsService.getAll(page, limit, filters, { type: user.type, userId: user.userId })
-  const enriched = await enrichWithAuthUsers(items)
+  const enriched = await enrichWithAuthUsers(items as ItemWithUser[])
   const serialized = await Promise.all(
     enriched.map((item) => serializeWithDocuments(item as { documents?: unknown[] })),
   )

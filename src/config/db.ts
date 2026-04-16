@@ -27,12 +27,21 @@ function createPgPool(): pg.Pool {
   const raw = runtimeDatabaseUrl()
   const isSupabase =
     raw.includes('supabase.co') || raw.includes('pooler.supabase.com')
+  const max = process.env.RENDER === 'true' ? 5 : 10
   if (!isSupabase) {
-    return new Pool({ connectionString: raw })
+    return new Pool({
+      connectionString: raw,
+      max,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 5000,
+    })
   }
   return new Pool({
     connectionString: stripSslModeParam(raw),
     ssl: { rejectUnauthorized: false },
+    max,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5000,
   })
 }
 
