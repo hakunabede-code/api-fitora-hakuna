@@ -96,6 +96,22 @@ export const uploadMyDocument = async (c: Context<AppEnv>): Promise<Response> =>
   return response(c, 201, 'Document uploaded successfully', await documentsService.serializeDocument(doc))
 }
 
+export const patchMyDocument = async (c: Context<AppEnv>): Promise<Response> => {
+  const { documentId } = c.get('validatedParams') as { documentId: string }
+  const { originalName } = c.get('validatedBody') as { originalName: string }
+  const user = c.get('user')
+  const entity = await meService.getEntityRecord(user.userId, user.type)
+  if (!entity) {
+    throw new AppError(meService.entityNotFoundMessage(user.type), 404, 'RECORD_NOT_FOUND_404')
+  }
+
+  const doc = await documentsService.updateDocumentOriginalName(documentId, originalName, {
+    entityId: entity.entityId,
+    entityType: user.type,
+  })
+  return response(c, 200, 'Document updated successfully', await documentsService.serializeDocument(doc))
+}
+
 export const deleteMyDocument = async (c: Context<AppEnv>): Promise<Response> => {
   const { documentId } = c.get('validatedParams') as { documentId: string }
   const user = c.get('user')

@@ -120,6 +120,23 @@ export const getDocumentById = async (documentId: string) => {
   return doc
 }
 
+export const updateDocumentOriginalName = async (
+  documentId: string,
+  originalName: string,
+  owner: { entityId: string; entityType: EntityType | string },
+) => {
+  const doc = await getDocumentById(documentId)
+  if (doc.entityId !== owner.entityId || doc.entityType !== owner.entityType) {
+    throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND_404')
+  }
+  const updated = await prisma.document.update({
+    where: { documentId },
+    data: { originalName },
+  })
+  await invalidateAllEntityReadCaches()
+  return updated
+}
+
 export const softDeleteDocument = async (
   documentId: string,
   options?: { skipInvalidate?: boolean },

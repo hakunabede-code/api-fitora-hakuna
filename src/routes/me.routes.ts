@@ -4,7 +4,11 @@ import * as meController from '../controllers/me.controller.js'
 import { validateZod } from '../middleware/validateZod.middleware.js'
 import { authenticate, authorize, requireVerifiedEmail } from '../middleware/auth.middleware.js'
 import { paginationSchema } from '../validations/shared/paginationSchema.js'
-import { documentIdParamsSchema, uploadCategorySchema } from '../validations/documentValidation.js'
+import {
+  documentIdParamsSchema,
+  uploadCategorySchema,
+  updateDocumentOriginalNameSchema,
+} from '../validations/documentValidation.js'
 import { z } from 'zod'
 import { mykadSchema } from '../validations/shared/mykad.validation.js'
 import { handleUpload } from '../middleware/upload.middleware.js'
@@ -30,6 +34,12 @@ me.patch('/head-lecturer', authorize('HEAD_LECTURER'), validateZod(mykadUpdateSc
 
 me.get('/documents', meController.getMyDocuments)
 me.post('/documents', handleUpload(uploadCategorySchema), meController.uploadMyDocument)
+me.patch(
+  '/documents/:documentId',
+  validateZod(documentIdParamsSchema, 'params'),
+  validateZod(updateDocumentOriginalNameSchema, 'body'),
+  meController.patchMyDocument,
+)
 me.delete('/documents/:documentId', validateZod(documentIdParamsSchema, 'params'), meController.deleteMyDocument)
 
 export default me

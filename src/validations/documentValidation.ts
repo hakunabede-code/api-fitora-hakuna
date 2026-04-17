@@ -22,3 +22,12 @@ export const uploadCategorySchema = z.object({
     message: 'Category must be one of: PROFILE_PICTURE, IC, TRANSCRIPT, DOCUMENT, OTHER',
   }),
 })
+
+/** Display name only — storage path is unchanged. */
+export const updateDocumentOriginalNameSchema = z.object({
+  originalName: z
+    .string()
+    .trim()
+    .min(1, 'Name is required')
+    .max(255, 'Name must be at most 255 characters'),
+})
