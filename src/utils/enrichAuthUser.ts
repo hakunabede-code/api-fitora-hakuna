@@ -30,7 +30,10 @@ export async function enrichWithAuthUsers<T extends ItemWithUser>(items: T[]): P
       select: { userId: true, name: true },
     }),
     Promise.all(
-      userIds.map((id) => supabaseAdmin.auth.admin.getUserById(id).then((r) => ({ userId: id, email: r.data?.user?.email ?? '' }))),
+      userIds.map(async (id) => {
+        const r = await supabaseAdmin.auth.admin.getUserById(id)
+        return { userId: id, email: r.data?.user?.email ?? '' }
+      }),
     ),
   ])
 

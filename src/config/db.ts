@@ -46,7 +46,12 @@ function createPgPool(): pg.Pool {
 }
 
 const adapter = new PrismaPg(createPgPool())
-const prisma = new PrismaClient({ adapter })
+
+const prismaLog: Array<'query' | 'warn' | 'error'> = env.PRISMA_LOG_QUERIES
+  ? ['query', 'warn', 'error']
+  : ['warn', 'error']
+
+const prisma = new PrismaClient({ adapter, log: prismaLog })
 
 export const connectDB = async (): Promise<void> => {
   try {
