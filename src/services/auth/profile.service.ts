@@ -1,10 +1,13 @@
-import prisma from '../../config/db.js'
+import { userRepository } from '../../repositories/user.repository.js'
+import { studentRepository } from '../../repositories/student.repository.js'
+import { courseRepository } from '../../repositories/course.repository.js'
+import { profileRepository } from '../../repositories/profile.repository.js'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
-import { AppError } from '../../utils/AppError.js'
-import { supabaseFailureDetail } from '../../utils/supabaseAuthErrorMap.js'
+import { AppError } from '../../errors/AppError.js'
+import { supabaseFailureDetail } from '../../errors/supabaseAuthErrorMap.js'
 import { env } from '../../config/env.js'
-import { resolvePublicWebBaseForEmailLinks } from '../../utils/frontendOrigin.js'
-import logger from '../../utils/logger.js'
+import { resolvePublicWebBaseForEmailLinks } from '../../helpers/frontendOrigin.js'
+import logger from '../../config/logger.js'
 import { blacklistAccessToken } from '../../redis/accessTokenBlacklist.js'
 import {
   finalizeRefreshRotation,
@@ -18,10 +21,10 @@ import {
   hasGoogleIdentity,
   hasGoogleProvider,
   resolveHasPasswordLogin,
-} from '../../utils/authIdentities.js'
+} from './authIdentities.js'
 import { mykadSchema } from '../../validations/shared/mykad.validation.js'
-import { describeUserAgent } from '../../utils/clientDevice.js'
-import { sendPasswordChangeSecurityEmail } from '../../utils/emails/passwordChange.email.js'
+import { describeUserAgent } from '../../helpers/clientDevice.js'
+import { sendPasswordChangeSecurityEmail } from '../../services/email/passwordChange.email.js'
 import type { UserType, Gender, Race, State } from '@prisma/client'
 import {
   type AuthUser,
@@ -31,7 +34,7 @@ import {
 } from './userPayload.js'
 
 export const getMe = async (userId: string, opts?: { accessToken?: string }) => {
-  const dbUser = await prisma.user.findUnique({
+  const dbUser = await userRepository.findUnique({
     where: { userId },
     include: userInclude,
   })
@@ -42,7 +45,7 @@ export const getMe = async (userId: string, opts?: { accessToken?: string }) => 
   const nameFromAuth = (authUser?.user_metadata?.name as string) ?? null
   let name = dbUser.name ?? null
   if (!name && nameFromAuth) {
-    await prisma.user.update({
+    await userRepository.update({
       where: { userId },
       data: { name: nameFromAuth },
     })
@@ -78,7 +81,7 @@ export const getMe = async (userId: string, opts?: { accessToken?: string }) => 
 }
 
 export const updateMe = async (userId: string, data: { name: string }) => {
-  await prisma.user.update({
+  await userRepository.update({
     where: { userId },
     data: { name: data.name },
   })
@@ -101,7 +104,7 @@ export const updateProfile = async (userId: string, userType: UserType, data: {
   const { studentNumber, mykadNumber, ...profileFields } = data
 
   if (userType === 'STUDENT') {
-    const student = await prisma.student.findUnique({ where: { userId } })
+    const student = await studentRepository.findUnique({ where: { userId } })
     if (student) {
       const digits = (mykadNumber ?? '').toString().trim().replace(/\D/g, '')
       if (!digits || digits.length === 0) {
@@ -118,7 +121,7 @@ export const updateProfile = async (userId: string, userType: UserType, data: {
   }
 
   if (userType === 'STUDENT' && mykadNumber) {
-    const existing = await prisma.student.findFirst({
+    const existing = await studentRepository.findFirst({
       where: { mykadNumber, userId: { not: userId } },
     })
     if (existing) {
@@ -130,7 +133,7 @@ export const updateProfile = async (userId: string, userType: UserType, data: {
     dateOfBirth: profileFields.dateOfBirth ? new Date(profileFields.dateOfBirth) : profileFields.dateOfBirth,
   }
 
-  await prisma.profile.upsert({
+  await profileRepository.upsert({
     where: { userId },
     create: { userId, ...profileData },
     update: profileData,
@@ -144,26 +147,26 @@ export const updateProfile = async (userId: string, userType: UserType, data: {
     if (!prefix) {
       throw new AppError('Invalid student number format (e.g. MC12345)', 400, 'INVALID_STUDENT_NUMBER_400')
     }
-    const course = await prisma.course.findUnique({ where: { courseCode: prefix } })
+    const course = await courseRepository.findUnique({ where: { courseCode: prefix } })
     if (!course) {
       throw new AppError('Course not found for student number prefix', 404, 'COURSE_NOT_FOUND_404')
     }
 
-    const student = await prisma.student.findUnique({ where: { userId } })
+    const student = await studentRepository.findUnique({ where: { userId } })
     if (!student) {
-      const existing = await prisma.student.findUnique({ where: { studentNumber } })
+      const existing = await studentRepository.findUnique({ where: { studentNumber } })
       if (existing) {
         throw new AppError('Student number already registered', 409, 'DUPLICATE_STUDENT_NUMBER_409')
       }
-      await prisma.student.create({
+      await studentRepository.create({
         data: { studentNumber, courseId: course.courseId, userId },
       })
     } else {
-      const existing = await prisma.student.findUnique({ where: { studentNumber } })
+      const existing = await studentRepository.findUnique({ where: { studentNumber } })
       if (existing && existing.studentId !== student.studentId) {
         throw new AppError('Student number already registered', 409, 'DUPLICATE_STUDENT_NUMBER_409')
       }
-      await prisma.student.update({
+      await studentRepository.update({
         where: { studentId: student.studentId },
         data: {
           studentNumber,
@@ -174,17 +177,17 @@ export const updateProfile = async (userId: string, userType: UserType, data: {
   }
 
   if (userType === 'STUDENT') {
-    const student = await prisma.student.findUnique({ where: { userId } })
+    const student = await studentRepository.findUnique({ where: { userId } })
     if (student && mykadNumber !== undefined) {
       if (mykadNumber) {
-        const existing = await prisma.student.findFirst({
+        const existing = await studentRepository.findFirst({
           where: { mykadNumber, studentId: { not: student.studentId } },
         })
         if (existing) {
           throw new AppError('MyKad number already registered to another student', 409, 'DUPLICATE_MYKAD_409')
         }
       }
-      await prisma.student.update({
+      await studentRepository.update({
         where: { studentId: student.studentId },
         data: { mykadNumber: mykadNumber || null },
       })
@@ -218,7 +221,7 @@ export const changePassword = async (
   const { data: { user: authUser } } = await supabaseAdmin.auth.admin.getUserById(userId)
   if (!authUser?.email) throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
 
-  const dbUserRow = await prisma.user.findUnique({
+  const dbUserRow = await userRepository.findUnique({
     where: { userId },
     select: { lastPasswordChangeAt: true, name: true },
   })
@@ -242,7 +245,7 @@ export const changePassword = async (
       password: cp,
     })
     if (signInError) {
-      throw new AppError('Current password is incorrect', 401, 'INVALID_CREDENTIALS_401')
+      throw new AppError('Current password is incorrect', 401, 'CURRENT_PASSWORD_INCORRECT_401')
     }
     if (cp === newPassword.trim()) {
       throw new AppError(
@@ -277,7 +280,7 @@ export const changePassword = async (
   }
 
   const now = new Date()
-  await prisma.user.update({
+  await userRepository.update({
     where: { userId },
     data: { lastPasswordChangeAt: now },
   })

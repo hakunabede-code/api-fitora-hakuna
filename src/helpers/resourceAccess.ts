@@ -1,9 +1,16 @@
 import type { UserType } from '@prisma/client'
-import prisma from '../config/db.js'
-import { AppError } from './AppError.js'
+import { AppError } from '../errors/AppError.js'
+import { lecturerRepository } from '../repositories/lecturer.repository.js'
+import { studentRepository } from '../repositories/student.repository.js'
+import { headLecturerRepository } from '../repositories/headLecturer.repository.js'
+
+/**
+ * Authorization helpers: course/student/lecturer/document scope checks.
+ * Lives in helpers (not services) — policy/guards, not domain business rules.
+ */
 
 export async function getLecturerScope(userId: string) {
-  return prisma.lecturer.findUnique({
+  return lecturerRepository.findUnique({
     where: { userId },
     select: { lecturerId: true, courseId: true },
   })
@@ -23,7 +30,7 @@ export async function assertCanAccessStudent(
   if (!lecturer) {
     throw new AppError('Student not found', 404, 'STUDENT_NOT_FOUND_404')
   }
-  const student = await prisma.student.findUnique({
+  const student = await studentRepository.findUnique({
     where: { studentId },
     select: {
       courseId: true,
@@ -60,7 +67,7 @@ export async function assertCanAccessHeadLecturerEntity(
   if (actorType !== 'HEAD_LECTURER') {
     throw new AppError('You do not have permission to perform this action', 403, 'FORBIDDEN_403')
   }
-  const hl = await prisma.headLecturer.findUnique({
+  const hl = await headLecturerRepository.findUnique({
     where: { userId: actorUserId },
     select: { headLecturerId: true },
   })

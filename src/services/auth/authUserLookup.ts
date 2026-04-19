@@ -1,6 +1,6 @@
 import type { User } from '@supabase/supabase-js'
-import { supabaseAdmin } from '../config/supabase.js'
-import logger from './logger.js'
+import { supabaseAdmin } from '../../config/supabase.js'
+import logger from '../../config/logger.js'
 
 const PER_PAGE = 500
 const MAX_PAGES = 40

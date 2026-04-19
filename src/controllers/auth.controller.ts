@@ -1,10 +1,11 @@
 import type { Context } from 'hono'
 import type { AppEnv } from '../types/context.js'
-import { response } from '../utils/response.js'
-import { AppError } from '../utils/AppError.js'
-import * as authService from '../services/auth.service.js'
-import { setRefreshCookie, clearRefreshCookie, readRefreshTokenFromRequest, readRefreshTokenFromRequestOrBody } from '../utils/cookies.js'
-import { browserOriginFromRequestHeaders } from '../utils/frontendOrigin.js'
+import { response } from '../helpers/response.js'
+import { AppError } from '../errors/AppError.js'
+import * as authService from '../services/auth/index.js'
+import { setRefreshCookie, clearRefreshCookie, readRefreshTokenFromRequest, readRefreshTokenFromRequestOrBody } from '../helpers/cookies.js'
+import { browserOriginFromRequestHeaders } from '../helpers/frontendOrigin.js'
+import logger from '../config/logger.js'
 
 export const register = async (c: Context<AppEnv>): Promise<Response> => {
   const data = c.get('validatedBody') as { name: string; email: string; password: string; studentNumber?: string }
@@ -80,14 +81,28 @@ export const logout = async (c: Context<AppEnv>): Promise<Response> => {
 
 export const resendVerification = async (c: Context<AppEnv>): Promise<Response> => {
   const { email } = c.get('validatedBody') as { email: string }
-  await authService.resendVerification(email)
-  return response(c, 200, 'Verification email resent. Please check your inbox.')
+  const { delivered } = await authService.resendVerification(email)
+  if (!delivered) {
+    logger.warn(
+      { email: email.trim().toLowerCase() },
+      'resend-verification: delivery failed (check RESEND/FROM_EMAIL, Supabase Auth email, logs)',
+    )
+    return response(
+      c,
+      503,
+      'We could not send an email right now. Please try again later.',
+      null,
+      'EMAIL_DELIVERY_FAILED_503',
+    )
+  }
+  return response(c, 200, 'Verification email sent. Please check your inbox (and spam).')
 }
 
 export const forgotPassword = async (c: Context<AppEnv>): Promise<Response> => {
   const { email } = c.get('validatedBody') as { email: string }
   const requestOrigin = browserOriginFromRequestHeaders((name) => c.req.header(name))
-  await authService.forgotPassword(email, { requestOrigin })
+  const userAgent = c.req.header('user-agent') ?? undefined
+  await authService.forgotPassword(email, { requestOrigin, userAgent })
   return response(c, 200, 'If this email is registered, a reset link has been sent.')
 }
 

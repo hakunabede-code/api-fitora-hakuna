@@ -1,21 +1,22 @@
-import prisma from '../../config/db.js'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { resend } from '../../config/resend.js'
-import { AppError } from '../../utils/AppError.js'
+import { AppError } from '../../errors/AppError.js'
 import {
   supabaseFailureDetail,
   throwMappedSupabaseClientAuthError,
-} from '../../utils/supabaseAuthErrorMap.js'
+} from '../../errors/supabaseAuthErrorMap.js'
 import { env } from '../../config/env.js'
-import { resolvePublicWebBaseForEmailLinks } from '../../utils/frontendOrigin.js'
-import logger from '../../utils/logger.js'
+import { resolvePublicWebBaseForEmailLinks } from '../../helpers/frontendOrigin.js'
+import logger from '../../config/logger.js'
 import {
   consumePasswordResetToken,
   generatePasswordResetRawToken,
   storePasswordResetToken,
 } from '../../redis/passwordResetToken.js'
-import { findAuthUserByEmail } from '../../utils/authUserLookup.js'
-import { sendPasswordResetLinkEmail } from '../../utils/emails/passwordReset.email.js'
+import { findAuthUserByEmail } from './authUserLookup.js'
+import { sendPasswordResetLinkEmail } from '../email/passwordReset.email.js'
+import { userRepository } from '../../repositories/user.repository.js'
+import { describeUserAgent } from '../../helpers/clientDevice.js'
 
 async function forgotPasswordViaSupabase(
   emailNorm: string,
@@ -52,7 +53,7 @@ async function forgotPasswordViaSupabase(
 
 export const forgotPassword = async (
   email: string,
-  opts?: { requestOrigin?: string },
+  opts?: { requestOrigin?: string; userAgent?: string },
 ): Promise<void> => {
   const emailNorm = email.trim().toLowerCase()
   const from = env.FROM_EMAIL?.trim()
@@ -69,7 +70,7 @@ export const forgotPassword = async (
       await forgotPasswordViaSupabase(emailNorm, opts)
       return
     }
-    const dbUser = await prisma.user.findUnique({
+    const dbUser = await userRepository.findUnique({
       where: { userId: authUser.id },
       select: { name: true },
     })
@@ -80,6 +81,8 @@ export const forgotPassword = async (
       recipientName: dbUser?.name ?? null,
       resetUrl,
       teamName: env.EMAIL_SECURITY_TEAM_NAME,
+      when: new Date(),
+      deviceLabel: describeUserAgent(opts?.userAgent),
     })
     if (!sent) {
       await forgotPasswordViaSupabase(emailNorm, opts)
@@ -109,7 +112,7 @@ export const resetPasswordWithToken = async (token: string, newPassword: string)
   }
 
   const now = new Date()
-  await prisma.user.upsert({
+  await userRepository.upsert({
     where: { userId },
     create: {
       userId,

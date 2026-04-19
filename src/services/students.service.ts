@@ -1,12 +1,14 @@
-import prisma from '../config/db.js'
 import { env } from '../config/env.js'
-import { AppError } from '../utils/AppError.js'
-import { CACHE_PREFIX, getCached, setCached, stableHash } from '../utils/cache.js'
+import { AppError } from '../errors/AppError.js'
+import { CACHE_PREFIX, getCached, setCached, stableHash } from '../helpers/cache.js'
 import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
-import { handlePrismaError } from '../utils/prismaErrors.js'
-import { sanitizeString } from '../utils/sanitize.js'
-import { createEntityAccount } from './createEntityAccount.js'
-import { getLecturerScope } from '../utils/resourceAccess.js'
+import { handlePrismaError } from '../errors/prismaErrors.js'
+import { sanitizeString } from '../helpers/sanitize.js'
+import { createEntityAccount } from './auth/createEntityAccount.js'
+import { getLecturerScope } from '../helpers/resourceAccess.js'
+import { studentRepository } from '../repositories/student.repository.js'
+import { courseRepository } from '../repositories/course.repository.js'
+import { userRepository } from '../repositories/user.repository.js'
 import type { UserType } from '@prisma/client'
 
 const studentInclude = {
@@ -97,14 +99,14 @@ export const getAll = async (
 
   const skip = (page - 1) * limit
   const [items, total] = await Promise.all([
-    prisma.student.findMany({
+    studentRepository.findMany({
       where,
       include: studentListInclude,
       orderBy,
       skip,
       take: limit,
     }),
-    prisma.student.count({ where }),
+    studentRepository.count({ where }),
   ])
   const payload = { items, total }
   await setCached(listKey, payload, env.CACHE_STUDENTS_LIST_TTL_SEC)
@@ -112,7 +114,7 @@ export const getAll = async (
 }
 
 export const getById = async (studentId: string) => {
-  const student = await prisma.student.findUnique({
+  const student = await studentRepository.findUnique({
     where: { studentId },
     include: { ...studentInclude, documents: { where: { deletedAt: null }, orderBy: { createdAt: 'desc' } } },
   })
@@ -127,7 +129,7 @@ export const create = async (data: {
   mykadNumber?: string
   courseCode: string
 }) => {
-  const course = await prisma.course.findUnique({ where: { courseCode: data.courseCode } })
+  const course = await courseRepository.findUnique({ where: { courseCode: data.courseCode } })
   if (!course) throw new AppError('Course not found', 404, 'COURSE_NOT_FOUND_404')
 
   const safeName = sanitizeString(data.name)
@@ -140,7 +142,7 @@ export const create = async (data: {
   })
 
   try {
-    const row = await prisma.student.create({
+    const row = await studentRepository.create({
       data: {
         studentNumber: data.studentNumber,
         mykadNumber: data.mykadNumber ?? null,
@@ -166,19 +168,19 @@ export const update = async (studentId: string, data: {
   const updateData: Record<string, unknown> = {}
   if (data.mykadNumber !== undefined) updateData.mykadNumber = data.mykadNumber
   if (data.courseCode) {
-    const course = await prisma.course.findUnique({ where: { courseCode: data.courseCode } })
+    const course = await courseRepository.findUnique({ where: { courseCode: data.courseCode } })
     if (!course) throw new AppError('Course not found', 404, 'COURSE_NOT_FOUND_404')
     updateData.courseId = course.courseId
   }
 
   try {
     if (data.name) {
-      await prisma.user.update({
+      await userRepository.update({
         where: { userId: student.user.userId },
         data: { name: sanitizeString(data.name) },
       })
     }
-    const row = await prisma.student.update({
+    const row = await studentRepository.update({
       where: { studentId },
       data: updateData,
       include: studentInclude,
@@ -193,7 +195,7 @@ export const update = async (studentId: string, data: {
 export const remove = async (studentId: string) => {
   const student = await getById(studentId)
   try {
-    await prisma.user.update({ where: { userId: student.user.userId }, data: { deletedAt: new Date() } })
+    await userRepository.update({ where: { userId: student.user.userId }, data: { deletedAt: new Date() } })
     await invalidateAllEntityReadCaches()
   } catch (err) {
     return handlePrismaError(err, 'Student')

@@ -1,4 +1,4 @@
-import prisma from '../config/db.js'
+import { userRepository } from '../../repositories/user.repository.js'
 import type { UserType } from '@prisma/client'
 
 interface BootstrappedUser {
@@ -17,13 +17,13 @@ export async function ensureDbUser(
   userId: string,
   nameFromAuth: string | null,
 ): Promise<BootstrappedUser> {
-  let dbUser = await prisma.user.findUnique({
+  let dbUser = await userRepository.findUnique({
     where: { userId },
     select: { type: true, status: true, deletedAt: true, name: true },
   })
 
   if (!dbUser) {
-    dbUser = await prisma.user.upsert({
+    dbUser = await userRepository.upsert({
       where: { userId },
       create: { userId, type: 'STUDENT', status: 'ACTIVE', name: nameFromAuth },
       update: {},
@@ -32,7 +32,7 @@ export async function ensureDbUser(
   }
 
   if (!dbUser.name && nameFromAuth) {
-    await prisma.user.update({
+    await userRepository.update({
       where: { userId },
       data: { name: nameFromAuth },
     })

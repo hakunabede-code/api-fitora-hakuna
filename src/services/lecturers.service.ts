@@ -1,7 +1,9 @@
-import prisma from '../config/db.js'
-import { AppError } from '../utils/AppError.js'
-import { handlePrismaError } from '../utils/prismaErrors.js'
-import { createEntityAccount } from './createEntityAccount.js'
+import { lecturerRepository } from '../repositories/lecturer.repository.js'
+import { courseRepository } from '../repositories/course.repository.js'
+import { userRepository } from '../repositories/user.repository.js'
+import { AppError } from '../errors/AppError.js'
+import { handlePrismaError } from '../errors/prismaErrors.js'
+import { createEntityAccount } from './auth/createEntityAccount.js'
 import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 
 const lecturerInclude = {
@@ -13,7 +15,7 @@ export const getAll = async (page: number, limit: number) => {
   const skip = (page - 1) * limit
   const where = { user: { deletedAt: null } }
   const [items, total] = await Promise.all([
-    prisma.lecturer.findMany({
+    lecturerRepository.findMany({
       where,
       include: {
         ...lecturerInclude,
@@ -23,13 +25,13 @@ export const getAll = async (page: number, limit: number) => {
       skip,
       take: limit,
     }),
-    prisma.lecturer.count({ where }),
+    lecturerRepository.count({ where }),
   ])
   return { items, total }
 }
 
 export const getById = async (lecturerId: string) => {
-  const lecturer = await prisma.lecturer.findUnique({
+  const lecturer = await lecturerRepository.findUnique({
     where: { lecturerId },
     include: { ...lecturerInclude, documents: { where: { deletedAt: null }, orderBy: { createdAt: 'desc' } } },
   })
@@ -45,7 +47,7 @@ export const create = async (data: {
   mykadNumber?: string
   courseCode: string
 }) => {
-  const course = await prisma.course.findUnique({ where: { courseCode: data.courseCode } })
+  const course = await courseRepository.findUnique({ where: { courseCode: data.courseCode } })
   if (!course) throw new AppError('Course not found', 404, 'COURSE_NOT_FOUND_404')
 
   const { authUserId } = await createEntityAccount({
@@ -56,7 +58,7 @@ export const create = async (data: {
   })
 
   try {
-    const lecturer = await prisma.lecturer.create({
+    const lecturer = await lecturerRepository.create({
       data: {
         staffNumber: data.staffNumber,
         mykadNumber: data.mykadNumber ?? null,
@@ -82,19 +84,19 @@ export const update = async (lecturerId: string, data: {
   const updateData: Record<string, unknown> = {}
   if (data.mykadNumber !== undefined) updateData.mykadNumber = data.mykadNumber
   if (data.courseCode) {
-    const course = await prisma.course.findUnique({ where: { courseCode: data.courseCode } })
+    const course = await courseRepository.findUnique({ where: { courseCode: data.courseCode } })
     if (!course) throw new AppError('Course not found', 404, 'COURSE_NOT_FOUND_404')
     updateData.courseId = course.courseId
   }
 
   try {
     if (data.name) {
-      await prisma.user.update({
+      await userRepository.update({
         where: { userId: lecturer.user.userId },
         data: { name: data.name },
       })
     }
-    const row = await prisma.lecturer.update({ where: { lecturerId }, data: updateData, include: lecturerInclude })
+    const row = await lecturerRepository.update({ where: { lecturerId }, data: updateData, include: lecturerInclude })
     await invalidateAllEntityReadCaches()
     return row
   } catch (err) {
@@ -105,7 +107,7 @@ export const update = async (lecturerId: string, data: {
 export const remove = async (lecturerId: string) => {
   const lecturer = await getById(lecturerId)
   try {
-    await prisma.user.update({ where: { userId: lecturer.user.userId }, data: { deletedAt: new Date() } })
+    await userRepository.update({ where: { userId: lecturer.user.userId }, data: { deletedAt: new Date() } })
     await invalidateAllEntityReadCaches()
   } catch (err) {
     return handlePrismaError(err, 'Lecturer')

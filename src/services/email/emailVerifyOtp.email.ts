@@ -1,6 +1,7 @@
 import { resend } from '../../config/resend.js'
 import { env } from '../../config/env.js'
-import logger from '../logger.js'
+import logger from '../../config/logger.js'
+import { resolvePublicWebBaseForEmailLinks } from '../../helpers/frontendOrigin.js'
 
 type EmailVerifyOtpInput = {
   to: string
@@ -25,7 +26,10 @@ export async function sendEmailVerifyOtpEmail(input: EmailVerifyOtpInput): Promi
   }
 
   const firstName = (input.recipientName ?? '').trim().split(/\s+/)[0] || 'there'
-  const subject = 'Your verification code'
+  const subject = 'Verify your email'
+
+  const base = resolvePublicWebBaseForEmailLinks()
+  const verifyPageUrl = `${base}/verify-email?email=${encodeURIComponent(input.to)}`
 
   const html = `
 <!DOCTYPE html>
@@ -34,6 +38,17 @@ export async function sendEmailVerifyOtpEmail(input: EmailVerifyOtpInput): Promi
   <p>Hi ${escapeHtml(firstName)},</p>
   <p>Use this code to verify your email address:</p>
   <p style="font-size:28px;letter-spacing:0.2em;font-weight:700;margin:20px 0;">${escapeHtml(input.code)}</p>
+  <p style="margin:16px 0 8px;">Open the verification page to enter your code:</p>
+  <p style="margin:0 0 16px;">
+    <a href="${escapeHtml(verifyPageUrl)}"
+       style="display:inline-block;padding:10px 20px;background:#111827;color:#fff;text-decoration:none;border-radius:6px;font-weight:500;">
+      Verify your email
+    </a>
+  </p>
+  <div style="margin:16px 0;padding:12px 16px;background:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;">
+    <p style="margin:0 0 4px;font-size:12px;color:#6b7280;">Or copy this link and paste it into your browser address bar:</p>
+    <p style="margin:0;font-size:13px;color:#111;word-break:break-all;font-family:ui-monospace,monospace;">${escapeHtml(verifyPageUrl)}</p>
+  </div>
   <p style="font-size:14px;color:#6b7280;">This code expires in ${Math.round(env.EMAIL_OTP_TTL_SEC / 60)} minutes. If you did not request it, you can ignore this email.</p>
   <hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0;" />
   <p style="font-size:13px;color:#6b7280;">${escapeHtml(input.teamName)}</p>
@@ -45,6 +60,9 @@ export async function sendEmailVerifyOtpEmail(input: EmailVerifyOtpInput): Promi
     '',
     'Your email verification code is:',
     input.code,
+    '',
+    'Open this page to enter your code:',
+    verifyPageUrl,
     '',
     `This code expires in ${Math.round(env.EMAIL_OTP_TTL_SEC / 60)} minutes.`,
     '',

@@ -4,7 +4,7 @@ import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
 import { resourceFromAttributes } from '@opentelemetry/resources'
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions'
 import { env } from './env.js'
-import logger from '../utils/logger.js'
+import logger from '../config/logger.js'
 
 let sdk: NodeSDK | null = null
 

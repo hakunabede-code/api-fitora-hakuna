@@ -1,14 +1,14 @@
 import type { Context } from 'hono'
 import type { AppEnv } from '../types/context.js'
-import { response } from '../utils/response.js'
-import { AppError } from '../utils/AppError.js'
+import { response } from '../helpers/response.js'
+import { AppError } from '../errors/AppError.js'
 import * as documentsService from '../services/documents.service.js'
 import {
   assertCanAccessLecturerEntity,
   assertCanAccessStudent,
   assertCanAccessHeadLecturerEntity,
   assertCanAccessDocumentOwner,
-} from '../utils/resourceAccess.js'
+} from '../helpers/resourceAccess.js'
 import type { UserType } from '@prisma/client'
 
 const requireFile = (c: Context<AppEnv>) => {

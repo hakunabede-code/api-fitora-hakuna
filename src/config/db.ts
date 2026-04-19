@@ -2,7 +2,7 @@ import pg from 'pg'
 import { PrismaClient } from '@prisma/client'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { env } from './env.js'
-import logger from '../utils/logger.js'
+import logger from './logger.js'
 
 const { Pool } = pg
 

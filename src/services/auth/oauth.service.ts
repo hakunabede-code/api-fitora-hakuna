@@ -1,7 +1,7 @@
-import prisma from '../../config/db.js'
+import { userRepository } from '../../repositories/user.repository.js'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
-import { AppError } from '../../utils/AppError.js'
-import logger from '../../utils/logger.js'
+import { AppError } from '../../errors/AppError.js'
+import logger from '../../config/logger.js'
 import {
   finalizeRefreshRotation,
   getUserIdForActiveRefresh,
@@ -14,8 +14,8 @@ import {
   hasGoogleIdentity,
   hasGoogleProvider,
   resolveHasPasswordLogin,
-} from '../../utils/authIdentities.js'
-import { findAuthUserByEmail } from '../../utils/authUserLookup.js'
+} from './authIdentities.js'
+import { findAuthUserByEmail } from './authUserLookup.js'
 import {
   type AuthUser,
   authTimestampToDate,
@@ -78,15 +78,15 @@ export const establishOAuthSession = async (
 
   const nameFromAuth = (sessionUser.user_metadata?.name as string) ?? null
 
-  let dbUser = await prisma.user.findUnique({
+  let dbUser = await userRepository.findUnique({
     where: { userId: sessionUser.id },
     include: userInclude,
   })
   if (!dbUser) {
-    await prisma.user.create({
+    await userRepository.create({
       data: { userId: sessionUser.id, type: 'STUDENT', status: 'ACTIVE', name: nameFromAuth },
     })
-    dbUser = await prisma.user.findUnique({
+    dbUser = await userRepository.findUnique({
       where: { userId: sessionUser.id },
       include: userInclude,
     })
@@ -113,11 +113,11 @@ export const establishOAuthSession = async (
     const googleIdentityAgeMs = createdAt > 0 ? Date.now() - createdAt : 0
     const STALE_GOOGLE_LINK_MS = 120_000
     if (googleIdentityAgeMs > STALE_GOOGLE_LINK_MS) {
-      await prisma.user.update({
+      await userRepository.update({
         where: { userId: dbUser.userId },
         data: { profileGoogleLinkedAt: new Date() },
       })
-      const refreshed = await prisma.user.findUnique({
+      const refreshed = await userRepository.findUnique({
         where: { userId: sessionUser.id },
         include: userInclude,
       })
@@ -138,11 +138,11 @@ export const establishOAuthSession = async (
 
   if (manualGoogleFromLoginMerge && sessionUser.email_confirmed_at) {
     if (googleLinkConsent) {
-      await prisma.user.update({
+      await userRepository.update({
         where: { userId: dbUser.userId },
         data: { profileGoogleLinkedAt: new Date() },
       })
-      const refreshed = await prisma.user.findUnique({
+      const refreshed = await userRepository.findUnique({
         where: { userId: sessionUser.id },
         include: userInclude,
       })
@@ -174,11 +174,11 @@ export const establishOAuthSession = async (
     passwordThisSession &&
     sessionUser.email_confirmed_at
   ) {
-    await prisma.user.update({
+    await userRepository.update({
       where: { userId: dbUser.userId },
       data: { profileGoogleLinkedAt: new Date() },
     })
-    const refreshed = await prisma.user.findUnique({
+    const refreshed = await userRepository.findUnique({
       where: { userId: sessionUser.id },
       include: userInclude,
     })
@@ -191,7 +191,7 @@ export const establishOAuthSession = async (
 
   let displayName = dbUser.name ?? null
   if (!displayName && nameFromAuth) {
-    await prisma.user.update({
+    await userRepository.update({
       where: { userId: dbUser.userId },
       data: { name: nameFromAuth },
     })
@@ -223,7 +223,7 @@ export const establishOAuthSession = async (
   }
 
   if (oauthFlow === 'link' && sessionHasGoogle) {
-    await prisma.user.update({
+    await userRepository.update({
       where: { userId: dbUser.userId },
       data: { profileGoogleLinkedAt: new Date() },
     })

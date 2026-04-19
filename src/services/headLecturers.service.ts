@@ -1,7 +1,8 @@
-import prisma from '../config/db.js'
-import { AppError } from '../utils/AppError.js'
-import { handlePrismaError } from '../utils/prismaErrors.js'
-import { createEntityAccount } from './createEntityAccount.js'
+import { headLecturerRepository } from '../repositories/headLecturer.repository.js'
+import { userRepository } from '../repositories/user.repository.js'
+import { AppError } from '../errors/AppError.js'
+import { handlePrismaError } from '../errors/prismaErrors.js'
+import { createEntityAccount } from './auth/createEntityAccount.js'
 import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 
 const headLecturerInclude = {
@@ -12,7 +13,7 @@ export const getAll = async (page: number, limit: number) => {
   const skip = (page - 1) * limit
   const where = { user: { deletedAt: null } }
   const [items, total] = await Promise.all([
-    prisma.headLecturer.findMany({
+    headLecturerRepository.findMany({
       where,
       include: {
         ...headLecturerInclude,
@@ -22,13 +23,13 @@ export const getAll = async (page: number, limit: number) => {
       skip,
       take: limit,
     }),
-    prisma.headLecturer.count({ where }),
+    headLecturerRepository.count({ where }),
   ])
   return { items, total }
 }
 
 export const getById = async (headLecturerId: string) => {
-  const hl = await prisma.headLecturer.findUnique({
+  const hl = await headLecturerRepository.findUnique({
     where: { headLecturerId },
     include: { ...headLecturerInclude, documents: { where: { deletedAt: null }, orderBy: { createdAt: 'desc' } } },
   })
@@ -51,7 +52,7 @@ export const create = async (data: {
   })
 
   try {
-    const headLecturer = await prisma.headLecturer.create({
+    const headLecturer = await headLecturerRepository.create({
       data: {
         staffNumber: data.staffNumber,
         mykadNumber: data.mykadNumber ?? null,
@@ -77,12 +78,12 @@ export const update = async (headLecturerId: string, data: {
 
   try {
     if (data.name) {
-      await prisma.user.update({
+      await userRepository.update({
         where: { userId: hl.user.userId },
         data: { name: data.name },
       })
     }
-    const row = await prisma.headLecturer.update({ where: { headLecturerId }, data: updateData, include: headLecturerInclude })
+    const row = await headLecturerRepository.update({ where: { headLecturerId }, data: updateData, include: headLecturerInclude })
     await invalidateAllEntityReadCaches()
     return row
   } catch (err) {
@@ -93,7 +94,7 @@ export const update = async (headLecturerId: string, data: {
 export const remove = async (headLecturerId: string) => {
   const hl = await getById(headLecturerId)
   try {
-    await prisma.user.update({ where: { userId: hl.user.userId }, data: { deletedAt: new Date() } })
+    await userRepository.update({ where: { userId: hl.user.userId }, data: { deletedAt: new Date() } })
     await invalidateAllEntityReadCaches()
   } catch (err) {
     return handlePrismaError(err, 'Head Lecturer')

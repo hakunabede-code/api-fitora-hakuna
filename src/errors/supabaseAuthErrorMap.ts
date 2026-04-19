@@ -1,7 +1,8 @@
 import { AppError } from './AppError.js'
+import logger from '../config/logger.js'
 
 export type ThrowMappedSupabaseAuthOptions = {
-  /** When set, "invalid redirect" style errors include this URL in the message. */
+  /** Used for server logs only — never sent to clients. */
   redirectUrl?: string
   /** GoTrue `status` / `code` when available (e.g. forgot-password rate limit). */
   supabaseStatus?: number
@@ -30,14 +31,11 @@ export function throwMappedSupabaseClientAuthError(
     lower.includes('only request this after') ||
     lower.includes('over_email_send_rate_limit')
   ) {
-    throw new AppError(
-      supabaseFailureDetail(
-        'Too many emails were requested for this address. Wait and try again, or raise “Minimum interval per user” under Supabase → Authentication → SMTP.',
-        raw,
-      ),
-      429,
-      'AUTH_EMAIL_COOLDOWN_429',
+    logger.warn(
+      { authVendor: 'supabase', kind: 'email_rate_limit', raw, supabaseStatus: st, supabaseCode: sc },
+      'Supabase auth email rate limit',
     )
+    throw new AppError('Too many email requests. Please wait and try again.', 429, 'AUTH_EMAIL_COOLDOWN_429')
   }
 
   if (
@@ -46,8 +44,12 @@ export function throwMappedSupabaseClientAuthError(
       lower.includes('redirect_uri') ||
       lower.includes('invalid redirect'))
   ) {
+    logger.warn(
+      { authVendor: 'supabase', kind: 'redirect_not_allowed', redirectUrl, raw },
+      'Supabase rejected redirect URL',
+    )
     throw new AppError(
-      `Supabase rejected the redirect URL. Add this exact URL under Authentication → URL configuration → Redirect URLs: ${redirectUrl}`,
+      'This sign-in or email link could not be completed. Please try again or contact support.',
       400,
       'SUPABASE_REDIRECT_NOT_ALLOWED_400',
     )
@@ -69,21 +71,20 @@ export function throwMappedSupabaseClientAuthError(
     (lower.includes('verification') && lower.includes('send'))
 
   if (looksLikeEmailSendFailure) {
-    throw new AppError(
-      supabaseFailureDetail(
-        'Supabase could not send the email (SMTP / provider). If you use Resend in test mode, only your Resend-account email may work—verify a sending domain or fix Authentication → SMTP in Supabase. For local dev you can turn off “Confirm email” under Authentication → Providers → Email.',
-        raw,
-      ),
-      503,
-      'SUPABASE_EMAIL_DELIVERY_503',
-    )
+    logger.warn({ authVendor: 'supabase', kind: 'email_send_failed', raw }, 'Supabase email send failed')
+    throw new AppError('Email could not be sent. Please try again later.', 503, 'SUPABASE_EMAIL_DELIVERY_503')
   }
   if (lower.includes('signups not allowed') || lower.includes('signup disabled')) {
-    throw new AppError('Email sign-ups are disabled in this Supabase project.', 403, 'SIGNUPS_DISABLED_403')
+    logger.warn({ authVendor: 'supabase', kind: 'signups_disabled', raw }, 'Supabase signups disabled')
+    throw new AppError('New sign-ups are not available.', 403, 'SIGNUPS_DISABLED_403')
   }
 }
 
+/** User-facing message only. Raw vendor errors are logged, never concatenated into API responses. */
 export function supabaseFailureDetail(prefix: string, raw?: string): string {
   const r = (raw ?? '').trim()
-  return r ? `${prefix}: ${r}` : prefix
+  if (r) {
+    logger.warn({ authVendor: 'supabase', supabaseRaw: r }, prefix)
+  }
+  return prefix
 }

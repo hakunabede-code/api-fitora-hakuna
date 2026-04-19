@@ -1,6 +1,6 @@
 import { redis } from '../config/redis.js'
 import { env } from '../config/env.js'
-import logger from '../utils/logger.js'
+import logger from '../config/logger.js'
 import { sha256Hex } from './crypto.js'
 
 const PREFIX = 'otp:email:'

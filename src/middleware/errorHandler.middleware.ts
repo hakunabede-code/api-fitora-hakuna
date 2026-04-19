@@ -1,7 +1,7 @@
 import type { ErrorHandler } from 'hono'
 import type { AppEnv } from '../types/context.js'
-import { AppError } from '../utils/AppError.js'
-import logger from '../utils/logger.js'
+import { AppError } from '../errors/AppError.js'
+import logger from '../config/logger.js'
 
 export const errorHandler: ErrorHandler<AppEnv> = (err, c) => {
   const requestId = c.get('requestId') ?? ''

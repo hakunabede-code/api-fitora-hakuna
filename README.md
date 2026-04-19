@@ -11,10 +11,11 @@ REST API for the Monash College management system: students, lecturers, courses,
 - **Email:** Resend (optional; verification OTP, password reset, security notices)  
 - **Validation:** Zod  
 - **Uploads:** Multipart middleware + `file-type` sniffing → Supabase Storage  
+- **HTTP hardening:** **`hono/secure-headers`** on every request in **`src/app.ts`** — strict CSP, HSTS, frame/referrer defaults in production; looser defaults when **`NODE_ENV=development`** or **`API_DOCS_ENABLED`** (Swagger UI). Multipart uses **`c.req.parseBody()`** without **`{ dot: true }`** so nested keys cannot trigger prototype pollution (see `upload.middleware.ts`).
 
 ## Getting started (clone to running locally)
 
-Boot the API **from this directory** (`api-ts-prisma`). It usually sits next to **`../frontend/`** in the same git repo; install and run the backend here only.
+Boot the API **from this directory** (`api-ts-prisma`). It usually sits next to the Next.js app (**`../frontend-landingPage/`**) in the same git repo; install and run the backend here only.
 
 ### Prerequisites
 
@@ -33,7 +34,7 @@ git clone <your-repo-url> fullstack
 cd fullstack/api-ts-prisma
 ```
 
-If you only have this subtree, `cd` to the folder that contains `package.json` for `api-monash`.
+If you only have this subtree, `cd` to the folder that contains `package.json` (npm package name **`api-monash`**).
 
 ### 2. Install dependencies
 
@@ -111,9 +112,21 @@ Production: `pnpm run build && pnpm start`.
 
 ### Full stack (Next.js)
 
-After the API is healthy, use **[`../frontend/README.md`](../frontend/README.md)**. Set **`NEXT_PUBLIC_API_URL`** to the API origin and use the **same Supabase project** as the backend.
+After the API is healthy, use **[`../frontend-landingPage/README.md`](../frontend-landingPage/README.md)**. Set **`NEXT_PUBLIC_API_URL`** to the API origin and use the **same Supabase project** as the backend.
 
-Monorepo overview: **[`../README.md`](../README.md)** · source trees: **[`../SOURCE_TREE.md`](../SOURCE_TREE.md)**.
+Monorepo overview: **[`../README.md`](../README.md)** · annotated frontend tree: **[`../frontend-landingPage/FE_TREE_DETAILED.txt`](../frontend-landingPage/FE_TREE_DETAILED.txt)**.
+
+### npm scripts (this package)
+
+| Command | Description |
+|---------|-------------|
+| `pnpm run dev` | API with `tsx watch` |
+| `pnpm run build` | `prisma generate` + `tsc` |
+| `pnpm run lint` | ESLint |
+| `pnpm run typecheck` | `tsc --noEmit` (no emit) |
+| `pnpm run test` | Vitest (`vitest run`) |
+| `pnpm run test:watch` | Vitest watch mode |
+| `pnpm run test:coverage` | Vitest with coverage |
 
 ---
 
@@ -142,7 +155,7 @@ Default API base path: **`/api/v1`**. Dev / build / start commands are in **Gett
 
 - **Access:** send `Authorization: Bearer <access_token>` on protected routes (except where noted).  
 - **Refresh:** `POST /api/v1/auth/refresh` uses the **httpOnly** refresh cookie (and optional body); clients that use cookies should call it with `credentials: 'include'`.
-- **OAuth (Google):** the browser completes PKCE with Supabase, then calls **`POST /api/v1/auth/oauth-session`** with the Supabase `refreshToken` so the API can set the same refresh cookie as email login. Edge cases return **`409 AUTH_EMAIL_CONFLICT_409`** or **`409 GOOGLE_LINK_CONSENT_409`** — see **[`../frontend/docs/auth-and-oauth-phase-1.0.1.md`](../frontend/docs/auth-and-oauth-phase-1.0.1.md)**.
+- **OAuth (Google):** the browser completes PKCE with Supabase, then calls **`POST /api/v1/auth/oauth-session`** with the Supabase `refreshToken` so the API can set the same refresh cookie as email login. Edge cases return **`409 AUTH_EMAIL_CONFLICT_409`** or **`409 GOOGLE_LINK_CONSENT_409`** — see **[`../frontend-landingPage/docs/auth-and-oauth-phase-1.0.1.md`](../frontend-landingPage/docs/auth-and-oauth-phase-1.0.1.md)**.
 - **Forgot / reset password:** when **Resend** + `FROM_EMAIL` are configured, the API emails a **single-use Redis token** (`/reset-password?token=…`); otherwise it falls back to **Supabase** `resetPasswordForEmail` (hash recovery in the browser). **`POST /api/v1/auth/reset-password`** accepts `token` + new password for the API-issued flow.
 
 Role labels below: **STUDENT**, **LECTURER**, **HEAD** = `HEAD_LECTURER`.
@@ -444,67 +457,60 @@ api-ts-prisma/
 └── src/
     ├── app.ts                  # Hono app: CORS, secure headers, `/api/v1`, static `/public/*`
     ├── server.ts               # `@hono/node-server` `serve()` + graceful shutdown
-    ├── config/                 # env (Zod), db, redis, supabase, resend, ratelimit, dns-prefer-ipv4
+    ├── config/                 # env (Zod), db, logger, redis, supabase, resend, ratelimit, …
     ├── routes/                 # Routers mounted under `/api/v1`
     │   ├── index.ts            # welcome, health, Swagger `/docs`, utility routes, router merge
     │   ├── auth.routes.ts
-    │   ├── me.routes.ts        # current user + my student/lecturer/head + documents
+    │   ├── me.routes.ts
     │   ├── students.routes.ts
     │   ├── courses.routes.ts
     │   ├── lecturers.routes.ts
     │   ├── headLecturers.routes.ts
-    │   └── documents.routes.ts # entity-scoped uploads/lists
-    ├── controllers/            # HTTP handlers (thin)
-    │   ├── auth.controller.ts
-    │   ├── me.controller.ts
-    │   ├── students.controller.ts
-    │   ├── courses.controller.ts
-    │   ├── lecturers.controller.ts
-    │   ├── headLecturers.controller.ts
-    │   ├── documents.controller.ts
-    │   └── utility.controller.ts  # enums, stats, health, test-error (dev)
-    ├── services/               # Domain + Prisma (no HTTP)
-    │   ├── auth/               # credentials, oauth, session, password reset, verification, profile password, user payload
-    │   │   ├── index.ts
-    │   │   ├── credentials.service.ts
-    │   │   ├── oauth.service.ts
-    │   │   ├── session.service.ts
-    │   │   ├── passwordReset.service.ts
-    │   │   ├── verification.service.ts
-    │   │   ├── profile.service.ts
-    │   │   └── userPayload.ts
-    │   ├── auth.service.ts     # facade / re-exports as needed
-    │   ├── authBootstrap.service.ts
-    │   ├── createEntityAccount.ts
-    │   ├── students.service.ts
-    │   ├── courses.service.ts
-    │   ├── lecturers.service.ts
-    │   ├── headLecturers.service.ts
-    │   ├── me.service.ts
-    │   ├── documents.service.ts
-    │   └── stats.service.ts
+    │   └── documents.routes.ts
+    ├── controllers/            # HTTP only: params/body → service → response()
+    ├── repositories/         # DB access — Prisma delegates (`db.user`, `db.student`, …); only layer that imports `config/db` for queries
+    │   ├── base.repository.ts  # `db` + `BaseRepository` helpers (`softDeleteByDeletedAt`, …)
+    │   ├── user.repository.ts, student.repository.ts, course.repository.ts, …
+    │   └── auth.repository.ts
+    ├── services/               # Domain logic; call repositories (not Prisma directly)
+    │   ├── auth/               # index.ts (barrel), credentials, oauth, bootstrap, session, …
+    │   ├── email/              # Resend HTML/text senders
+    │   ├── storage/            # Supabase Storage uploads
+    │   ├── queue/              # background job enqueue (e.g. email worker)
+    │   ├── students.service.ts, courses.service.ts, lecturers.service.ts, headLecturers.service.ts
+    │   ├── me.service.ts, documents.service.ts, stats.service.ts
+    │   └── cacheInvalidation.service.ts
+    ├── helpers/                # response, pagination, sanitize, cache, healthCheck, cookies, resourceAccess (authz guards), …
+    ├── errors/                 # AppError, prismaErrors, supabaseAuthErrorMap, domain errors (NotFound, …)
+    ├── dto/                    # API response contracts + `mappers/` (map Prisma rows → DTOs before `response()`)
     ├── middleware/
-    │   ├── auth.middleware.ts
-    │   ├── validateZod.middleware.ts
-    │   ├── errorHandler.middleware.ts
-    │   ├── httpLogger.middleware.ts
-    │   ├── rateLimit.middleware.ts
-    │   ├── requestId.middleware.ts
-    │   └── upload.middleware.ts
-    ├── validations/          # Zod schemas per domain
-    │   └── shared/           # pagination, ids, mykad, phone, …
-    ├── redis/                 # Upstash helpers: OTP, refresh rotation, blacklist, reset tokens, signed URL cache
+    │   ├── auth.middleware.ts, validateZod.middleware.ts, errorHandler.middleware.ts
+    │   ├── httpLogger.middleware.ts, rateLimit.middleware.ts, requestId.middleware.ts
+    │   ├── upload.middleware.ts, idempotency.middleware.ts, timeout.middleware.ts
+    ├── validations/            # Zod schemas per domain + shared/
+    ├── redis/                  # Upstash: OTP, refresh rotation, blacklist, reset tokens, signed URL cache
+    ├── workers/                # e.g. email job worker
     ├── docs/
-    │   └── openapiSpec.ts     # OpenAPI object for Swagger UI
-    ├── utils/                 # response envelope, logger, pagination, cookies, storage, auth helpers, …
-    │   └── emails/            # transactional templates (Resend)
+    │   └── openapiSpec.ts      # hand-maintained Swagger; optional: derive from Zod via @asteasolutions/zod-to-openapi before public API freeze
     └── types/
-        └── context.ts         # Hono `AppEnv` (`user`, validated body, …)
+        └── context.ts          # Hono `AppEnv`
 ```
 
-**Flow:** `routes/*` → `validateZod` / `auth` / `rateLimit` / `upload` → `controllers/*` → `services/*` → Prisma / Supabase / Redis.
+**Request flow:** `routes/*` → middleware (`validateZod`, `authenticate`, `rateLimit`, `upload`, …) → `controllers/*` → `services/*` → **`repositories/*`** → Prisma (`config/db`). Supabase Admin, Redis, Resend, and storage are used from services as appropriate.
 
-Canonical tree copy: **[`../SOURCE_TREE.md`](../SOURCE_TREE.md)**.
+**Auth HTTP surface:** `import * as authService from '../services/auth/index.js'` (see `auth.controller.ts`).
+
+**Observability:** `httpLogger` logs **`method`**, **`path`**, **`status`**, **`ms`**, **`requestId`** (and `userId` / `userType` when authenticated).
+
+**Read caching:** List endpoints (e.g. students, courses) use **`helpers/cache.ts`** + Redis where `CACHE_*_TTL` env allows — not raw Redis `get` in every handler; extend the same pattern for new list routes.
+
+**Frontend:** Next.js app and OAuth doc live in **`../frontend-landingPage/`** (see its **README** and **`docs/auth-and-oauth-phase-1.0.1.md`**).
+
+**Shared types (long term):** Consider a workspace package (e.g. `packages/shared-types`) so DTOs align with `frontend-landingPage/src/shared/types/api.ts`; not required for local development.
+
+**Legacy `src/utils/`** was removed — use **`helpers/`**, **`errors/`**, **`services/`**, **`dto/`** only.
+
+**CI:** [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — lint, typecheck, unit tests for this package and **`frontend-landingPage/`**.
 
 ## License
 

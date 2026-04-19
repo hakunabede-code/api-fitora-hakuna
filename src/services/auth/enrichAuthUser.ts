@@ -1,5 +1,5 @@
-import prisma from '../config/db.js'
-import { supabaseAdmin } from '../config/supabase.js'
+import { supabaseAdmin } from '../../config/supabase.js'
+import { userRepository } from '../../repositories/user.repository.js'
 
 export type ItemWithUser = { user: { userId: string; status: string }; [k: string]: unknown }
 type Enriched<T extends ItemWithUser> = T & { user: T['user'] & { name: string | null; email: string } }
@@ -7,7 +7,7 @@ type Enriched<T extends ItemWithUser> = T & { user: T['user'] & { name: string |
 export async function enrichWithAuthUser<T extends ItemWithUser>(item: T): Promise<Enriched<T>> {
   const [authResult, dbUser] = await Promise.all([
     supabaseAdmin.auth.admin.getUserById(item.user.userId),
-    prisma.user.findUnique({ where: { userId: item.user.userId }, select: { name: true } }),
+    userRepository.findUnique({ where: { userId: item.user.userId }, select: { name: true } }),
   ])
   return {
     ...item,
@@ -25,7 +25,7 @@ export async function enrichWithAuthUsers<T extends ItemWithUser>(items: T[]): P
   const userIds = items.map((i) => i.user.userId)
 
   const [dbUsers, authUsers] = await Promise.all([
-    prisma.user.findMany({
+    userRepository.findMany({
       where: { userId: { in: userIds } },
       select: { userId: true, name: true },
     }),

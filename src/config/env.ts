@@ -83,12 +83,6 @@ const envSchema = z.object({
   CACHE_COURSES_BY_ID_TTL_SEC: z.coerce.number().int().positive().default(60),
   CACHE_STUDENTS_LIST_TTL_SEC: z.coerce.number().int().positive().default(30),
   CACHE_STATS_DASHBOARD_TTL_SEC: z.coerce.number().int().positive().default(45),
-  /** Process Redis list queue for async email (same process as HTTP server). */
-  JOB_WORKER_ENABLED: z.preprocess(
-    (v) => (v === 'false' || v === '0' ? false : true),
-    z.boolean(),
-  ).default(true),
-  JOB_WORKER_POLL_MS: z.coerce.number().int().positive().default(3000),
   /** Set OTEL_ENABLED=true and OTEL_EXPORTER_OTLP_ENDPOINT to export traces (e.g. Grafana Cloud, Jaeger). */
   OTEL_ENABLED: z.preprocess(
     (v) => v === 'true' || v === '1',

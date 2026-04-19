@@ -1,6 +1,6 @@
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
-import { AppError } from '../../utils/AppError.js'
-import logger from '../../utils/logger.js'
+import { AppError } from '../../errors/AppError.js'
+import logger from '../../config/logger.js'
 import { blacklistAccessToken } from '../../redis/accessTokenBlacklist.js'
 import {
   finalizeRefreshRotation,

@@ -1,10 +1,10 @@
 import type { Document, EntityType, FileCategory } from '@prisma/client'
-import prisma from '../config/db.js'
+import { documentRepository } from '../repositories/document.repository.js'
 import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 import { supabaseAdmin } from '../config/supabase.js'
-import { AppError } from '../utils/AppError.js'
-import { uploadToStorage, deleteFromStorage } from '../utils/storage.js'
-import logger from '../utils/logger.js'
+import { AppError } from '../errors/AppError.js'
+import { uploadToStorage, deleteFromStorage } from '../services/storage/storage.service.js'
+import logger from '../config/logger.js'
 import { getCachedSignedUrl } from '../redis/signedUrlCache.js'
 import type { UploadedFile } from '../types/context.js'
 
@@ -69,7 +69,7 @@ export const createDocument = async (
   const category = opts.category as FileCategory
 
   if (category === 'PROFILE_PICTURE') {
-    const existing = await prisma.document.findMany({
+    const existing = await documentRepository.findMany({
       where: {
         entityId: opts.entityId,
         entityType: opts.entityType as EntityType,
@@ -87,7 +87,7 @@ export const createDocument = async (
   const fileName = storagePath.split('/').pop() ?? storagePath
   const fileUrl = publicUrl ?? ''
 
-  const doc = await prisma.document.create({
+  const doc = await documentRepository.create({
     data: {
       entityId: opts.entityId,
       entityType: opts.entityType as EntityType,
@@ -106,14 +106,14 @@ export const createDocument = async (
 }
 
 export const getDocumentsByEntity = async (entityId: string, entityType: EntityType | string) => {
-  return prisma.document.findMany({
+  return documentRepository.findMany({
     where: { entityId, entityType: entityType as EntityType, deletedAt: null },
     orderBy: { createdAt: 'desc' },
   })
 }
 
 export const getDocumentById = async (documentId: string) => {
-  const doc = await prisma.document.findUnique({ where: { documentId } })
+  const doc = await documentRepository.findUnique({ where: { documentId } })
   if (!doc || doc.deletedAt) {
     throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND_404')
   }
@@ -129,7 +129,7 @@ export const updateDocumentOriginalName = async (
   if (doc.entityId !== owner.entityId || doc.entityType !== owner.entityType) {
     throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND_404')
   }
-  const updated = await prisma.document.update({
+  const updated = await documentRepository.update({
     where: { documentId },
     data: { originalName },
   })
@@ -141,7 +141,7 @@ export const softDeleteDocument = async (
   documentId: string,
   options?: { skipInvalidate?: boolean },
 ) => {
-  const row = await prisma.document.update({
+  const row = await documentRepository.update({
     where: { documentId },
     data: { deletedAt: new Date() },
   })

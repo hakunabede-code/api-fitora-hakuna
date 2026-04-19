@@ -1,6 +1,6 @@
 import type { Context } from 'hono'
 import type { AppEnv } from '../types/context.js'
-import { response } from '../utils/response.js'
+import { response } from '../helpers/response.js'
 import * as statsService from '../services/stats.service.js'
 
 export const getEnums = async (c: Context<AppEnv>): Promise<Response> => {

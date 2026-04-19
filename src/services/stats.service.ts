@@ -1,6 +1,10 @@
-import prisma from '../config/db.js'
+import { studentRepository } from '../repositories/student.repository.js'
+import { lecturerRepository } from '../repositories/lecturer.repository.js'
+import { headLecturerRepository } from '../repositories/headLecturer.repository.js'
+import { courseRepository } from '../repositories/course.repository.js'
+import { userRepository } from '../repositories/user.repository.js'
 import { env } from '../config/env.js'
-import { CACHE_PREFIX, getCached, setCached } from '../utils/cache.js'
+import { CACHE_PREFIX, getCached, setCached } from '../helpers/cache.js'
 
 export const getDashboardStats = async () => {
   const key = `${CACHE_PREFIX}stats:dashboard`
@@ -14,14 +18,14 @@ export const getDashboardStats = async () => {
 
 async function getDashboardStatsUncached() {
   const [totalStudents, totalLecturers, totalHeadLecturers, totalCourses, activeUsers] = await Promise.all([
-    prisma.student.count({ where: { user: { deletedAt: null } } }),
-    prisma.lecturer.count({ where: { user: { deletedAt: null } } }),
-    prisma.headLecturer.count({ where: { user: { deletedAt: null } } }),
-    prisma.course.count(),
-    prisma.user.count({ where: { status: 'ACTIVE', deletedAt: null } }),
+    studentRepository.count({ where: { user: { deletedAt: null } } }),
+    lecturerRepository.count({ where: { user: { deletedAt: null } } }),
+    headLecturerRepository.count({ where: { user: { deletedAt: null } } }),
+    courseRepository.count(),
+    userRepository.count({ where: { status: 'ACTIVE', deletedAt: null } }),
   ])
 
-  const studentsByCourse = await prisma.course.findMany({
+  const studentsByCourse = await courseRepository.findMany({
     select: {
       courseCode: true,
       courseName: true,
@@ -30,7 +34,7 @@ async function getDashboardStatsUncached() {
     orderBy: { courseCode: 'asc' },
   })
 
-  const recentUsers = await prisma.user.findMany({
+  const recentUsers = await userRepository.findMany({
     where: {
       deletedAt: null,
       OR: [

@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
-import type { ErrorDetail } from './AppError.js'
-import logger from './logger.js'
+import type { AppEnv } from '../types/context.js'
+import type { ErrorDetail } from '../errors/AppError.js'
+import logger from '../config/logger.js'
 
 type PaginationMeta = {
   page: number
@@ -20,7 +21,7 @@ type PaginationLinks = {
 }
 
 export const response = (
-  c: Context,
+  c: Context<AppEnv>,
   statusCode: number,
   message: string,
   data: unknown = null,
@@ -46,7 +47,7 @@ export const response = (
   }
 
   if (!success && statusCode < 500 && errorCode) {
-    const requestId = (c.get as (key: string) => string | undefined)('requestId') ?? ''
+    const requestId = c.get('requestId') ?? ''
     logger.warn({
       type: 'api_client_error',
       message,

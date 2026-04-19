@@ -1,11 +1,13 @@
 import type { Context } from 'hono'
 import type { AppEnv } from '../types/context.js'
-import { response } from '../utils/response.js'
-import { buildPagination } from '../utils/pagination.js'
+import { response } from '../helpers/response.js'
+import { buildPagination } from '../helpers/pagination.js'
 import * as studentsService from '../services/students.service.js'
 import { serializeWithDocuments } from '../services/documents.service.js'
-import { enrichWithAuthUser, enrichWithAuthUsers, type ItemWithUser } from '../utils/enrichAuthUser.js'
-import { assertCanAccessStudent } from '../utils/resourceAccess.js'
+import { enrichWithAuthUser, enrichWithAuthUsers, type ItemWithUser } from '../services/auth/enrichAuthUser.js'
+import { assertCanAccessStudent } from '../helpers/resourceAccess.js'
+import { toStudentListItem } from '../dto/mappers/student.mapper.js'
+import type { StudentListRowInput } from '../dto/mappers/student.mapper.js'
 import type { studentQuerySchema } from '../validations/studentValidation.js'
 import type { z } from 'zod'
 
@@ -19,8 +21,9 @@ export const getAllStudents = async (c: Context<AppEnv>): Promise<Response> => {
   const serialized = await Promise.all(
     enriched.map((item) => serializeWithDocuments(item as { documents?: unknown[] })),
   )
+  const data = serialized.map((row) => toStudentListItem(row as unknown as StudentListRowInput))
   const { meta, links } = buildPagination(c, page, limit, total)
-  return response(c, 200, 'Students retrieved successfully', serialized, null, [], meta, links)
+  return response(c, 200, 'Students retrieved successfully', data, null, [], meta, links)
 }
 
 export const getStudentById = async (c: Context<AppEnv>): Promise<Response> => {

@@ -1,9 +1,9 @@
 import { createMiddleware } from 'hono/factory'
 import type { UserType } from '@prisma/client'
-import { AppError } from '../utils/AppError.js'
+import { AppError } from '../errors/AppError.js'
 import { supabase } from '../config/supabase.js'
 import { isAccessTokenBlacklisted } from '../redis/accessTokenBlacklist.js'
-import { ensureDbUser } from '../services/authBootstrap.service.js'
+import { ensureDbUser } from '../services/auth/bootstrap.js'
 import type { AppEnv } from '../types/context.js'
 
 export const authenticate = createMiddleware<AppEnv>(async (c, next) => {

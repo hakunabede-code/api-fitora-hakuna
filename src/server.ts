@@ -6,11 +6,9 @@ import { startTracing, shutdownTracing } from './config/tracing.js'
 import app from './app.js'
 import prisma, { connectDB } from './config/db.js'
 import { signalShutdown } from './config/shutdownState.js'
-import logger from './utils/logger.js'
-import { startEmailJobWorker, stopEmailJobWorker } from './workers/emailJobWorker.js'
+import logger from './config/logger.js'
 
 startTracing()
-startEmailJobWorker()
 
 await connectDB()
 
@@ -35,7 +33,6 @@ const shutdown = async (signal: string) => {
   }, 30_000)
 
   try {
-    stopEmailJobWorker()
     await new Promise<void>((resolve, reject) => {
       server.close((err) => (err ? reject(err) : resolve()))
     })

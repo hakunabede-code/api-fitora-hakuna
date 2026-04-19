@@ -3,7 +3,8 @@ import type { AppEnv } from '../types/context.js'
 import prisma from '../config/db.js'
 import { redis } from '../config/redis.js'
 import { env } from '../config/env.js'
-import logger from '../utils/logger.js'
+import logger from '../config/logger.js'
+import { checkDatabaseConnection, checkRedisConnection } from '../helpers/healthCheck.js'
 import { authenticate, authorize, requireVerifiedEmail } from '../middleware/auth.middleware.js'
 import { getEnums, getStats } from '../controllers/utility.controller.js'
 
@@ -27,30 +28,10 @@ api.get('/', (c) => {
 })
 
 api.get('/health', async (c) => {
-  const timeout = (ms: number) =>
-    new Promise<never>((_, reject) => {
-      setTimeout(() => reject(new Error('timeout')), ms)
-    })
-
-  const checkDb = async (): Promise<'connected' | 'disconnected'> => {
-    try {
-      await Promise.race([prisma.$queryRaw`SELECT 1`, timeout(3000)])
-      return 'connected'
-    } catch {
-      return 'disconnected'
-    }
-  }
-
-  const checkRedis = async (): Promise<'connected' | 'disconnected'> => {
-    try {
-      await Promise.race([redis.ping(), timeout(2000)])
-      return 'connected'
-    } catch {
-      return 'disconnected'
-    }
-  }
-
-  const [db, cache] = await Promise.allSettled([checkDb(), checkRedis()])
+  const [db, cache] = await Promise.allSettled([
+    checkDatabaseConnection(prisma),
+    checkRedisConnection(redis),
+  ])
   const database = db.status === 'fulfilled' && db.value === 'connected' ? 'connected' : 'disconnected'
   const redisStatus =
     cache.status === 'fulfilled' && cache.value === 'connected' ? 'connected' : 'disconnected'

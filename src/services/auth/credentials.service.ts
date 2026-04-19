@@ -1,16 +1,18 @@
-import prisma from '../../config/db.js'
+import { userRepository } from '../../repositories/user.repository.js'
+import { studentRepository } from '../../repositories/student.repository.js'
+import { courseRepository } from '../../repositories/course.repository.js'
 import { supabase } from '../../config/supabase.js'
-import { resolvePublicWebBaseForEmailLinks } from '../../utils/frontendOrigin.js'
-import { AppError } from '../../utils/AppError.js'
-import logger from '../../utils/logger.js'
+import { resolvePublicWebBaseForEmailLinks } from '../../helpers/frontendOrigin.js'
+import { AppError } from '../../errors/AppError.js'
+import logger from '../../config/logger.js'
 import { registerRefreshTokenFingerprint } from '../../redis/refreshTokenRotation.js'
 import {
   hasGoogleIdentity,
   hasGoogleProvider,
   isOAuthOnlyUser,
   resolveHasPasswordLogin,
-} from '../../utils/authIdentities.js'
-import { findAuthUserByEmail } from '../../utils/authUserLookup.js'
+} from './authIdentities.js'
+import { findAuthUserByEmail } from './authUserLookup.js'
 import {
   type AuthUser,
   authTimestampToDate,
@@ -21,7 +23,7 @@ import {
 import {
   supabaseFailureDetail,
   throwMappedSupabaseClientAuthError,
-} from '../../utils/supabaseAuthErrorMap.js'
+} from '../../errors/supabaseAuthErrorMap.js'
 
 export const register = async (
   data: {
@@ -33,7 +35,7 @@ export const register = async (
   opts?: { requestOrigin?: string },
 ) => {
   if (data.studentNumber) {
-    const existingStudent = await prisma.student.findUnique({
+    const existingStudent = await studentRepository.findUnique({
       where: { studentNumber: data.studentNumber },
     })
     if (existingStudent) {
@@ -85,7 +87,7 @@ export const register = async (
     await throwDuplicateEmailConflict(data.email)
   }
 
-  await prisma.user.upsert({
+  await userRepository.upsert({
     where: { userId: authData.user.id },
     create: {
       userId: authData.user.id,
@@ -102,11 +104,11 @@ export const register = async (
     if (!prefix) {
       throw new AppError('Invalid student number format', 400, 'INVALID_STUDENT_NUMBER_400')
     }
-    const course = await prisma.course.findUnique({ where: { courseCode: prefix } })
+    const course = await courseRepository.findUnique({ where: { courseCode: prefix } })
     if (!course) {
       throw new AppError('Course not found for student number prefix', 404, 'COURSE_NOT_FOUND_404')
     }
-    await prisma.student.create({
+    await studentRepository.create({
       data: {
         studentNumber: data.studentNumber,
         courseId: course.courseId,
@@ -157,7 +159,7 @@ export const login = async (data: { email: string; password: string }) => {
     throw new AppError('Invalid email or password', 401, 'INVALID_CREDENTIALS_401')
   }
 
-  const dbUser = await prisma.user.findUnique({
+  const dbUser = await userRepository.findUnique({
     where: { userId: sessionData.user.id },
     include: userInclude,
   })
@@ -177,7 +179,7 @@ export const login = async (data: { email: string; password: string }) => {
   const nameFromAuth = (sessionData.user.user_metadata?.name as string) ?? null
   let displayName = dbUser.name ?? null
   if (!displayName && nameFromAuth) {
-    await prisma.user.update({
+    await userRepository.update({
       where: { userId: dbUser.userId },
       data: { name: nameFromAuth },
     })

@@ -1,8 +1,8 @@
 import type { UserIdentity } from '@supabase/supabase-js'
 import type { UserType } from '@prisma/client'
-import { AppError } from '../../utils/AppError.js'
-import { findAuthUserByEmail } from '../../utils/authUserLookup.js'
-import { isOAuthOnlyUser } from '../../utils/authIdentities.js'
+import { AppError } from '../../errors/AppError.js'
+import { findAuthUserByEmail } from './authUserLookup.js'
+import { isOAuthOnlyUser } from './authIdentities.js'
 
 /** Latest profile photo per entity (header + /me). Omit `fileSize` (BigInt) for JSON responses. */
 export const profilePictureDocs = {

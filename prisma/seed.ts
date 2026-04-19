@@ -15,52 +15,40 @@ const SEED_STAFF_NUMBER = 'HLSEED01'
 const COURSES = [
   {
     courseId: 'c1111111-1111-1111-1111-111111111101',
-    courseCode: 'MC',
-    courseName: 'Monash Foundation Year',
-    description: 'Foundation programme for university entry',
+    courseCode: 'ENG',
+    courseName: 'Engineering',
+    description: 'Engineering programme',
   },
   {
     courseId: 'c1111111-1111-1111-1111-111111111102',
-    courseCode: 'CS',
-    courseName: 'Computer Science',
-    description: 'Bachelor of Computer Science',
+    courseCode: 'DIPA',
+    courseName: 'Diploma Programming',
+    description: 'DIPA — Diploma in Programming',
   },
   {
     courseId: 'c1111111-1111-1111-1111-111111111103',
-    courseCode: 'BA',
-    courseName: 'Business Administration',
-    description: 'Bachelor of Business Administration',
-  },
-  {
-    courseId: 'c1111111-1111-1111-1111-111111111104',
-    courseCode: 'ENG',
-    courseName: 'Engineering',
-    description: 'Bachelor of Engineering',
+    courseCode: 'TKR',
+    courseName: 'Diploma Networking',
+    description: 'Teknologi Komputer Rangkaian (computer networking technology)',
   },
   {
     courseId: 'c1111111-1111-1111-1111-111111111105',
-    courseCode: 'LAW',
-    courseName: 'Law',
-    description: 'Bachelor of Laws',
-  },
-  {
-    courseId: 'c1111111-1111-1111-1111-111111111106',
-    courseCode: 'MED',
-    courseName: 'Medicine',
-    description: 'Bachelor of Medicine',
+    courseCode: 'TPM',
+    courseName: 'Diploma TPM',
+    description: 'Diploma TPM Multimedia',
   },
   {
     courseId: 'c1111111-1111-1111-1111-111111111107',
-    courseCode: 'PSY',
-    courseName: 'Psychology',
-    description: 'Bachelor of Psychology',
+    courseCode: 'CADD',
+    courseName: 'Diploma Architecture',
+    description: 'Diploma in architecture',
   },
 ] as const
 
 const supabaseUrl = process.env.SUPABASE_URL?.trim()
 const serviceKey = process.env.SUPABASE_SERVICE_KEY?.trim()
 const email = (process.env.SEED_HEAD_EMAIL ?? 'muhdiskandaraffi99@gmail.com').trim().toLowerCase()
-const password = process.env.SEED_HEAD_PASSWORD
+const password = process.env.SEED_HEAD_PASSWORD ?? 'SeedHeadLecturer123!'
 
 const connectionString =
   process.env.DIRECT_URL?.trim() || process.env.DATABASE_URL?.trim()
@@ -151,7 +139,7 @@ async function main(): Promise<void> {
 
   console.log('Seed complete: 7 courses + head lecturer (Supabase Auth linked).')
   console.log(`  Email: ${email}`)
-  console.log('  Password: SEED_HEAD_PASSWORD or default Test@123')
+  console.log(`  Password: (env SEED_HEAD_PASSWORD or default SeedHeadLecturer123!)`)
   console.log('  Login: POST /api/v1/auth/login')
 }
 

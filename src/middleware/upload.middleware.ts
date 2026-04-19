@@ -1,7 +1,7 @@
 import { createMiddleware } from 'hono/factory'
 import type { z } from 'zod'
 import { env } from '../config/env.js'
-import { AppError } from '../utils/AppError.js'
+import { AppError } from '../errors/AppError.js'
 import type { AppEnv } from '../types/context.js'
 
 /**
@@ -11,6 +11,7 @@ import type { AppEnv } from '../types/context.js'
  */
 export const handleUpload = <T extends z.ZodType>(bodySchema?: T) =>
   createMiddleware<AppEnv>(async (c, next): Promise<Response | void> => {
+    // Do not use `parseBody({ dot: true })` — nested keys enable `__proto__` pollution (Hono advisory).
     const body = await c.req.parseBody()
     const file = body['file']
 

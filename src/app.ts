@@ -16,6 +16,7 @@ const app = new Hono<AppEnv>()
 
 app.onError(errorHandler)
 
+/** Always apply `hono/secure-headers` — stricter CSP/HSTS in prod; relaxed in dev when Swagger is on. */
 const useLooseSecurityHeaders =
   env.NODE_ENV === 'development' || env.API_DOCS_ENABLED
 

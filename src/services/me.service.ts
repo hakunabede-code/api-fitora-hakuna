@@ -1,22 +1,24 @@
-import prisma from '../config/db.js'
-import { AppError } from '../utils/AppError.js'
-import { enrichWithAuthUsers } from '../utils/enrichAuthUser.js'
+import { AppError } from '../errors/AppError.js'
+import { enrichWithAuthUsers } from './auth/enrichAuthUser.js'
+import { studentRepository } from '../repositories/student.repository.js'
+import { lecturerRepository } from '../repositories/lecturer.repository.js'
+import { headLecturerRepository } from '../repositories/headLecturer.repository.js'
 
 export const getEntityRecord = async (userId: string, type: string) => {
   if (type === 'STUDENT') {
-    const r = await prisma.student.findUnique({ where: { userId } })
+    const r = await studentRepository.findUnique({ where: { userId } })
     return r ? { entityId: r.studentId, model: 'student' } : null
   }
   if (type === 'LECTURER') {
-    const r = await prisma.lecturer.findUnique({ where: { userId } })
+    const r = await lecturerRepository.findUnique({ where: { userId } })
     return r ? { entityId: r.lecturerId, model: 'lecturer' } : null
   }
-  const r = await prisma.headLecturer.findUnique({ where: { userId } })
+  const r = await headLecturerRepository.findUnique({ where: { userId } })
   return r ? { entityId: r.headLecturerId, model: 'headLecturer' } : null
 }
 
 export const getMyStudent = async (userId: string) => {
-  const student = await prisma.student.findUnique({
+  const student = await studentRepository.findUnique({
     where: { userId },
     include: { course: true },
   })
@@ -25,14 +27,14 @@ export const getMyStudent = async (userId: string) => {
 }
 
 export const updateMyStudent = async (userId: string, data: { mykadNumber?: string | null }) => {
-  const student = await prisma.student.findUnique({ where: { userId } })
+  const student = await studentRepository.findUnique({ where: { userId } })
   if (!student) throw new AppError('Student record not found', 404, 'STUDENT_NOT_FOUND_404')
 
   if (data.mykadNumber) {
     await assertMykadUnique('student', data.mykadNumber, student.studentId)
   }
 
-  return prisma.student.update({
+  return studentRepository.update({
     where: { studentId: student.studentId },
     data: { mykadNumber: data.mykadNumber },
     include: { course: true },
@@ -40,7 +42,7 @@ export const updateMyStudent = async (userId: string, data: { mykadNumber?: stri
 }
 
 export const getMyCourse = async (userId: string) => {
-  const student = await prisma.student.findUnique({
+  const student = await studentRepository.findUnique({
     where: { userId },
     include: { course: true },
   })
@@ -48,7 +50,7 @@ export const getMyCourse = async (userId: string) => {
 }
 
 export const getMyLecturer = async (userId: string) => {
-  const lecturer = await prisma.lecturer.findUnique({
+  const lecturer = await lecturerRepository.findUnique({
     where: { userId },
     include: { course: true },
   })
@@ -57,14 +59,14 @@ export const getMyLecturer = async (userId: string) => {
 }
 
 export const updateMyLecturer = async (userId: string, data: { mykadNumber?: string | null }) => {
-  const lecturer = await prisma.lecturer.findUnique({ where: { userId } })
+  const lecturer = await lecturerRepository.findUnique({ where: { userId } })
   if (!lecturer) throw new AppError('Lecturer record not found', 404, 'LECTURER_NOT_FOUND_404')
 
   if (data.mykadNumber) {
     await assertMykadUnique('lecturer', data.mykadNumber, lecturer.lecturerId)
   }
 
-  return prisma.lecturer.update({
+  return lecturerRepository.update({
     where: { lecturerId: lecturer.lecturerId },
     data: { mykadNumber: data.mykadNumber },
     include: { course: true },
@@ -72,34 +74,34 @@ export const updateMyLecturer = async (userId: string, data: { mykadNumber?: str
 }
 
 export const getMyHeadLecturer = async (userId: string) => {
-  const hl = await prisma.headLecturer.findUnique({ where: { userId } })
+  const hl = await headLecturerRepository.findUnique({ where: { userId } })
   if (!hl) throw new AppError('Head lecturer record not found', 404, 'HEAD_LECTURER_NOT_FOUND_404')
   return hl
 }
 
 export const updateMyHeadLecturer = async (userId: string, data: { mykadNumber?: string | null }) => {
-  const hl = await prisma.headLecturer.findUnique({ where: { userId } })
+  const hl = await headLecturerRepository.findUnique({ where: { userId } })
   if (!hl) throw new AppError('Head lecturer record not found', 404, 'HEAD_LECTURER_NOT_FOUND_404')
 
   if (data.mykadNumber) {
     await assertMykadUnique('headLecturer', data.mykadNumber, hl.headLecturerId)
   }
 
-  return prisma.headLecturer.update({
+  return headLecturerRepository.update({
     where: { headLecturerId: hl.headLecturerId },
     data: { mykadNumber: data.mykadNumber },
   })
 }
 
 export const getMyStudents = async (userId: string, page: number, limit: number) => {
-  const lecturer = await prisma.lecturer.findUnique({ where: { userId } })
+  const lecturer = await lecturerRepository.findUnique({ where: { userId } })
   if (!lecturer) throw new AppError('Lecturer record not found', 404, 'LECTURER_NOT_FOUND_404')
 
   const skip = (page - 1) * limit
   const where = { courseId: lecturer.courseId, user: { deletedAt: null } }
 
   const [items, total] = await Promise.all([
-    prisma.student.findMany({
+    studentRepository.findMany({
       where,
       include: {
         user: { include: { profile: true } },
@@ -108,7 +110,7 @@ export const getMyStudents = async (userId: string, page: number, limit: number)
       skip,
       take: limit,
     }),
-    prisma.student.count({ where }),
+    studentRepository.count({ where }),
   ])
   const enriched = await enrichWithAuthUsers(items)
   return { items: enriched, total }
@@ -135,16 +137,18 @@ async function assertMykadUnique(
       : entityType === 'lecturer' ? 'lecturer'
         : 'head lecturer'
 
-  const idField =
-    entityType === 'student' ? 'studentId'
-      : entityType === 'lecturer' ? 'lecturerId'
-        : 'headLecturerId'
-
-  const existing = await (prisma[entityType] as never as {
-    findFirst: (args: { where: Record<string, unknown> }) => Promise<unknown>
-  }).findFirst({
-    where: { mykadNumber, [idField]: { not: currentEntityId } },
-  })
+  const existing =
+    entityType === 'student'
+      ? await studentRepository.findFirst({
+          where: { mykadNumber, studentId: { not: currentEntityId } },
+        })
+      : entityType === 'lecturer'
+        ? await lecturerRepository.findFirst({
+            where: { mykadNumber, lecturerId: { not: currentEntityId } },
+          })
+        : await headLecturerRepository.findFirst({
+            where: { mykadNumber, headLecturerId: { not: currentEntityId } },
+          })
 
   if (existing) {
     throw new AppError(`MyKad number already registered to another ${label}`, 409, 'DUPLICATE_MYKAD_409')

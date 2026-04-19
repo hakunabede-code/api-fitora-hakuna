@@ -1,9 +1,9 @@
-import prisma from '../config/db.js'
+import { courseRepository } from '../repositories/course.repository.js'
 import { env } from '../config/env.js'
-import { AppError } from '../utils/AppError.js'
-import { handlePrismaError } from '../utils/prismaErrors.js'
-import { getLecturerScope } from '../utils/resourceAccess.js'
-import { CACHE_PREFIX, getCached, setCached } from '../utils/cache.js'
+import { AppError } from '../errors/AppError.js'
+import { handlePrismaError } from '../errors/prismaErrors.js'
+import { getLecturerScope } from '../helpers/resourceAccess.js'
+import { CACHE_PREFIX, getCached, setCached } from '../helpers/cache.js'
 import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 import type { UserType } from '@prisma/client'
 
@@ -14,7 +14,7 @@ export const getForSelect = async () => {
   const cached = await getCached<CourseForSelect>(key)
   if (cached) return cached
 
-  const rows = await prisma.course.findMany({
+  const rows = await courseRepository.findMany({
     where: { isActive: true },
     orderBy: { courseCode: 'asc' },
     select: { courseId: true, courseCode: true, courseName: true },
@@ -37,14 +37,14 @@ export const getAll = async (page: number, limit: number, actor: { type: UserTyp
   const skip = (page - 1) * limit
   const where = restrictToCourseId ? { courseId: restrictToCourseId } : {}
   const [items, total] = await Promise.all([
-    prisma.course.findMany({
+    courseRepository.findMany({
       where,
       orderBy: { courseCode: 'asc' },
       skip,
       take: limit,
       include: { _count: { select: { students: true, lecturers: true } } },
     }),
-    prisma.course.count({ where }),
+    courseRepository.count({ where }),
   ])
 
   const data = items.map((c) => ({
@@ -64,7 +64,7 @@ export const getById = async (courseId: string) => {
   const cached = await getCached(detailKey)
   if (cached != null) return cached as ReturnType<typeof buildCourseDetail>
 
-  const course = await prisma.course.findUnique({
+  const course = await courseRepository.findUnique({
     where: { courseId },
     include: {
       _count: { select: { students: true, lecturers: true } },
@@ -103,7 +103,7 @@ function buildCourseDetail(course: {
 
 export const create = async (data: { courseCode: string; courseName: string; description?: string | null }) => {
   try {
-    const row = await prisma.course.create({ data })
+    const row = await courseRepository.create({ data })
     await invalidateAllEntityReadCaches()
     return row
   } catch (err) {
@@ -117,10 +117,10 @@ export const update = async (courseId: string, data: {
   description?: string | null
   isActive?: boolean
 }) => {
-  const exists = await prisma.course.findUnique({ where: { courseId }, select: { courseId: true } })
+  const exists = await courseRepository.findUnique({ where: { courseId }, select: { courseId: true } })
   if (!exists) throw new AppError('Course not found', 404, 'COURSE_NOT_FOUND_404')
   try {
-    const row = await prisma.course.update({ where: { courseId }, data })
+    const row = await courseRepository.update({ where: { courseId }, data })
     await invalidateAllEntityReadCaches()
     return row
   } catch (err) {
@@ -129,10 +129,10 @@ export const update = async (courseId: string, data: {
 }
 
 export const remove = async (courseId: string) => {
-  const exists = await prisma.course.findUnique({ where: { courseId }, select: { courseId: true } })
+  const exists = await courseRepository.findUnique({ where: { courseId }, select: { courseId: true } })
   if (!exists) throw new AppError('Course not found', 404, 'COURSE_NOT_FOUND_404')
   try {
-    const row = await prisma.course.delete({ where: { courseId } })
+    const row = await courseRepository.delete({ where: { courseId } })
     await invalidateAllEntityReadCaches()
     return row
   } catch (err) {

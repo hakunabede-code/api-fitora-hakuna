@@ -1,9 +1,9 @@
 import type { Context } from 'hono'
 import type { AppEnv } from '../types/context.js'
-import { response } from '../utils/response.js'
-import { buildPagination } from '../utils/pagination.js'
+import { response } from '../helpers/response.js'
+import { buildPagination } from '../helpers/pagination.js'
 import * as coursesService from '../services/courses.service.js'
-import { assertCanAccessCourse } from '../utils/resourceAccess.js'
+import { assertCanAccessCourse } from '../helpers/resourceAccess.js'
 import type { PaginationQuery } from '../validations/shared/paginationSchema.js'
 
 export const getCoursesForSelect = async (c: Context<AppEnv>): Promise<Response> => {

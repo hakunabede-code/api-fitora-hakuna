@@ -1,6 +1,7 @@
 import { resend } from '../../config/resend.js'
 import { env } from '../../config/env.js'
-import logger from '../logger.js'
+import logger from '../../config/logger.js'
+import { formatEmailSecurityDatetime } from '../../helpers/emailSecurityDatetime.js'
 
 type PasswordChangeEmailInput = {
   to: string
@@ -12,14 +13,6 @@ type PasswordChangeEmailInput = {
   resetUrl: string
   supportEmail: string
   teamName: string
-}
-
-function formatWhen(d: Date) {
-  const timeZone = env.APP_TIMEZONE
-  return {
-    dateLine: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone }),
-    timeLine: d.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone }),
-  }
 }
 
 function escapeHtml(s: string): string {
@@ -71,7 +64,7 @@ export async function sendPasswordChangeSecurityEmail(
   const subject = input.wasExistingPassword
     ? 'Your password was changed'
     : 'A password was added to your account'
-  const { dateLine, timeLine } = formatWhen(input.when)
+  const { dateLine, timeLine } = formatEmailSecurityDatetime(input.when)
 
   const locationRow = input.locationHint
     ? `<tr>

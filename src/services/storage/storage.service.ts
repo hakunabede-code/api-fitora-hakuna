@@ -1,10 +1,10 @@
 import { fileTypeFromBuffer } from 'file-type'
 import crypto from 'node:crypto'
 import type { FileCategory } from '@prisma/client'
-import { supabaseAdmin } from '../config/supabase.js'
-import { AppError } from './AppError.js'
-import logger from './logger.js'
-import { supabaseFailureDetail } from './supabaseAuthErrorMap.js'
+import { supabaseAdmin } from '../../config/supabase.js'
+import { AppError } from '../../errors/AppError.js'
+import logger from '../../config/logger.js'
+import { supabaseFailureDetail } from '../../errors/supabaseAuthErrorMap.js'
 
 const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const
 const PROFILE_ALLOWED = ['image/jpeg', 'image/png', 'image/webp'] as const

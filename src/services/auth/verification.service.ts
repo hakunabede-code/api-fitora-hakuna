@@ -1,17 +1,32 @@
 import crypto from 'node:crypto'
-import prisma from '../../config/db.js'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { resend } from '../../config/resend.js'
-import { AppError } from '../../utils/AppError.js'
-import { supabaseFailureDetail } from '../../utils/supabaseAuthErrorMap.js'
+import { AppError } from '../../errors/AppError.js'
+import { supabaseFailureDetail } from '../../errors/supabaseAuthErrorMap.js'
 import { env } from '../../config/env.js'
-import logger from '../../utils/logger.js'
+import logger from '../../config/logger.js'
 import { storeEmailVerifyOtp, verifyAndConsumeEmailOtp } from '../../redis/emailVerifyOtp.js'
-import { findAuthUserByEmail } from '../../utils/authUserLookup.js'
-import { sendEmailVerifyOtpEmail } from '../../utils/emails/emailVerifyOtp.email.js'
-import { enqueue } from '../../utils/queue.js'
+import { findAuthUserByEmail } from './authUserLookup.js'
+import { sendEmailVerifyOtpEmail } from '../email/emailVerifyOtp.email.js'
+import { userRepository } from '../../repositories/user.repository.js'
 
-export const resendVerification = async (email: string) => {
+async function supabaseResendSignup(emailNorm: string): Promise<boolean> {
+  const { error } = await supabase.auth.resend({ type: 'signup', email: emailNorm })
+  if (error) {
+    logger.warn(
+      { email: emailNorm, supabaseError: error.message, status: error.status, code: error.code },
+      'Supabase resend verification failed',
+    )
+    return false
+  }
+  return true
+}
+
+/**
+ * Resend signup confirmation: prefers Resend OTP when configured + Redis works; otherwise Supabase built-in email.
+ * Returns whether at least one channel reported success (caller maps to HTTP status).
+ */
+export const resendVerification = async (email: string): Promise<{ delivered: boolean }> => {
   const emailNorm = email.trim().toLowerCase()
   const from = env.FROM_EMAIL?.trim()
 
@@ -22,57 +37,30 @@ export const resendVerification = async (email: string) => {
       try {
         await storeEmailVerifyOtp(emailNorm, code)
       } catch {
-        const { error } = await supabase.auth.resend({ type: 'signup', email: emailNorm })
-        if (error) {
-          logger.warn(
-            { email: emailNorm, supabaseError: error.message, status: error.status, code: error.code },
-            'Supabase resend verification failed (OTP Redis fallback)',
-          )
-        }
-        return
+        const delivered = await supabaseResendSignup(emailNorm)
+        return { delivered }
       }
-      const dbUser = await prisma.user.findUnique({
+      const dbUser = await userRepository.findUnique({
         where: { userId: authUser.id },
         select: { name: true },
       })
       const to = authUser.email ?? emailNorm
-      const recipientName = dbUser?.name ?? null
-      const teamName = env.EMAIL_OTP_BRAND_NAME
-
-      if (env.JOB_WORKER_ENABLED) {
-        await enqueue({
-          type: 'email-verify-otp',
-          payload: { to, recipientName, code, teamName },
-        })
-        return
-      }
-
       const sent = await sendEmailVerifyOtpEmail({
         to,
-        recipientName,
+        recipientName: dbUser?.name ?? null,
         code,
-        teamName,
+        teamName: env.EMAIL_OTP_BRAND_NAME,
       })
-      if (!sent) {
-        const { error } = await supabase.auth.resend({ type: 'signup', email: emailNorm })
-        if (error) {
-          logger.warn(
-            { email: emailNorm, supabaseError: error.message, status: error.status, code: error.code },
-            'Supabase resend verification failed (after OTP email failure)',
-          )
-        }
+      if (sent) {
+        return { delivered: true }
       }
-      return
+      const delivered = await supabaseResendSignup(emailNorm)
+      return { delivered }
     }
   }
 
-  const { error } = await supabase.auth.resend({ type: 'signup', email: emailNorm })
-  if (error) {
-    logger.warn(
-      { email: emailNorm, supabaseError: error.message, status: error.status, code: error.code },
-      'Supabase resend verification failed',
-    )
-  }
+  const delivered = await supabaseResendSignup(emailNorm)
+  return { delivered }
 }
 
 export const verifyEmailWithOtp = async (email: string, code: string) => {

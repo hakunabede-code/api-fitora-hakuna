@@ -1,10 +1,10 @@
 import type { Context } from 'hono'
 import type { AppEnv } from '../types/context.js'
-import { response } from '../utils/response.js'
-import { buildPagination } from '../utils/pagination.js'
+import { response } from '../helpers/response.js'
+import { buildPagination } from '../helpers/pagination.js'
 import * as headLecturersService from '../services/headLecturers.service.js'
 import { serializeWithDocuments } from '../services/documents.service.js'
-import { enrichWithAuthUser, enrichWithAuthUsers } from '../utils/enrichAuthUser.js'
+import { enrichWithAuthUser, enrichWithAuthUsers } from '../services/auth/enrichAuthUser.js'
 import type { PaginationQuery } from '../validations/shared/paginationSchema.js'
 
 export const getAllHeadLecturers = async (c: Context<AppEnv>): Promise<Response> => {

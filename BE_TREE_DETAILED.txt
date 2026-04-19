@@ -1,36 +1,37 @@
-BE: api-ts-prisma/  (Hono + TypeScript + Prisma 7 + Redis + Supabase)
-│  Root: package.json, tsconfig.json, prisma.config.ts, ESLint/Husky as configured.
+BE: api-ts-prisma/  (Hono + TypeScript + Prisma + Redis + Supabase)
+│  Root: package.json, pnpm-lock.yaml, tsconfig.json (rootDir: src → dist/), prisma.config.ts,
+│  eslint.config.js, vitest.config.ts (Vitest: src/**/*.test.ts — pagination, validations, resourceAccess, credentials.getLoginHint),
+│  pm2.ecosystem.config.cjs (optional PM2 cluster), scripts/migrate-imports.mjs (one-off import rewriter; ESLint ignores scripts/)
+│  There is no src/utils — shared HTTP/infra code lives under helpers/, errors/, dto/, services/.
 │  HTTP API base path: **/api/v1** (see src/app.ts, src/routes/index.ts).
+│  Monorepo CI: **../.github/workflows/ci.yml** (lint, typecheck, test).
 │
 ├─ prisma/
-│  ├─ schema.prisma              (data model, datasource, generators)
-│  ├─ seed.ts                    (db seed script)
-│  ├─ migrations/                (versioned SQL)
-│  ├─ clear-data.sql             (pnpm run db:clear)
-│  └─ nuke-public.sql            (pnpm run db:nuke)
+│  ├─ schema.prisma             (data model, datasource, generators)
+│  ├─ seed.ts
+│  ├─ migrations/               (versioned SQL)
+│  ├─ clear-data.sql            (pnpm run db:clear)
+│  └─ nuke-public.sql           (pnpm run db:nuke)
 │
 ├─ supabase/
-│  └─ storage-policies.sql       (reference SQL for buckets)
+│  └─ storage-policies.sql      (reference SQL for buckets)
 │
-├─ public/                       (static files served at /public/* via Hono serve-static)
-├─ logs/                         (runtime logs — typically gitignored)
+├─ public/                      (static files; Hono serve-static)
+├─ logs/                        (runtime logs — typically gitignored)
 │
 └─ src/
-   ├─ server.ts                  (entry: @hono/node-server serve, DB connect, graceful shutdown)
-   ├─ app.ts                     (Hono: onError, requestId, secureHeaders, httpLogger, cors,
-   │                              /api/v1 mount + apiRateLimit, welcome /, static /public/*, 404)
+   ├─ server.ts                 (entry: @hono/node-server, DB connect, graceful shutdown, email worker)
+   ├─ app.ts                    (Hono: onError, secure-headers, middlewares, CORS, /api/v1, static, 404)
    │
    ├─ config/
-   │  ├─ db.ts                   (Prisma client singleton, connectDB)
-   │  ├─ env.ts                  (typed env / Zod)
-   │  ├─ dns-prefer-ipv4.ts      (optional DNS tweak for Supabase)
-   │  ├─ ratelimit.ts
-   │  ├─ redis.ts
-   │  ├─ resend.ts
-   │  └─ supabase.ts
+   │  ├─ db.ts                  (Prisma singleton, connectDB)
+   │  ├─ env.ts                 (typed env / Zod)
+   │  ├─ logger.ts
+   │  ├─ dns-prefer-ipv4.ts, ratelimit.ts, redis.ts, resend.ts, supabase.ts
+   │  └─ shutdownState.ts, tracing.ts
    │
    ├─ routes/
-   │  ├─ index.ts                (welcome, health, enums, stats, docs route, mount child routers)
+   │  ├─ index.ts               (welcome, health, enums, stats, mount routers, dev test-error)
    │  ├─ auth.routes.ts
    │  ├─ me.routes.ts
    │  ├─ students.routes.ts
@@ -40,54 +41,84 @@ BE: api-ts-prisma/  (Hono + TypeScript + Prisma 7 + Redis + Supabase)
    │  └─ documents.routes.ts
    │
    ├─ controllers/
-   │  ├─ auth.controller.ts
+   │  ├─ auth.controller.ts     (imports ../services/auth/index.js)
    │  ├─ me.controller.ts
    │  ├─ students.controller.ts
    │  ├─ courses.controller.ts
    │  ├─ lecturers.controller.ts
    │  ├─ headLecturers.controller.ts
    │  ├─ documents.controller.ts
-   │  └─ utility.controller.ts
+   │  └─ utility.controller.ts  (enums, stats)
    │
-   ├─ services/
+   ├─ repositories/             (Prisma queries; import config/db here)
+   │  ├─ base.repository.ts     (db + BaseRepository helpers)
+   │  ├─ auth.repository.ts, user.repository.ts, student.repository.ts, course.repository.ts
+   │  ├─ lecturer.repository.ts, headLecturer.repository.ts, document.repository.ts, profile.repository.ts
+   │
+   ├─ services/                 (domain logic; call repositories)
    │  ├─ auth/
-   │  │  ├─ index.ts
-   │  │  ├─ credentials.service.ts
-   │  │  ├─ oauth.service.ts
-   │  │  ├─ passwordReset.service.ts
-   │  │  ├─ profile.service.ts
-   │  │  ├─ session.service.ts
-   │  │  ├─ userPayload.ts
-   │  │  └─ verification.service.ts
-   │  ├─ auth.service.ts
-   │  ├─ authBootstrap.service.ts
-   │  ├─ createEntityAccount.ts
-   │  ├─ courses.service.ts
-   │  ├─ documents.service.ts
-   │  ├─ headLecturers.service.ts
-   │  ├─ lecturers.service.ts
-   │  ├─ me.service.ts
-   │  ├─ stats.service.ts
-   │  └─ students.service.ts
+   │  │  ├─ index.ts            (barrel for auth HTTP surface)
+   │  │  ├─ bootstrap.ts        (session bootstrap — auth.middleware)
+   │  │  ├─ credentials.service.ts, oauth.service.ts, session.service.ts
+   │  │  ├─ profile.service.ts, passwordReset.service.ts, verification.service.ts
+   │  │  ├─ userPayload.ts, createEntityAccount.ts
+   │  │  └─ authIdentities.ts, authUserLookup.ts, enrichAuthUser.ts
+   │  ├─ email/                 (Resend HTML: emailVerifyOtp, passwordReset, passwordChange)
+   │  ├─ storage/               (Supabase Storage — storage.service.ts)
+   │  ├─ queue/                 (jobQueue.service.ts)
+   │  ├─ cacheInvalidation.service.ts
+   │  ├─ students.service.ts, courses.service.ts, lecturers.service.ts, headLecturers.service.ts
+   │  ├─ me.service.ts, documents.service.ts, stats.service.ts
+   │
+   ├─ dto/                      (API contracts + mappers before response())
+   │  ├─ index.ts
+   │  ├─ student.dto.ts, lecturer.dto.ts, auth.dto.ts
+   │  └─ mappers/               (student.mapper.ts, …)
+   │
+   ├─ helpers/
+   │  ├─ resourceAccess.ts      (authorization guards — not a “service”)
+   │  ├─ response.ts, pagination.ts, sanitize.ts, cache.ts, healthCheck.ts
+   │  ├─ cookies.ts, frontendOrigin.ts, clientDevice.ts, requestLogFields.ts, functional.ts
+   │
+   ├─ errors/
+   │  ├─ AppError.ts, index.ts, domain.ts, prismaErrors.ts, supabaseAuthErrorMap.ts
    │
    ├─ middleware/
-   │  ├─ auth.middleware.ts      (Bearer JWT, c.set('user', …))
+   │  ├─ auth.middleware.ts
    │  ├─ errorHandler.middleware.ts
-   │  ├─ httpLogger.middleware.ts
+   │  ├─ httpLogger.middleware.ts   (method, path, status, ms, requestId, userId when authed)
    │  ├─ rateLimit.middleware.ts
    │  ├─ requestId.middleware.ts
-   │  ├─ upload.middleware.ts
-   │  └─ validateZod.middleware.ts
+   │  ├─ timeout.middleware.ts
+   │  ├─ upload.middleware.ts       (parseBody() without dot: true — avoid prototype pollution)
+   │  ├─ validateZod.middleware.ts
+   │  └─ idempotency.middleware.ts
    │
    ├─ validations/
-   │  └─ shared/
+   │  ├─ shared/
+   │  │  ├─ id.validation.ts, paginationSchema.ts
+   │  │  └─ phone.validation.ts, mykad.validation.ts
+   │  ├─ authValidation.ts, profileValidation.ts
+   │  ├─ studentValidation.ts, courseValidation.ts
+   │  ├─ lecturerValidation.ts, headLecturerValidation.ts
+   │  └─ documentValidation.ts
    │
-   ├─ redis/                     (blacklist, OTP, refresh, reset tokens, signed URL cache)
+   ├─ redis/
+   │  ├─ accessTokenBlacklist.ts, refreshTokenRotation.ts
+   │  ├─ emailVerifyOtp.ts, passwordResetToken.ts
+   │  └─ signedUrlCache.ts, crypto.ts
+   │
+   ├─ workers/
+   │  └─ emailJobWorker.ts
+   │
    ├─ docs/
-   │  └─ openapiSpec.ts
-   ├─ utils/
-   │  └─ emails/
+   │  └─ openapiSpec.ts         (hand-maintained Swagger; optional Zod→OpenAPI later)
+   │
    └─ types/
       └─ context.ts             (Hono AppEnv — Variables: user, validatedBody, …)
 
-Canonical duplicate: ../SOURCE_TREE.md (repo root).
+**Request flow:** routes → middleware → controllers → services → repositories → Prisma (`config/db`).
+
+**Frontend:** Next.js app in **../frontend-landingPage/**.
+
+**Cursor:** **../.cursor/rules/monash-college.mdc** (repo root); conventions mirror **../frontend-landingPage/docs/monash-college.mdc**.

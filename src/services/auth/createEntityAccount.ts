@@ -1,11 +1,11 @@
-import prisma from '../config/db.js'
-import { supabaseAdmin } from '../config/supabase.js'
-import { AppError } from '../utils/AppError.js'
-import logger from '../utils/logger.js'
+import { supabaseAdmin } from '../../config/supabase.js'
+import { AppError } from '../../errors/AppError.js'
+import logger from '../../config/logger.js'
 import {
   supabaseFailureDetail,
   throwMappedSupabaseClientAuthError,
-} from '../utils/supabaseAuthErrorMap.js'
+} from '../../errors/supabaseAuthErrorMap.js'
+import { userRepository } from '../../repositories/user.repository.js'
 import type { UserType } from '@prisma/client'
 
 interface CreateAccountInput {
@@ -52,7 +52,7 @@ export async function createEntityAccount(input: CreateAccountInput): Promise<Cr
     throw new AppError(`Failed to create ${label}`, 400, 'CREATE_FAILED_400')
   }
 
-  await prisma.user.upsert({
+  await userRepository.upsert({
     where: { userId: authData.user.id },
     create: { userId: authData.user.id, type: input.userType, status: 'ACTIVE', name: input.name },
     update: { type: input.userType, name: input.name },

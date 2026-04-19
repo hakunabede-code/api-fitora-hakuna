@@ -1,4 +1,4 @@
-import { CACHE_PREFIX, invalidatePattern } from '../utils/cache.js'
+import { CACHE_PREFIX, invalidatePattern } from '../helpers/cache.js'
 
 /** After any CUD that affects dashboard stats, course lists/counts, or student lists. */
 export async function invalidateAllEntityReadCaches(): Promise<void> {

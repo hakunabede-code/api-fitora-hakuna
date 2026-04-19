@@ -1,5 +1,5 @@
 import { createMiddleware } from 'hono/factory'
-import logger from '../utils/logger.js'
+import logger from '../config/logger.js'
 import type { AppEnv } from '../types/context.js'
 
 export const httpLogger = createMiddleware<AppEnv>(async (c, next) => {
