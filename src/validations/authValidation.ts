@@ -13,7 +13,6 @@ export const registerSchema = z.object({
   email: z.string().trim().toLowerCase().email('Invalid email format'),
   password,
   confirmPassword: z.string(),
-  studentNumber: z.string().trim().toUpperCase().optional(),
 }).refine((d) => d.password === d.confirmPassword, {
   message: 'Passwords do not match',
   path: ['confirmPassword'],

@@ -4,15 +4,14 @@ import { AppError } from '../../errors/AppError.js'
 import { findAuthUserByEmail } from './authUserLookup.js'
 import { isOAuthOnlyUser } from './authIdentities.js'
 
-/** Latest profile photo per entity (header + /me). Omit `fileSize` (BigInt) for JSON responses. */
+/** Latest profile photo for /me — omit `fileSize` (BigInt) for JSON responses. */
 export const profilePictureDocs = {
   where: { deletedAt: null, category: 'PROFILE_PICTURE' as const },
   orderBy: { createdAt: 'desc' as const },
   take: 1,
   select: {
     documentId: true,
-    entityId: true,
-    entityType: true,
+    userId: true,
     fileName: true,
     originalName: true,
     mimeType: true,
@@ -26,9 +25,8 @@ export const profilePictureDocs = {
 
 export const userInclude = {
   profile: true,
-  student: { include: { course: true, documents: profilePictureDocs } },
-  lecturer: { include: { course: true, documents: profilePictureDocs } },
-  headLecturer: { include: { documents: profilePictureDocs } },
+  documents: profilePictureDocs,
+  userGoal: true,
 } as const
 
 export type AuthUser = {
@@ -42,14 +40,11 @@ export type AuthUser = {
   lastLoginAt: Date | null
   createdAt: Date
   updatedAt: Date
-  /** Supabase email/password identity exists (false for OAuth-only until they set a password). */
   hasPasswordLogin: boolean
-  /** Google OAuth identity linked. */
   hasGoogleLogin: boolean
   profile: unknown
-  student: unknown
-  lecturer: unknown
-  headLecturer: unknown
+  documents: unknown
+  userGoal?: unknown
 }
 
 /** Map Supabase Auth ISO timestamps to `Date` for API responses. */
@@ -61,10 +56,16 @@ export function authTimestampToDate(value: unknown): Date | null {
 
 export function formatUserResponse(user: AuthUser) {
   const profile = user.profile as Record<string, unknown> | null
+  const docs = user.documents as { fileUrl?: string }[] | null
+  const profilePictureUrl = docs?.[0]?.fileUrl ?? null
+
   let formattedProfile = null
   if (profile) {
     formattedProfile = {
       profileId: profile.profileId,
+      username: profile.username,
+      bio: profile.bio,
+      bodyWeightKg: profile.bodyWeightKg,
       phoneNumber: profile.phoneNumber,
       gender: profile.gender,
       race: profile.race,
@@ -79,6 +80,10 @@ export function formatUserResponse(user: AuthUser) {
       },
     }
   }
+  const ug = user.userGoal as {
+    weeklyDistanceKm: number | null
+    dailyCalorieGoal: number | null
+  } | null
   return {
     userId: user.userId,
     email: user.email,
@@ -93,16 +98,16 @@ export function formatUserResponse(user: AuthUser) {
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
     profile: formattedProfile,
-    student: user.student ?? null,
-    lecturer: user.lecturer ?? null,
-    headLecturer: user.headLecturer ?? null,
+    profilePictureUrl,
+    goals: ug
+      ? {
+          weeklyDistanceKm: ug.weeklyDistanceKm,
+          dailyCalorieGoal: ug.dailyCalorieGoal,
+        }
+      : null,
   }
 }
 
-/**
- * `true` if Google identity was created before the email/password identity (typical: OAuth-first, then "add password").
- * `false` if email identity is older (typical: manual register, then Google from login).
- */
 export function isGoogleIdentityOlderThanEmail(identities: UserIdentity[]): boolean | null {
   const google = identities.find((i) => i.provider === 'google')
   const email = identities.find((i) => i.provider === 'email')

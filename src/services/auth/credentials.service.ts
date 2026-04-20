@@ -1,6 +1,4 @@
 import { userRepository } from '../../repositories/user.repository.js'
-import { studentRepository } from '../../repositories/student.repository.js'
-import { courseRepository } from '../../repositories/course.repository.js'
 import { supabase } from '../../config/supabase.js'
 import { resolvePublicWebBaseForEmailLinks } from '../../helpers/frontendOrigin.js'
 import { AppError } from '../../errors/AppError.js'
@@ -30,19 +28,9 @@ export const register = async (
     name: string
     email: string
     password: string
-    studentNumber?: string
   },
   opts?: { requestOrigin?: string },
 ) => {
-  if (data.studentNumber) {
-    const existingStudent = await studentRepository.findUnique({
-      where: { studentNumber: data.studentNumber },
-    })
-    if (existingStudent) {
-      throw new AppError('Student number already registered', 409, 'DUPLICATE_STUDENT_NUMBER_409')
-    }
-  }
-
   const frontendOrigin = resolvePublicWebBaseForEmailLinks({ requestOrigin: opts?.requestOrigin })
 
   const emailRedirectTo = `${frontendOrigin}/auth/callback?oauth_flow=login`
@@ -91,31 +79,13 @@ export const register = async (
     where: { userId: authData.user.id },
     create: {
       userId: authData.user.id,
-      type: 'STUDENT',
+      type: 'ATHLETE',
       status: 'ACTIVE',
       name: data.name,
       passwordSignupAt: new Date(),
     },
     update: { name: data.name, passwordSignupAt: new Date() },
   })
-
-  if (data.studentNumber) {
-    const prefix = data.studentNumber.match(/^([A-Z]{2,4})/)?.[1]
-    if (!prefix) {
-      throw new AppError('Invalid student number format', 400, 'INVALID_STUDENT_NUMBER_400')
-    }
-    const course = await courseRepository.findUnique({ where: { courseCode: prefix } })
-    if (!course) {
-      throw new AppError('Course not found for student number prefix', 404, 'COURSE_NOT_FOUND_404')
-    }
-    await studentRepository.create({
-      data: {
-        studentNumber: data.studentNumber,
-        courseId: course.courseId,
-        userId: authData.user.id,
-      },
-    })
-  }
 
   return { email: data.email, name: data.name }
 }
@@ -206,9 +176,7 @@ export const login = async (data: { email: string; password: string }) => {
     createdAt: dbUser.createdAt,
     updatedAt: dbUser.updatedAt,
     profile: dbUser.profile,
-    student: dbUser.student,
-    lecturer: dbUser.lecturer,
-    headLecturer: dbUser.headLecturer,
+    documents: dbUser.documents,
   }
 
   const refreshToken = sessionData.session.refresh_token ?? ''

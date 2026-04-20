@@ -1,6 +1,5 @@
 /**
  * Typed API shapes for auth-related responses (not raw Prisma rows).
- * Use these in controllers/services when mapping to JSON.
  */
 
 export type AuthUserPublic = {
@@ -13,9 +12,7 @@ export type AuthUserPublic = {
 
 export type MeResponse = AuthUserPublic & {
   profile?: Record<string, unknown> | null
-  student?: Record<string, unknown> | null
-  lecturer?: Record<string, unknown> | null
-  headLecturer?: Record<string, unknown> | null
+  profilePictureUrl?: string | null
 }
 
 export type TokensPayload = {

@@ -116,7 +116,7 @@ export const resetPasswordWithToken = async (token: string, newPassword: string)
     where: { userId },
     create: {
       userId,
-      type: 'STUDENT',
+      type: 'ATHLETE',
       status: 'ACTIVE',
       lastPasswordChangeAt: now,
     },

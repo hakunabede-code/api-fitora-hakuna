@@ -1,4 +1,4 @@
-import type { Document, EntityType, FileCategory } from '@prisma/client'
+import type { Document, FileCategory } from '@prisma/client'
 import { documentRepository } from '../repositories/document.repository.js'
 import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 import { supabaseAdmin } from '../config/supabase.js'
@@ -54,11 +54,8 @@ export async function serializeWithDocuments<T extends { documents?: unknown[] }
 export const createDocument = async (
   file: UploadedFile,
   opts: {
-    entityId: string
-    entityType: EntityType | string
+    userId: string
     category: FileCategory | string
-    relationField: string
-    relationId: string
   },
 ) => {
   const buffer = file.buffer
@@ -71,8 +68,7 @@ export const createDocument = async (
   if (category === 'PROFILE_PICTURE') {
     const existing = await documentRepository.findMany({
       where: {
-        entityId: opts.entityId,
-        entityType: opts.entityType as EntityType,
+        userId: opts.userId,
         category: 'PROFILE_PICTURE',
         deletedAt: null,
       },
@@ -89,8 +85,7 @@ export const createDocument = async (
 
   const doc = await documentRepository.create({
     data: {
-      entityId: opts.entityId,
-      entityType: opts.entityType as EntityType,
+      userId: opts.userId,
       fileName,
       originalName: file.originalname,
       mimeType,
@@ -98,16 +93,15 @@ export const createDocument = async (
       filePath: storagePath,
       fileUrl,
       category,
-      [opts.relationField]: opts.relationId,
     },
   })
   await invalidateAllEntityReadCaches()
   return doc
 }
 
-export const getDocumentsByEntity = async (entityId: string, entityType: EntityType | string) => {
+export const getDocumentsByUserId = async (userId: string) => {
   return documentRepository.findMany({
-    where: { entityId, entityType: entityType as EntityType, deletedAt: null },
+    where: { userId, deletedAt: null },
     orderBy: { createdAt: 'desc' },
   })
 }
@@ -123,10 +117,10 @@ export const getDocumentById = async (documentId: string) => {
 export const updateDocumentOriginalName = async (
   documentId: string,
   originalName: string,
-  owner: { entityId: string; entityType: EntityType | string },
+  ownerUserId: string,
 ) => {
   const doc = await getDocumentById(documentId)
-  if (doc.entityId !== owner.entityId || doc.entityType !== owner.entityType) {
+  if (doc.userId !== ownerUserId) {
     throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND_404')
   }
   const updated = await documentRepository.update({

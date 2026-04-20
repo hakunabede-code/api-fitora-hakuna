@@ -9,9 +9,9 @@ datasource db {
 // ==================== ENUMS ====================
 
 enum UserType {
-  STUDENT
-  LECTURER
-  HEAD_LECTURER
+  ATHLETE
+  ADMIN
+  SUPER_ADMIN
 }
 
 enum UserStatus {
@@ -53,40 +53,42 @@ enum State {
 
 enum FileCategory {
   PROFILE_PICTURE
-  IC
-  TRANSCRIPT
+  ACTIVITY_MEDIA
   DOCUMENT
   OTHER
 }
 
-enum EntityType {
-  STUDENT
-  LECTURER
-  HEAD_LECTURER
+enum ActivityType {
+  RUNNING
+  CYCLING
+  WALKING
+  HIKING
 }
 
 // ==================== MODELS ====================
 
 model User {
   userId    String     @id @map("user_id") @db.Uuid
-  type      UserType   @default(STUDENT)
+  type      UserType   @default(ATHLETE)
   status    UserStatus @default(ACTIVE)
   name      String?    @map("name") @db.VarChar(200)
   deletedAt DateTime?  @map("deleted_at")
-  /// Set when the account is created via POST /auth/register (email + password). Used to block
-  /// “Sign in with Google” on the login page until Profile → Connect Google (`profileGoogleLinkedAt`).
   passwordSignupAt       DateTime? @map("password_signup_at")
-  /// Set when Google is linked from Profile (oauthFlow=link). Allows Google sign-in from login after that.
   profileGoogleLinkedAt DateTime? @map("profile_google_linked_at")
-  /// Updated when the user changes or sets a password via the API (security + optional UX).
   lastPasswordChangeAt  DateTime? @map("last_password_change_at")
   createdAt DateTime   @default(now()) @map("created_at")
   updatedAt DateTime   @updatedAt @map("updated_at")
 
-  profile      Profile?
-  student      Student?
-  lecturer     Lecturer?
-  headLecturer HeadLecturer?
+  profile         Profile?
+  documents       Document[]
+  activities      Activity[]
+  posts           Post[]
+  comments        Comment[]
+  postLikes       PostLike[]
+  messages        Message[]
+  chatbotMessages ChatbotMessage[]
+  weeklyStats     WeeklyStats[]
+  userGoal        UserGoal?
 
   @@index([type])
   @@index([status])
@@ -97,6 +99,9 @@ model User {
 model Profile {
   profileId   String    @id @default(uuid()) @map("profile_id") @db.Uuid
   userId      String    @unique @map("user_id") @db.Uuid
+  username    String?   @unique @map("username") @db.VarChar(50)
+  bio         String?   @db.Text
+  bodyWeightKg Decimal? @map("body_weight_kg") @db.Decimal(6, 2)
   phoneNumber String?   @map("phone_number") @db.VarChar(15)
   gender      Gender?
   race        Race?
@@ -114,95 +119,144 @@ model Profile {
   @@map("profiles")
 }
 
-model Student {
-  studentId     String     @id @default(uuid()) @map("student_id") @db.Uuid
-  studentNumber String?    @unique @map("student_number") @db.VarChar(10)
-  mykadNumber   String?    @unique @map("mykad_number") @db.VarChar(12)
-  courseId      String?    @map("course_id") @db.Uuid
-  userId        String     @unique @map("user_id") @db.Uuid
-  createdAt     DateTime   @default(now()) @map("created_at")
-  updatedAt     DateTime   @updatedAt @map("updated_at")
+model UserGoal {
+  id               String   @id @default(cuid()) @map("id")
+  userId           String   @unique @map("user_id") @db.Uuid
+  weeklyDistanceKm Float?   @map("weekly_distance_km")
+  dailyCalorieGoal Int?     @map("daily_calorie_goal")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
 
-  user     User       @relation(fields: [userId], references: [userId], onDelete: Cascade)
-  course   Course?    @relation(fields: [courseId], references: [courseId])
-  documents Document[]
+  user User @relation(fields: [userId], references: [userId], onDelete: Cascade)
 
-  @@index([courseId])
-  @@index([createdAt])
-  @@map("students")
+  @@map("user_goals")
 }
 
-model Lecturer {
-  lecturerId  String     @id @default(uuid()) @map("lecturer_id") @db.Uuid
-  staffNumber String?    @unique @map("staff_number") @db.VarChar(10)
-  mykadNumber String?    @unique @map("mykad_number") @db.VarChar(12)
-  courseId    String     @map("course_id") @db.Uuid
-  userId      String     @unique @map("user_id") @db.Uuid
-  createdAt   DateTime   @default(now()) @map("created_at")
-  updatedAt   DateTime   @updatedAt @map("updated_at")
+model Activity {
+  id        String       @id @default(cuid()) @map("id")
+  userId    String       @map("user_id") @db.Uuid
+  user      User         @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  type      ActivityType @map("type")
+  title     String       @map("title") @db.VarChar(200)
+  distance  Float        @map("distance_km")
+  duration  Int          @map("duration_sec")
+  calories  Int          @map("calories")
+  avgPace   Float        @map("avg_pace_min_per_km")
+  avgSpeed  Float        @map("avg_speed_kmh")
+  elevGain  Float        @map("elev_gain_m")
+  route     Json         @map("route")
+  splits    Json?        @map("splits")
+  isPublic  Boolean      @default(true) @map("is_public")
+  startedAt DateTime     @map("started_at")
+  endedAt   DateTime     @map("ended_at")
+  createdAt DateTime     @default(now()) @map("created_at")
 
-  user       User       @relation(fields: [userId], references: [userId], onDelete: Cascade)
-  course     Course     @relation(fields: [courseId], references: [courseId])
-  documents  Document[]
+  post Post?
 
-  @@index([courseId])
-  @@index([createdAt])
-  @@map("lecturers")
+  @@index([userId, startedAt(sort: Desc)])
+  @@index([userId])
+  @@map("activities")
 }
 
-model HeadLecturer {
-  headLecturerId String     @id @default(uuid()) @map("head_lecturer_id") @db.Uuid
-  staffNumber    String     @unique @map("staff_number") @db.VarChar(10)
-  mykadNumber    String?    @unique @map("mykad_number") @db.VarChar(12)
-  userId         String     @unique @map("user_id") @db.Uuid
-  createdAt      DateTime   @default(now()) @map("created_at")
-  updatedAt      DateTime   @updatedAt @map("updated_at")
+model Post {
+  id         String    @id @default(cuid()) @map("id")
+  userId     String    @map("user_id") @db.Uuid
+  user       User      @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  activityId String?   @unique @map("activity_id")
+  activity   Activity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  content    String    @db.Text
+  imageUrl   String?   @map("image_url") @db.VarChar(500)
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
 
-  user      User       @relation(fields: [userId], references: [userId], onDelete: Cascade)
-  documents Document[]
+  comments Comment[]
+  likes    PostLike[]
 
-  @@map("head_lecturers")
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("posts")
 }
 
-model Course {
-  courseId     String     @id @default(uuid()) @map("course_id") @db.Uuid
-  courseCode   String     @unique @map("course_code") @db.VarChar(10)
-  courseName   String     @map("course_name") @db.VarChar(100)
-  description  String?    @db.Text
-  isActive     Boolean    @default(true) @map("is_active")
-  createdAt    DateTime   @default(now()) @map("created_at")
-  updatedAt    DateTime   @updatedAt @map("updated_at")
+model Comment {
+  id        String   @id @default(cuid()) @map("id")
+  postId    String   @map("post_id")
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  content   String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
 
-  students  Student[]
-  lecturers Lecturer[]
+  @@index([postId])
+  @@map("comments")
+}
 
-  @@index([isActive])
-  @@map("courses")
+model PostLike {
+  id        String   @id @default(cuid()) @map("id")
+  postId    String   @map("post_id")
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([postId, userId])
+  @@map("likes")
+}
+
+model Message {
+  id        String   @id @default(cuid()) @map("id")
+  roomId    String   @map("room_id") @db.VarChar(191)
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  content   String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([roomId, createdAt])
+  @@map("messages")
+}
+
+model ChatbotMessage {
+  id        String   @id @default(cuid()) @map("id")
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  role      String   @map("role") @db.VarChar(20)
+  content   String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("chatbot_messages")
+}
+
+model WeeklyStats {
+  id         String   @id @default(cuid()) @map("id")
+  userId     String   @map("user_id") @db.Uuid
+  user       User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  weekStart  DateTime @map("week_start") @db.Date
+  totalKm    Float    @default(0) @map("total_km")
+  totalCal   Int      @default(0) @map("total_cal")
+  totalTime  Int      @default(0) @map("total_time_sec")
+  activities Int      @default(0) @map("activity_count")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, weekStart])
+  @@index([userId])
+  @@map("weekly_stats")
 }
 
 model Document {
-  documentId     String        @id @default(uuid()) @map("document_id") @db.Uuid
-  entityId       String        @map("entity_id") @db.VarChar(191)
-  entityType     EntityType    @map("entity_type")
-  fileName       String        @map("file_name") @db.VarChar(255)
-  originalName   String        @map("original_name") @db.VarChar(255)
-  mimeType       String        @map("mime_type") @db.VarChar(100)
-  fileSize       BigInt        @map("file_size")
-  filePath       String        @map("file_path") @db.VarChar(500)
-  fileUrl        String        @map("file_url") @db.VarChar(500)
-  category       FileCategory
-  studentId      String?       @map("student_id") @db.Uuid
-  lecturerId     String?       @map("lecturer_id") @db.Uuid
-  headLecturerId String?       @map("head_lecturer_id") @db.Uuid
-  createdAt      DateTime      @default(now()) @map("created_at")
-  updatedAt      DateTime      @updatedAt @map("updated_at")
-  deletedAt      DateTime?     @map("deleted_at")
+  documentId   String       @id @default(uuid()) @map("document_id") @db.Uuid
+  userId       String       @map("user_id") @db.Uuid
+  user         User         @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  fileName     String       @map("file_name") @db.VarChar(255)
+  originalName String       @map("original_name") @db.VarChar(255)
+  mimeType     String       @map("mime_type") @db.VarChar(100)
+  fileSize     BigInt       @map("file_size")
+  filePath     String       @map("file_path") @db.VarChar(500)
+  fileUrl      String       @map("file_url") @db.VarChar(500)
+  category     FileCategory
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+  deletedAt    DateTime?    @map("deleted_at")
 
-  student        Student?        @relation(fields: [studentId], references: [studentId])
-  lecturer       Lecturer?       @relation(fields: [lecturerId], references: [lecturerId])
-  headLecturer   HeadLecturer?   @relation(fields: [headLecturerId], references: [headLecturerId])
-
-  @@index([entityId, entityType])
+  @@index([userId, category])
   @@index([category])
   @@map("documents")
 }

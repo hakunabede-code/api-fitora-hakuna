@@ -30,6 +30,7 @@
     "*.{js,ts}": "eslint"
   },
   "dependencies": {
+    "@google/generative-ai": "^0.24.1",
     "@hono/node-server": "^1.19.14",
     "@hono/zod-validator": "^0.7.6",
     "@opentelemetry/auto-instrumentations-node": "^0.72.0",

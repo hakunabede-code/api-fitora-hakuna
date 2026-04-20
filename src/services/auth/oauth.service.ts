@@ -84,7 +84,7 @@ export const establishOAuthSession = async (
   })
   if (!dbUser) {
     await userRepository.create({
-      data: { userId: sessionUser.id, type: 'STUDENT', status: 'ACTIVE', name: nameFromAuth },
+      data: { userId: sessionUser.id, type: 'ATHLETE', status: 'ACTIVE', name: nameFromAuth },
     })
     dbUser = await userRepository.findUnique({
       where: { userId: sessionUser.id },
@@ -217,9 +217,7 @@ export const establishOAuthSession = async (
     createdAt: dbUser.createdAt,
     updatedAt: dbUser.updatedAt,
     profile: dbUser.profile,
-    student: dbUser.student,
-    lecturer: dbUser.lecturer,
-    headLecturer: dbUser.headLecturer,
+    documents: dbUser.documents,
   }
 
   if (oauthFlow === 'link' && sessionHasGoogle) {

@@ -1,6 +1,4 @@
 import { userRepository } from '../../repositories/user.repository.js'
-import { studentRepository } from '../../repositories/student.repository.js'
-import { courseRepository } from '../../repositories/course.repository.js'
 import { profileRepository } from '../../repositories/profile.repository.js'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { AppError } from '../../errors/AppError.js'
@@ -22,7 +20,6 @@ import {
   hasGoogleProvider,
   resolveHasPasswordLogin,
 } from './authIdentities.js'
-import { mykadSchema } from '../../validations/shared/mykad.validation.js'
 import { describeUserAgent } from '../../helpers/clientDevice.js'
 import { sendPasswordChangeSecurityEmail } from '../../services/email/passwordChange.email.js'
 import type { UserType, Gender, Race, State } from '@prisma/client'
@@ -32,6 +29,7 @@ import {
   formatUserResponse,
   userInclude,
 } from './userPayload.js'
+import { db } from '../../repositories/base.repository.js'
 
 export const getMe = async (userId: string, opts?: { accessToken?: string }) => {
   const dbUser = await userRepository.findUnique({
@@ -73,9 +71,8 @@ export const getMe = async (userId: string, opts?: { accessToken?: string }) => 
     createdAt: dbUser.createdAt,
     updatedAt: dbUser.updatedAt,
     profile: dbUser.profile,
-    student: dbUser.student,
-    lecturer: dbUser.lecturer,
-    headLecturer: dbUser.headLecturer,
+    documents: dbUser.documents,
+    userGoal: dbUser.userGoal,
   }
   return formatUserResponse(authUserFormatted)
 }
@@ -88,110 +85,93 @@ export const updateMe = async (userId: string, data: { name: string }) => {
   return getMe(userId)
 }
 
-export const updateProfile = async (userId: string, userType: UserType, data: {
-  phoneNumber?: string | null
-  gender?: Gender | null
-  race?: Race | null
-  dateOfBirth?: string | null
-  streetOne?: string | null
-  streetTwo?: string | null
-  postcode?: string | null
-  city?: string | null
-  state?: State | null
-  studentNumber?: string
-  mykadNumber?: string | null
-}) => {
-  const { studentNumber, mykadNumber, ...profileFields } = data
-
-  if (userType === 'STUDENT') {
-    const student = await studentRepository.findUnique({ where: { userId } })
-    if (student) {
-      const digits = (mykadNumber ?? '').toString().trim().replace(/\D/g, '')
-      if (!digits || digits.length === 0) {
-        throw new AppError('MyKad number is required', 400, 'MYKAD_REQUIRED_400', [
-          { field: 'mykadNumber', message: 'MyKad number is required (12 digits, format: YYMMDDxxxxxx)' },
-        ])
-      }
-      const parsed = mykadSchema.safeParse(digits)
-      if (!parsed.success) {
-        const msg = parsed.error.issues[0]?.message ?? 'Invalid MyKad number format (YYMMDDxxxxxx)'
-        throw new AppError(msg, 400, 'INVALID_MYKAD_400', [{ field: 'mykadNumber', message: msg }])
-      }
-    }
-  }
-
-  if (userType === 'STUDENT' && mykadNumber) {
-    const existing = await studentRepository.findFirst({
-      where: { mykadNumber, userId: { not: userId } },
+export const updateProfile = async (
+  userId: string,
+  _userType: UserType,
+  data: {
+    phoneNumber?: string | null
+    gender?: Gender | null
+    race?: Race | null
+    dateOfBirth?: string | null
+    streetOne?: string | null
+    streetTwo?: string | null
+    postcode?: string | null
+    city?: string | null
+    state?: State | null
+    username?: string | null
+    bio?: string | null
+    bodyWeightKg?: number | string | null
+    weeklyDistanceKmGoal?: number | null
+    dailyCalorieGoal?: number | null
+  },
+) => {
+  if (data.username !== undefined && data.username !== null && data.username.trim() !== '') {
+    const taken = await profileRepository.findFirst({
+      where: { username: data.username.trim(), userId: { not: userId } },
     })
-    if (existing) {
-      throw new AppError('MyKad number already registered to another student', 409, 'DUPLICATE_MYKAD_409')
+    if (taken) {
+      throw new AppError('Username already taken', 409, 'DUPLICATE_USERNAME_409')
     }
   }
-  const profileData = {
-    ...profileFields,
-    dateOfBirth: profileFields.dateOfBirth ? new Date(profileFields.dateOfBirth) : profileFields.dateOfBirth,
-  }
+
+  const usernameVal =
+    data.username === undefined ? undefined : data.username?.trim() || null
+  const bioVal = data.bio === undefined ? undefined : data.bio
+  const bodyWeightVal =
+    data.bodyWeightKg === undefined
+      ? undefined
+      : data.bodyWeightKg === null
+        ? null
+        : data.bodyWeightKg
 
   await profileRepository.upsert({
     where: { userId },
-    create: { userId, ...profileData },
-    update: profileData,
+    create: {
+      userId,
+      phoneNumber: data.phoneNumber,
+      gender: data.gender,
+      race: data.race,
+      dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : data.dateOfBirth,
+      streetOne: data.streetOne,
+      streetTwo: data.streetTwo,
+      postcode: data.postcode,
+      city: data.city,
+      state: data.state,
+      username: usernameVal ?? null,
+      bio: bioVal ?? null,
+      bodyWeightKg: bodyWeightVal,
+    },
+    update: {
+      phoneNumber: data.phoneNumber,
+      gender: data.gender,
+      race: data.race,
+      dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : data.dateOfBirth,
+      streetOne: data.streetOne,
+      streetTwo: data.streetTwo,
+      postcode: data.postcode,
+      city: data.city,
+      state: data.state,
+      ...(usernameVal !== undefined ? { username: usernameVal } : {}),
+      ...(bioVal !== undefined ? { bio: bioVal } : {}),
+      ...(bodyWeightVal !== undefined ? { bodyWeightKg: bodyWeightVal } : {}),
+    },
   })
 
-  if (userType === 'STUDENT' && studentNumber) {
-    if (!/^[A-Z]{2,4}[0-9]{4,5}$/.test(studentNumber)) {
-      throw new AppError('Invalid student number format (e.g., LAW0504, SE03001)', 400, 'INVALID_STUDENT_NUMBER_400')
-    }
-    const prefix = studentNumber.match(/^([A-Z]{2,4})/)?.[1]
-    if (!prefix) {
-      throw new AppError('Invalid student number format (e.g. MC12345)', 400, 'INVALID_STUDENT_NUMBER_400')
-    }
-    const course = await courseRepository.findUnique({ where: { courseCode: prefix } })
-    if (!course) {
-      throw new AppError('Course not found for student number prefix', 404, 'COURSE_NOT_FOUND_404')
-    }
-
-    const student = await studentRepository.findUnique({ where: { userId } })
-    if (!student) {
-      const existing = await studentRepository.findUnique({ where: { studentNumber } })
-      if (existing) {
-        throw new AppError('Student number already registered', 409, 'DUPLICATE_STUDENT_NUMBER_409')
-      }
-      await studentRepository.create({
-        data: { studentNumber, courseId: course.courseId, userId },
-      })
-    } else {
-      const existing = await studentRepository.findUnique({ where: { studentNumber } })
-      if (existing && existing.studentId !== student.studentId) {
-        throw new AppError('Student number already registered', 409, 'DUPLICATE_STUDENT_NUMBER_409')
-      }
-      await studentRepository.update({
-        where: { studentId: student.studentId },
-        data: {
-          studentNumber,
-          courseId: course.courseId,
-        },
-      })
-    }
-  }
-
-  if (userType === 'STUDENT') {
-    const student = await studentRepository.findUnique({ where: { userId } })
-    if (student && mykadNumber !== undefined) {
-      if (mykadNumber) {
-        const existing = await studentRepository.findFirst({
-          where: { mykadNumber, studentId: { not: student.studentId } },
-        })
-        if (existing) {
-          throw new AppError('MyKad number already registered to another student', 409, 'DUPLICATE_MYKAD_409')
-        }
-      }
-      await studentRepository.update({
-        where: { studentId: student.studentId },
-        data: { mykadNumber: mykadNumber || null },
-      })
-    }
+  if (data.weeklyDistanceKmGoal !== undefined || data.dailyCalorieGoal !== undefined) {
+    await db.userGoal.upsert({
+      where: { userId },
+      create: {
+        userId,
+        weeklyDistanceKm: data.weeklyDistanceKmGoal ?? null,
+        dailyCalorieGoal: data.dailyCalorieGoal ?? null,
+      },
+      update: {
+        ...(data.weeklyDistanceKmGoal !== undefined
+          ? { weeklyDistanceKm: data.weeklyDistanceKmGoal }
+          : {}),
+        ...(data.dailyCalorieGoal !== undefined ? { dailyCalorieGoal: data.dailyCalorieGoal } : {}),
+      },
+    })
   }
 
   return getMe(userId)
@@ -214,7 +194,6 @@ export const changePassword = async (
     userAgent?: string
     clientIp?: string
     currentRefreshToken?: string
-    /** Browser origin — used to build reset links when it matches `FRONTEND_URL` */
     requestOrigin?: string
   },
 ): Promise<ChangePasswordResult> => {

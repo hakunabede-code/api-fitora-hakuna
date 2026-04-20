@@ -12,9 +12,10 @@ export const getEnums = async (c: Context<AppEnv>): Promise<Response> => {
       'Perak', 'Perlis', 'PulauPinang', 'Sabah', 'Sarawak', 'Selangor',
       'Terengganu', 'KualaLumpur', 'Labuan', 'Putrajaya',
     ],
-    fileCategories: ['PROFILE_PICTURE', 'IC', 'TRANSCRIPT', 'DOCUMENT', 'OTHER'],
+    fileCategories: ['PROFILE_PICTURE', 'ACTIVITY_MEDIA', 'DOCUMENT', 'OTHER'],
+    activityTypes: ['RUNNING', 'CYCLING', 'WALKING', 'HIKING'],
     userStatuses: ['ACTIVE', 'INACTIVE', 'SUSPENDED'],
-    userTypes: ['STUDENT', 'LECTURER', 'HEAD_LECTURER'],
+    userTypes: ['ATHLETE', 'ADMIN', 'SUPER_ADMIN'],
   })
 }
 

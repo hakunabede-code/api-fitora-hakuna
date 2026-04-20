@@ -98,11 +98,12 @@ export const openApiSpec = {
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['email', 'password', 'userType'],
+                required: ['name', 'email', 'password', 'confirmPassword'],
                 properties: {
+                  name: { type: 'string' },
                   email: { type: 'string', format: 'email' },
                   password: { type: 'string', format: 'password' },
-                  userType: { type: 'string', enum: ['STUDENT', 'LECTURER', 'HEAD_LECTURER'] },
+                  confirmPassword: { type: 'string', format: 'password' },
                 },
               },
             },

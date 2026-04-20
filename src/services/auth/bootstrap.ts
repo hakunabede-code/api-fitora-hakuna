@@ -25,7 +25,7 @@ export async function ensureDbUser(
   if (!dbUser) {
     dbUser = await userRepository.upsert({
       where: { userId },
-      create: { userId, type: 'STUDENT', status: 'ACTIVE', name: nameFromAuth },
+      create: { userId, type: 'ATHLETE', status: 'ACTIVE', name: nameFromAuth },
       update: {},
       select: { type: true, status: true, deletedAt: true, name: true },
     })

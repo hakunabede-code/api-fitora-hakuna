@@ -8,7 +8,7 @@ import { browserOriginFromRequestHeaders } from '../helpers/frontendOrigin.js'
 import logger from '../config/logger.js'
 
 export const register = async (c: Context<AppEnv>): Promise<Response> => {
-  const data = c.get('validatedBody') as { name: string; email: string; password: string; studentNumber?: string }
+  const data = c.get('validatedBody') as { name: string; email: string; password: string }
   const requestOrigin = browserOriginFromRequestHeaders((name) => c.req.header(name))
   const result = await authService.register(data, { requestOrigin })
   return response(c, 201, 'Registration successful. Please check your email to verify your account.', result)

@@ -10,11 +10,12 @@ import { getEnums, getStats } from '../controllers/utility.controller.js'
 
 import auth from './auth.routes.js'
 import me from './me.routes.js'
-import students from './students.routes.js'
-import courses from './courses.routes.js'
-import lecturers from './lecturers.routes.js'
-import headLecturers from './headLecturers.routes.js'
-import documents from './documents.routes.js'
+import activities from './activities.routes.js'
+import posts from './posts.routes.js'
+import weeklyStats from './weeklyStats.routes.js'
+import messages from './messages.routes.js'
+import fitbot from './fitbot.routes.js'
+import leaderboard from './leaderboard.routes.js'
 
 const api = new Hono<AppEnv>()
 
@@ -53,15 +54,16 @@ api.get('/health', async (c) => {
 })
 
 api.get('/enums', authenticate, getEnums)
-api.get('/stats', authenticate, requireVerifiedEmail, authorize('LECTURER', 'HEAD_LECTURER'), getStats)
+api.get('/stats', authenticate, requireVerifiedEmail, authorize('ADMIN', 'SUPER_ADMIN'), getStats)
 
 api.route('/auth', auth)
 api.route('/me', me)
-api.route('/students', students)
-api.route('/courses', courses)
-api.route('/lecturers', lecturers)
-api.route('/head-lecturers', headLecturers)
-api.route('/', documents)
+api.route('/activities', activities)
+api.route('/posts', posts)
+api.route('/weekly-stats', weeklyStats)
+api.route('/messages', messages)
+api.route('/fitbot', fitbot)
+api.route('/leaderboard', leaderboard)
 
 if (env.NODE_ENV === 'development') {
   api.get('/test-error', () => {

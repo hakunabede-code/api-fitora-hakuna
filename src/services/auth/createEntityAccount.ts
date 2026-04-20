@@ -21,8 +21,7 @@ interface CreateAccountResult {
 
 /**
  * Shared helper: creates a Supabase Auth user and ensures the corresponding
- * Prisma `users` row exists. Used by students/lecturers/headLecturers services
- * to avoid repeating the same 30-line pattern.
+ * Prisma `users` row exists (e.g. admin-provisioned accounts).
  */
 export async function createEntityAccount(input: CreateAccountInput): Promise<CreateAccountResult> {
   const label = input.userType.toLowerCase().replace(/_/g, ' ')
