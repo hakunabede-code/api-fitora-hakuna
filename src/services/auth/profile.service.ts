@@ -17,7 +17,6 @@ import {
 } from '../../redis/passwordResetToken.js'
 import {
   hasGoogleIdentity,
-  hasGoogleProvider,
   resolveHasPasswordLogin,
 } from './authIdentities.js'
 import { describeUserAgent } from '../../helpers/clientDevice.js'
@@ -32,13 +31,25 @@ import {
 import { db } from '../../repositories/base.repository.js'
 
 export const getMe = async (userId: string, opts?: { accessToken?: string }) => {
-  const dbUser = await userRepository.findUnique({
+  let dbUser = await userRepository.findUnique({
     where: { userId },
     include: userInclude,
   })
   if (!dbUser) throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
 
   const { data: { user: authUser } } = await supabaseAdmin.auth.admin.getUserById(userId)
+  const googleLinkedInAuth = hasGoogleIdentity(authUser?.identities)
+  if (!googleLinkedInAuth && dbUser.profileGoogleLinkedAt) {
+    await userRepository.update({
+      where: { userId },
+      data: { profileGoogleLinkedAt: null },
+    })
+    const refreshed = await userRepository.findUnique({
+      where: { userId },
+      include: userInclude,
+    })
+    if (refreshed) dbUser = refreshed
+  }
   const email = authUser?.email ?? ''
   const nameFromAuth = (authUser?.user_metadata?.name as string) ?? null
   let name = dbUser.name ?? null
@@ -65,7 +76,7 @@ export const getMe = async (userId: string, opts?: { accessToken?: string }) => 
       appMetadataProviders: authUser?.app_metadata?.providers as string[] | undefined,
     }),
     hasGoogleLogin:
-      hasGoogleIdentity(authUser?.identities) || hasGoogleProvider(authUser ?? {}),
+      googleLinkedInAuth,
     emailVerifiedAt: authTimestampToDate(authUser?.email_confirmed_at),
     lastLoginAt: authTimestampToDate(authUser?.last_sign_in_at),
     createdAt: dbUser.createdAt,
@@ -98,24 +109,12 @@ export const updateProfile = async (
     postcode?: string | null
     city?: string | null
     state?: State | null
-    username?: string | null
     bio?: string | null
     bodyWeightKg?: number | string | null
     weeklyDistanceKmGoal?: number | null
     dailyCalorieGoal?: number | null
   },
 ) => {
-  if (data.username !== undefined && data.username !== null && data.username.trim() !== '') {
-    const taken = await profileRepository.findFirst({
-      where: { username: data.username.trim(), userId: { not: userId } },
-    })
-    if (taken) {
-      throw new AppError('Username already taken', 409, 'DUPLICATE_USERNAME_409')
-    }
-  }
-
-  const usernameVal =
-    data.username === undefined ? undefined : data.username?.trim() || null
   const bioVal = data.bio === undefined ? undefined : data.bio
   const bodyWeightVal =
     data.bodyWeightKg === undefined
@@ -137,7 +136,6 @@ export const updateProfile = async (
       postcode: data.postcode,
       city: data.city,
       state: data.state,
-      username: usernameVal ?? null,
       bio: bioVal ?? null,
       bodyWeightKg: bodyWeightVal,
     },
@@ -151,7 +149,6 @@ export const updateProfile = async (
       postcode: data.postcode,
       city: data.city,
       state: data.state,
-      ...(usernameVal !== undefined ? { username: usernameVal } : {}),
       ...(bioVal !== undefined ? { bio: bioVal } : {}),
       ...(bodyWeightVal !== undefined ? { bodyWeightKg: bodyWeightVal } : {}),
     },
@@ -268,7 +265,11 @@ export const changePassword = async (
     email: authUser.email,
     password: newPassword,
   })
-  if (newSessionErr || !newSessionWrap.session?.access_token) {
+  if (
+    newSessionErr ||
+    !newSessionWrap.session?.access_token ||
+    !newSessionWrap.session?.refresh_token
+  ) {
     logger.error(
       { userId, err: newSessionErr?.message },
       'signIn after password change failed — user must sign in manually',
@@ -284,7 +285,7 @@ export const changePassword = async (
   }
 
   const newAccessToken = newSessionWrap.session.access_token
-  const newRefreshToken = newSessionWrap.session.refresh_token ?? ''
+  const newRefreshToken = newSessionWrap.session.refresh_token
 
   await blacklistAccessToken(currentAccessToken)
 

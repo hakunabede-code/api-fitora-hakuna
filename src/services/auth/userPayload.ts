@@ -63,7 +63,6 @@ export function formatUserResponse(user: AuthUser) {
   if (profile) {
     formattedProfile = {
       profileId: profile.profileId,
-      username: profile.username,
       bio: profile.bio,
       bodyWeightKg: profile.bodyWeightKg,
       phoneNumber: profile.phoneNumber,

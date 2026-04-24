@@ -99,7 +99,6 @@ model User {
 model Profile {
   profileId   String    @id @default(uuid()) @map("profile_id") @db.Uuid
   userId      String    @unique @map("user_id") @db.Uuid
-  username    String?   @unique @map("username") @db.VarChar(50)
   bio         String?   @db.Text
   bodyWeightKg Decimal? @map("body_weight_kg") @db.Decimal(6, 2)
   phoneNumber String?   @map("phone_number") @db.VarChar(15)

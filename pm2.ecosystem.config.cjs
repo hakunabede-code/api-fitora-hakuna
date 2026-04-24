@@ -7,7 +7,7 @@
 module.exports = {
   apps: [
     {
-      name: 'api-monash',
+      name: 'api-fitora',
       cwd: __dirname,
       script: 'dist/server.js',
       instances: process.env.PM2_INSTANCES || 2,

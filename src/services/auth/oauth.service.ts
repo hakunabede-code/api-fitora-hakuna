@@ -12,7 +12,6 @@ import {
   hasEmailPasswordIdentity,
   hasEmailProvider,
   hasGoogleIdentity,
-  hasGoogleProvider,
   resolveHasPasswordLogin,
 } from './authIdentities.js'
 import { findAuthUserByEmail } from './authUserLookup.js'
@@ -61,7 +60,7 @@ export const establishOAuthSession = async (
   }
   const identityUser = adminUserWrap?.user ?? sessionUser
   const identities = identityUser.identities ?? []
-  const sessionHasGoogle = hasGoogleIdentity(identities) || hasGoogleProvider(identityUser)
+  const sessionHasGoogle = hasGoogleIdentity(identities)
   const sessionHasEmail = hasEmailPasswordIdentity(identities) || hasEmailProvider(identityUser)
 
   const emailNorm = sessionUser.email?.trim().toLowerCase() ?? ''

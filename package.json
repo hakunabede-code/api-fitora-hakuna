@@ -1,7 +1,7 @@
 {
-  "name": "api-monash",
+  "name": "api-fitora",
   "version": "1.0.1",
-  "description": "Monash College Management System - Backend API (TypeScript + Prisma 7)",
+  "description": "Fitora backend API (TypeScript + Prisma 7)",
   "type": "module",
   "main": "dist/server.js",
   "engines": {

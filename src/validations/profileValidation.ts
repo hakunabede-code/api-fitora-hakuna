@@ -15,14 +15,6 @@ export const updateProfileSchema = z.object({
     'Perak', 'Perlis', 'PulauPinang', 'Sabah', 'Sarawak', 'Selangor',
     'Terengganu', 'KualaLumpur', 'Labuan', 'Putrajaya',
   ]).optional().nullable(),
-  username: z
-    .string()
-    .trim()
-    .min(2, 'Username must be at least 2 characters')
-    .max(50)
-    .regex(/^[a-zA-Z0-9_]+$/, 'Username may only contain letters, numbers, and underscores')
-    .optional()
-    .nullable(),
   bio: z.string().max(500).optional().nullable(),
   bodyWeightKg: z.coerce.number().positive().max(500).optional().nullable(),
   weeklyDistanceKmGoal: z.coerce.number().min(0).max(5000).optional().nullable(),

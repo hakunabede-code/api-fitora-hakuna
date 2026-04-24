@@ -6,7 +6,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test'], { message: 'NODE_ENV is required' }),
   APP_URL: z.string().min(1, 'APP_URL is required'),
   /** Product name — API root message, welcome JSON, OpenAPI title, emails can use related vars below. */
-  APP_NAME: z.string().min(1).default('Monash College Management'),
+  APP_NAME: z.string().min(1).default('Fitora API'),
   /** Shown in API root `/`, `/api/v1/`, OpenAPI `info.version`. */
   API_VERSION: z.string().min(1).default('1.0.1'),
   FRONTEND_URL: z.string().min(1).optional().default('http://localhost:3000'),
@@ -35,9 +35,9 @@ const envSchema = z.object({
   /** Shown in password-change emails (e.g. "Kuala Lumpur, MY") when set */
   SECURITY_EMAIL_LOCATION_HINT: z.string().optional().default(''),
   /** Footer / “team” line in password-change and password-reset emails */
-  EMAIL_SECURITY_TEAM_NAME: z.string().min(1).default('Monash College Security Team'),
+  EMAIL_SECURITY_TEAM_NAME: z.string().min(1).default('Fitora Security Team'),
   /** Short brand in OTP verification email */
-  EMAIL_OTP_BRAND_NAME: z.string().min(1).default('Monash College'),
+  EMAIL_OTP_BRAND_NAME: z.string().min(1).default('Fitora'),
   /** IANA timezone for security-email timestamps (e.g. Asia/Kuala_Lumpur) */
   APP_TIMEZONE: z.string().min(1).default('Asia/Kuala_Lumpur'),
   /** Human label next to time in emails (e.g. Malaysia time) */
@@ -62,7 +62,7 @@ const envSchema = z.object({
   /** Max multipart upload size (bytes). Default 10 MiB — keep in sync with frontend `MAX_FILE_SIZE` if you change this. */
   MAX_UPLOAD_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
   /** Initial password pattern for auto-created student accounts: `{prefix}@{studentNumber}` */
-  DEFAULT_STUDENT_PASSWORD_PREFIX: z.string().min(1).default('Monash'),
+  DEFAULT_STUDENT_PASSWORD_PREFIX: z.string().min(1).default('Fitora'),
   /**
    * Expose Swagger UI at GET /api/v1/docs (and /api/v1/docs/).
    * Default: off in production, on otherwise. Set API_DOCS_ENABLED=false to disable locally.
@@ -88,7 +88,7 @@ const envSchema = z.object({
     (v) => v === 'true' || v === '1',
     z.boolean(),
   ).default(false),
-  OTEL_SERVICE_NAME: z.string().min(1).default('api-monash'),
+  OTEL_SERVICE_NAME: z.string().min(1).default('api-fitora'),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional().default(''),
   /** Log every SQL query to stdout (profiling / slow-query discovery). Avoid `true` in production under heavy load. */
   PRISMA_LOG_QUERIES: z.preprocess((v) => v === 'true' || v === '1', z.boolean()).default(false),

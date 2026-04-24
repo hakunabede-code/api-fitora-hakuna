@@ -169,6 +169,7 @@ export const changePassword = async (c: Context<AppEnv>): Promise<Response> => {
   }
   return response(c, 200, 'Password changed successfully', {
     accessToken: result.accessToken,
+    refreshToken: result.refreshToken,
     othersSignedOut: result.othersSignedOut,
     securityEmailSent: result.securityEmailSent,
     ...(result.securityEmailFailureReason

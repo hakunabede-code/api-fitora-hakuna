@@ -6,7 +6,6 @@ import logger from '../../config/logger.js'
 import { registerRefreshTokenFingerprint } from '../../redis/refreshTokenRotation.js'
 import {
   hasGoogleIdentity,
-  hasGoogleProvider,
   isOAuthOnlyUser,
   resolveHasPasswordLogin,
 } from './authIdentities.js'
@@ -170,7 +169,7 @@ export const login = async (data: { email: string; password: string }) => {
       appMetadataProviders: sessionData.user.app_metadata?.providers as string[] | undefined,
     }),
     hasGoogleLogin:
-      hasGoogleIdentity(sessionData.user.identities) || hasGoogleProvider(sessionData.user),
+      hasGoogleIdentity(sessionData.user.identities),
     emailVerifiedAt: authTimestampToDate(sessionData.user.email_confirmed_at),
     lastLoginAt: authTimestampToDate(sessionData.user.last_sign_in_at),
     createdAt: dbUser.createdAt,
