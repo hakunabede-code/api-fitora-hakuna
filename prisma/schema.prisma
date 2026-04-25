@@ -71,6 +71,7 @@ model User {
   userId    String     @id @map("user_id") @db.Uuid
   type      UserType   @default(ATHLETE)
   status    UserStatus @default(ACTIVE)
+  username  String     @unique @map("username") @db.VarChar(50)
   name      String?    @map("name") @db.VarChar(200)
   deletedAt DateTime?  @map("deleted_at")
   passwordSignupAt       DateTime? @map("password_signup_at")
@@ -83,12 +84,16 @@ model User {
   documents       Document[]
   activities      Activity[]
   posts           Post[]
+  savedPosts      PostSave[]
   comments        Comment[]
   postLikes       PostLike[]
+  postReports     PostReport[]
   messages        Message[]
   chatbotMessages ChatbotMessage[]
   weeklyStats     WeeklyStats[]
   userGoal        UserGoal?
+  following       Follow[] @relation("FollowingLink")
+  followers       Follow[] @relation("FollowerLink")
 
   @@index([type])
   @@index([status])
@@ -131,6 +136,19 @@ model UserGoal {
   @@map("user_goals")
 }
 
+model Follow {
+  followerId  String   @map("follower_id") @db.Uuid
+  follower    User     @relation("FollowingLink", fields: [followerId], references: [userId], onDelete: Cascade)
+  followingId String   @map("following_id") @db.Uuid
+  following   User     @relation("FollowerLink", fields: [followingId], references: [userId], onDelete: Cascade)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@id([followerId, followingId])
+  @@index([followerId])
+  @@index([followingId])
+  @@map("follows")
+}
+
 model Activity {
   id        String       @id @default(cuid()) @map("id")
   userId    String       @map("user_id") @db.Uuid
@@ -163,6 +181,7 @@ model Post {
   user       User      @relation(fields: [userId], references: [userId], onDelete: Cascade)
   activityId String?   @unique @map("activity_id")
   activity   Activity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  visibility PostVisibility @default(PUBLIC) @map("visibility")
   content    String    @db.Text
   imageUrl   String?   @map("image_url") @db.VarChar(500)
   createdAt  DateTime  @default(now()) @map("created_at")
@@ -170,9 +189,26 @@ model Post {
 
   comments Comment[]
   likes    PostLike[]
+  saves    PostSave[]
+  reports  PostReport[]
 
   @@index([userId, createdAt(sort: Desc)])
   @@map("posts")
+}
+
+model PostReport {
+  id             String   @id @default(cuid()) @map("id")
+  postId         String   @map("post_id")
+  post           Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  reporterUserId String   @map("reporter_user_id") @db.Uuid
+  reporter       User     @relation(fields: [reporterUserId], references: [userId], onDelete: Cascade)
+  category       String   @map("category") @db.VarChar(64)
+  details        String?  @map("details") @db.VarChar(1000)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@unique([postId, reporterUserId])
+  @@index([postId])
+  @@map("post_reports")
 }
 
 model Comment {
@@ -198,6 +234,25 @@ model PostLike {
 
   @@unique([postId, userId])
   @@map("likes")
+}
+
+model PostSave {
+  id        String   @id @default(cuid()) @map("id")
+  postId    String   @map("post_id")
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([postId, userId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("post_reposts")
+}
+
+enum PostVisibility {
+  PUBLIC
+  FRIENDS
+  PRIVATE
 }
 
 model Message {

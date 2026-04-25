@@ -17,6 +17,7 @@ import { findAuthUserByEmail } from './authUserLookup.js'
 import { sendPasswordResetLinkEmail } from '../email/passwordReset.email.js'
 import { userRepository } from '../../repositories/user.repository.js'
 import { describeUserAgent } from '../../helpers/clientDevice.js'
+import { buildGeneratedUsername } from './username.js'
 
 async function forgotPasswordViaSupabase(
   emailNorm: string,
@@ -118,6 +119,7 @@ export const resetPasswordWithToken = async (token: string, newPassword: string)
       userId,
       type: 'ATHLETE',
       status: 'ACTIVE',
+      username: buildGeneratedUsername(userId),
       lastPasswordChangeAt: now,
     },
     update: { lastPasswordChangeAt: now },

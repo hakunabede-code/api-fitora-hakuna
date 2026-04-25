@@ -1,0 +1,64 @@
+import { Hono } from 'hono'
+import type { AppEnv } from '../types/context.js'
+import { authenticate, requireVerifiedEmail } from '../middleware/auth.middleware.js'
+import { validateZod } from '../middleware/validateZod.middleware.js'
+import * as ctrl from '../controllers/follows.controller.js'
+import {
+  followTargetParamsSchema,
+  followListParamsSchema,
+  followSuggestionsQuerySchema,
+  followListQuerySchema,
+  publicProfileParamsSchema,
+  followStatusParamsSchema,
+} from '../validations/follows.validation.js'
+
+const follows = new Hono<AppEnv>()
+
+follows.get('/public/:username', validateZod(publicProfileParamsSchema, 'params'), ctrl.getPublicProfile)
+follows.get(
+  '/public/:username/posts',
+  validateZod(publicProfileParamsSchema, 'params'),
+  validateZod(followListQuerySchema, 'query'),
+  ctrl.listPublicPosts,
+)
+
+follows.use('*', authenticate, requireVerifiedEmail)
+
+follows.get(
+  '/public/:username/posts/viewer',
+  validateZod(publicProfileParamsSchema, 'params'),
+  validateZod(followListQuerySchema, 'query'),
+  ctrl.listPublicPostsForViewer,
+)
+
+follows.get(
+  '/suggestions',
+  validateZod(followSuggestionsQuerySchema, 'query'),
+  ctrl.getSuggestions,
+)
+follows.get(
+  '/counts/:userId',
+  validateZod(followListParamsSchema, 'params'),
+  ctrl.getFollowCounts,
+)
+follows.get(
+  '/followers/:userId',
+  validateZod(followListParamsSchema, 'params'),
+  validateZod(followListQuerySchema, 'query'),
+  ctrl.listFollowers,
+)
+follows.get(
+  '/following/:userId',
+  validateZod(followListParamsSchema, 'params'),
+  validateZod(followListQuerySchema, 'query'),
+  ctrl.listFollowing,
+)
+follows.post('/:targetUserId', validateZod(followTargetParamsSchema, 'params'), ctrl.followUser)
+follows.delete('/:targetUserId', validateZod(followTargetParamsSchema, 'params'), ctrl.unfollowUser)
+follows.get(
+  '/is-following/:userId',
+  validateZod(followStatusParamsSchema, 'params'),
+  ctrl.getFollowingStatus,
+)
+
+export default follows

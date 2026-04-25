@@ -4,6 +4,8 @@ import type { Logger } from 'pino'
 export type TokenPayload = {
   userId: string
   email: string
+  username: string
+  fullName: string | null
   name: string | null
   type: UserType
   status: UserStatus

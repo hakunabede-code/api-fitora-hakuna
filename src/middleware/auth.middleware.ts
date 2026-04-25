@@ -4,6 +4,7 @@ import { AppError } from '../errors/AppError.js'
 import { supabase } from '../config/supabase.js'
 import { isAccessTokenBlacklisted } from '../redis/accessTokenBlacklist.js'
 import { ensureDbUser } from '../services/auth/bootstrap.js'
+import { deriveUsernameFromIdentity } from '../services/auth/username.js'
 import type { AppEnv } from '../types/context.js'
 
 export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
@@ -23,8 +24,14 @@ export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
     throw new AppError('Unauthorized', 401, 'UNAUTHORIZED_401')
   }
 
-  const nameFromAuth = (authUser.user_metadata?.name as string) ?? null
-  const dbUser = await ensureDbUser(authUser.id, nameFromAuth)
+  const usernameFromAuth = deriveUsernameFromIdentity({
+    name:
+      (authUser.user_metadata?.username as string) ??
+      (authUser.user_metadata?.name as string) ??
+      null,
+    email: authUser.email,
+  })
+  const dbUser = await ensureDbUser(authUser.id, usernameFromAuth)
 
   if (dbUser.deletedAt) {
     throw new AppError('Unauthorized', 401, 'UNAUTHORIZED_401')
@@ -34,11 +41,13 @@ export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
     throw new AppError('Account is not active', 403, 'ACCOUNT_INACTIVE_403')
   }
 
-  const name = dbUser.name ?? nameFromAuth ?? null
+  const fullName = dbUser.name ?? null
   c.set('user', {
     userId: authUser.id,
     email: authUser.email ?? '',
-    name,
+    username: dbUser.username,
+    fullName,
+    name: fullName,
     type: dbUser.type as UserType,
     status: dbUser.status,
     isEmailVerified: !!authUser.email_confirmed_at,

@@ -5,6 +5,7 @@ interface BootstrappedUser {
   type: UserType
   status: string
   deletedAt: Date | null
+  username: string
   name: string | null
 }
 
@@ -15,26 +16,26 @@ interface BootstrappedUser {
  */
 export async function ensureDbUser(
   userId: string,
-  nameFromAuth: string | null,
+  usernameFromAuth: string,
 ): Promise<BootstrappedUser> {
   let dbUser = await userRepository.findUnique({
     where: { userId },
-    select: { type: true, status: true, deletedAt: true, name: true },
+    select: { type: true, status: true, deletedAt: true, username: true, name: true },
   })
 
   if (!dbUser) {
     dbUser = await userRepository.upsert({
       where: { userId },
-      create: { userId, type: 'ATHLETE', status: 'ACTIVE', name: nameFromAuth },
+      create: { userId, type: 'ATHLETE', status: 'ACTIVE', username: usernameFromAuth, name: null },
       update: {},
-      select: { type: true, status: true, deletedAt: true, name: true },
+      select: { type: true, status: true, deletedAt: true, username: true, name: true },
     })
   }
 
-  if (!dbUser.name && nameFromAuth) {
+  if (!dbUser.username) {
     await userRepository.update({
       where: { userId },
-      data: { name: nameFromAuth },
+      data: { username: usernameFromAuth },
     })
   }
 

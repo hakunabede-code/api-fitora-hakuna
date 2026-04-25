@@ -32,6 +32,8 @@ export const userInclude = {
 export type AuthUser = {
   userId: string
   email: string
+  username: string
+  fullName: string | null
   name: string | null
   type: UserType
   status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED'
@@ -86,7 +88,10 @@ export function formatUserResponse(user: AuthUser) {
   return {
     userId: user.userId,
     email: user.email,
-    name: user.name,
+    username: user.username,
+    fullName: user.fullName,
+    // Compatibility alias for older clients.
+    name: user.fullName,
     type: user.type,
     status: user.status,
     isEmailVerified: user.isEmailVerified,

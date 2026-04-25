@@ -1,5 +1,6 @@
 import { userRepository } from '../../repositories/user.repository.js'
 import { profileRepository } from '../../repositories/profile.repository.js'
+import type { Prisma } from '@prisma/client'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { AppError } from '../../errors/AppError.js'
 import { supabaseFailureDetail } from '../../errors/supabaseAuthErrorMap.js'
@@ -29,6 +30,7 @@ import {
   userInclude,
 } from './userPayload.js'
 import { db } from '../../repositories/base.repository.js'
+import { deriveUsernameFromIdentity } from './username.js'
 
 export const getMe = async (userId: string, opts?: { accessToken?: string }) => {
   let dbUser = await userRepository.findUnique({
@@ -51,21 +53,30 @@ export const getMe = async (userId: string, opts?: { accessToken?: string }) => 
     if (refreshed) dbUser = refreshed
   }
   const email = authUser?.email ?? ''
-  const nameFromAuth = (authUser?.user_metadata?.name as string) ?? null
-  let name = dbUser.name ?? null
-  if (!name && nameFromAuth) {
+  const usernameFromAuth = deriveUsernameFromIdentity({
+    name:
+      (authUser?.user_metadata?.username as string) ??
+      (authUser?.user_metadata?.name as string) ??
+      null,
+    email,
+  })
+  let username = dbUser.username
+  if (!username) {
     await userRepository.update({
       where: { userId },
-      data: { name: nameFromAuth },
+      data: { username: usernameFromAuth },
     })
-    name = nameFromAuth
+    username = usernameFromAuth
   }
+  const fullName = dbUser.name ?? null
   const isEmailVerified = !!authUser?.email_confirmed_at
 
   const authUserFormatted: AuthUser = {
     userId: dbUser.userId,
     email,
-    name,
+    username,
+    fullName,
+    name: fullName,
     type: dbUser.type,
     status: dbUser.status,
     isEmailVerified,
@@ -88,11 +99,36 @@ export const getMe = async (userId: string, opts?: { accessToken?: string }) => 
   return formatUserResponse(authUserFormatted)
 }
 
-export const updateMe = async (userId: string, data: { name: string }) => {
-  await userRepository.update({
-    where: { userId },
-    data: { name: data.name },
-  })
+export const updateMe = async (
+  userId: string,
+  data: { username?: string; name?: string | null },
+) => {
+  const nextData: { username?: string; name?: string | null } = {}
+  if (Object.prototype.hasOwnProperty.call(data, 'username') && data.username?.trim()) {
+    nextData.username = data.username.trim().toLowerCase()
+  }
+  if (Object.prototype.hasOwnProperty.call(data, 'name')) {
+    nextData.name = data.name ?? null
+  }
+  if (Object.keys(nextData).length > 0) {
+    try {
+      await userRepository.update({
+        where: { userId },
+        data: nextData,
+      })
+    } catch (err) {
+      const code = (err as Prisma.PrismaClientKnownRequestError | null)?.code
+      if (code === 'P2002') {
+        throw new AppError(
+          'Username is already taken',
+          409,
+          'USERNAME_TAKEN_409',
+          [{ field: 'username', message: 'Username is already taken' }],
+        )
+      }
+      throw err
+    }
+  }
   return getMe(userId)
 }
 

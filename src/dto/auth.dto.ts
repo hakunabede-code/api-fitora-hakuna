@@ -6,6 +6,8 @@ export type AuthUserPublic = {
   userId: string
   type: string
   status: string
+  username: string
+  fullName: string | null
   name: string | null
   email: string
 }

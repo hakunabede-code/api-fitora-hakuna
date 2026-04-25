@@ -22,6 +22,7 @@ import {
   isGoogleIdentityOlderThanEmail,
   userInclude,
 } from './userPayload.js'
+import { buildGeneratedUsername } from './username.js'
 
 /**
  * Browser OAuth gives a Supabase session in localStorage only. Call with refresh_token after Google redirect.
@@ -75,7 +76,11 @@ export const establishOAuthSession = async (
     }
   }
 
-  const nameFromAuth = (sessionUser.user_metadata?.name as string) ?? null
+  const nameFromAuth =
+    (sessionUser.user_metadata?.username as string) ??
+    (sessionUser.user_metadata?.name as string) ??
+    null
+  const generatedUsername = buildGeneratedUsername(sessionUser.id)
 
   let dbUser = await userRepository.findUnique({
     where: { userId: sessionUser.id },
@@ -83,7 +88,13 @@ export const establishOAuthSession = async (
   })
   if (!dbUser) {
     await userRepository.create({
-      data: { userId: sessionUser.id, type: 'ATHLETE', status: 'ACTIVE', name: nameFromAuth },
+      data: {
+        userId: sessionUser.id,
+        type: 'ATHLETE',
+        status: 'ACTIVE',
+        username: generatedUsername,
+        name: null,
+      },
     })
     dbUser = await userRepository.findUnique({
       where: { userId: sessionUser.id },
@@ -148,7 +159,7 @@ export const establishOAuthSession = async (
       if (refreshed) dbUser = refreshed
     } else {
       const displayNameForPrompt =
-        dbUser.name?.trim() ||
+        dbUser.username?.trim() ||
         (nameFromAuth?.trim() ?? '') ||
         (sessionUser.email ?? 'Your account')
       throw new AppError(
@@ -188,19 +199,21 @@ export const establishOAuthSession = async (
     throw new AppError('Please verify your email first', 403, 'EMAIL_NOT_VERIFIED_403')
   }
 
-  let displayName = dbUser.name ?? null
-  if (!displayName && nameFromAuth) {
+  let username = dbUser.username
+  if (!username) {
     await userRepository.update({
       where: { userId: dbUser.userId },
-      data: { name: nameFromAuth },
+      data: { username: generatedUsername },
     })
-    displayName = nameFromAuth
+    username = generatedUsername
   }
 
   const authUser: AuthUser = {
     userId: dbUser.userId,
     email: sessionUser.email ?? '',
-    name: displayName,
+    username,
+    fullName: dbUser.name ?? null,
+    name: dbUser.name ?? null,
     type: dbUser.type,
     status: dbUser.status,
     isEmailVerified: !!sessionUser.email_confirmed_at,

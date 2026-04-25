@@ -8,7 +8,7 @@ import { browserOriginFromRequestHeaders } from '../helpers/frontendOrigin.js'
 import logger from '../config/logger.js'
 
 export const register = async (c: Context<AppEnv>): Promise<Response> => {
-  const data = c.get('validatedBody') as { name: string; email: string; password: string }
+  const data = c.get('validatedBody') as { username: string; email: string; password: string }
   const requestOrigin = browserOriginFromRequestHeaders((name) => c.req.header(name))
   const result = await authService.register(data, { requestOrigin })
   return response(c, 201, 'Registration successful. Please check your email to verify your account.', result)
@@ -133,7 +133,7 @@ export const getMe = async (c: Context<AppEnv>): Promise<Response> => {
 }
 
 export const updateMe = async (c: Context<AppEnv>): Promise<Response> => {
-  const data = c.get('validatedBody') as { name: string }
+  const data = c.get('validatedBody') as { username?: string; name?: string | null }
   const user = c.get('user')
   const updated = await authService.updateMe(user.userId, data)
   return response(c, 200, 'Profile updated successfully', updated)

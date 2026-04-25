@@ -5,8 +5,9 @@ import { buildPagination } from '../helpers/pagination.js'
 import * as postsService from '../services/posts.service.js'
 
 export const listPosts = async (c: Context<AppEnv>): Promise<Response> => {
-  const q = c.get('validatedQuery') as { page: number; limit: number }
-  const { items, total } = await postsService.listPosts(q)
+  const user = c.get('user')
+  const q = c.get('validatedQuery') as { page: number; limit: number; feed: 'all' | 'following' }
+  const { items, total } = await postsService.listPosts(q, user.userId)
   const { meta, links } = buildPagination(c, q.page, q.limit, total)
   return response(c, 200, 'Posts retrieved successfully', items, null, [], meta, links)
 }
@@ -17,14 +18,32 @@ export const createPost = async (c: Context<AppEnv>): Promise<Response> => {
     content: string
     activityId?: string | null
     imageUrl?: string | null
+    visibility?: 'public' | 'friends' | 'private'
   }
   const row = await postsService.createPost(user.userId, user.type, body)
   return response(c, 201, 'Post created successfully', row)
 }
 
+export const listSavedPosts = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const q = c.get('validatedQuery') as { page: number; limit: number }
+  const { items, total } = await postsService.listSavedPosts(q, user.userId)
+  const { meta, links } = buildPagination(c, q.page, q.limit, total)
+  return response(c, 200, 'Reposted posts retrieved successfully', items, null, [], meta, links)
+}
+
+export const listLikedPosts = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const q = c.get('validatedQuery') as { page: number; limit: number }
+  const { items, total } = await postsService.listLikedPosts(q, user.userId)
+  const { meta, links } = buildPagination(c, q.page, q.limit, total)
+  return response(c, 200, 'Liked posts retrieved successfully', items, null, [], meta, links)
+}
+
 export const getPost = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
   const { id } = c.get('validatedParams') as { id: string }
-  const row = await postsService.getPost(id)
+  const row = await postsService.getPost(id, user.userId)
   return response(c, 200, 'Post retrieved successfully', row)
 }
 
@@ -43,9 +62,48 @@ export const postComment = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 201, 'Comment added', row)
 }
 
+export const updateComment = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { id, commentId } = c.get('validatedParams') as { id: string; commentId: string }
+  const { content } = c.get('validatedBody') as { content: string }
+  const row = await postsService.updateComment(id, commentId, user.userId, user.type, content)
+  return response(c, 200, 'Comment updated', row)
+}
+
+export const deleteComment = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { id, commentId } = c.get('validatedParams') as { id: string; commentId: string }
+  await postsService.deleteComment(id, commentId, user.userId, user.type)
+  return c.body(null, 204)
+}
+
 export const postLike = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const { id } = c.get('validatedParams') as { id: string }
   const result = await postsService.toggleLike(id, user.userId)
   return response(c, 200, 'OK', result)
+}
+
+export const savePost = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { id } = c.get('validatedParams') as { id: string }
+  const result = await postsService.savePost(id, user.userId)
+  return response(c, 200, result.status === 'already' ? 'Post already reposted.' : 'Post reposted.', result)
+}
+
+export const unsavePost = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { id } = c.get('validatedParams') as { id: string }
+  const result = await postsService.unsavePost(id, user.userId)
+  return response(c, 200, result.removed ? 'Repost removed.' : 'Post was not reposted.', result)
+}
+
+export const reportPost = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { id } = c.get('validatedParams') as { id: string }
+  const body = c.get('validatedBody') as { category: string; details?: string | null }
+  const result = await postsService.reportPost(id, user.userId, body)
+  const message =
+    result.status === 'duplicate' ? 'You already reported this post.' : 'Thanks — we received your report.'
+  return response(c, 200, message, result)
 }

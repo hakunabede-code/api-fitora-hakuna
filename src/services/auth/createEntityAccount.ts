@@ -7,6 +7,7 @@ import {
 } from '../../errors/supabaseAuthErrorMap.js'
 import { userRepository } from '../../repositories/user.repository.js'
 import type { UserType } from '@prisma/client'
+import { deriveUsernameFromIdentity } from './username.js'
 
 interface CreateAccountInput {
   email: string
@@ -25,6 +26,7 @@ interface CreateAccountResult {
  */
 export async function createEntityAccount(input: CreateAccountInput): Promise<CreateAccountResult> {
   const label = input.userType.toLowerCase().replace(/_/g, ' ')
+  const username = deriveUsernameFromIdentity({ name: input.name, email: input.email })
 
   const { data: authData, error } = await supabaseAdmin.auth.admin.createUser({
     email: input.email,
@@ -53,8 +55,14 @@ export async function createEntityAccount(input: CreateAccountInput): Promise<Cr
 
   await userRepository.upsert({
     where: { userId: authData.user.id },
-    create: { userId: authData.user.id, type: input.userType, status: 'ACTIVE', name: input.name },
-    update: { type: input.userType, name: input.name },
+    create: {
+      userId: authData.user.id,
+      type: input.userType,
+      status: 'ACTIVE',
+      username,
+      name: input.name,
+    },
+    update: { type: input.userType, username, name: input.name },
   })
 
   return { authUserId: authData.user.id }

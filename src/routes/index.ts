@@ -16,6 +16,7 @@ import weeklyStats from './weeklyStats.routes.js'
 import messages from './messages.routes.js'
 import fitbot from './fitbot.routes.js'
 import leaderboard from './leaderboard.routes.js'
+import follows from './follows.routes.js'
 
 const api = new Hono<AppEnv>()
 
@@ -64,6 +65,7 @@ api.route('/weekly-stats', weeklyStats)
 api.route('/messages', messages)
 api.route('/fitbot', fitbot)
 api.route('/leaderboard', leaderboard)
+api.route('/follows', follows)
 
 if (env.NODE_ENV === 'development') {
   api.get('/test-error', () => {

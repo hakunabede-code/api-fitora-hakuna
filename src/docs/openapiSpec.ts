@@ -98,9 +98,9 @@ export const openApiSpec = {
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['name', 'email', 'password', 'confirmPassword'],
+                required: ['username', 'email', 'password', 'confirmPassword'],
                 properties: {
-                  name: { type: 'string' },
+                  username: { type: 'string' },
                   email: { type: 'string', format: 'email' },
                   password: { type: 'string', format: 'password' },
                   confirmPassword: { type: 'string', format: 'password' },

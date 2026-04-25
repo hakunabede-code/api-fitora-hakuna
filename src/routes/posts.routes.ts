@@ -6,8 +6,11 @@ import * as ctrl from '../controllers/posts.controller.js'
 import {
   createPostBodySchema,
   postIdParamsSchema,
+  postCommentParamsSchema,
   listPostsQuerySchema,
+  listSavedPostsQuerySchema,
   createCommentBodySchema,
+  reportPostBodySchema,
 } from '../validations/posts.validation.js'
 
 const posts = new Hono<AppEnv>()
@@ -15,6 +18,8 @@ const posts = new Hono<AppEnv>()
 posts.use('*', authenticate, requireVerifiedEmail)
 
 posts.get('/', validateZod(listPostsQuerySchema, 'query'), ctrl.listPosts)
+posts.get('/saved', validateZod(listSavedPostsQuerySchema, 'query'), ctrl.listSavedPosts)
+posts.get('/liked', validateZod(listSavedPostsQuerySchema, 'query'), ctrl.listLikedPosts)
 posts.post('/', validateZod(createPostBodySchema, 'body'), ctrl.createPost)
 posts.get('/:id', validateZod(postIdParamsSchema, 'params'), ctrl.getPost)
 posts.delete('/:id', validateZod(postIdParamsSchema, 'params'), ctrl.deletePost)
@@ -24,6 +29,27 @@ posts.post(
   validateZod(createCommentBodySchema, 'body'),
   ctrl.postComment,
 )
+posts.patch(
+  '/:id/comments/:commentId',
+  validateZod(postCommentParamsSchema, 'params'),
+  validateZod(createCommentBodySchema, 'body'),
+  ctrl.updateComment,
+)
+posts.delete(
+  '/:id/comments/:commentId',
+  validateZod(postCommentParamsSchema, 'params'),
+  ctrl.deleteComment,
+)
 posts.post('/:id/like', validateZod(postIdParamsSchema, 'params'), ctrl.postLike)
+posts.post('/:id/save', validateZod(postIdParamsSchema, 'params'), ctrl.savePost)
+posts.delete('/:id/save', validateZod(postIdParamsSchema, 'params'), ctrl.unsavePost)
+posts.post('/:id/repost', validateZod(postIdParamsSchema, 'params'), ctrl.savePost)
+posts.delete('/:id/repost', validateZod(postIdParamsSchema, 'params'), ctrl.unsavePost)
+posts.post(
+  '/:id/report',
+  validateZod(postIdParamsSchema, 'params'),
+  validateZod(reportPostBodySchema, 'body'),
+  ctrl.reportPost,
+)
 
 export default posts

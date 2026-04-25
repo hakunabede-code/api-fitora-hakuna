@@ -7,13 +7,16 @@ type Enriched<T extends ItemWithUser> = T & { user: T['user'] & { name: string |
 export async function enrichWithAuthUser<T extends ItemWithUser>(item: T): Promise<Enriched<T>> {
   const [authResult, dbUser] = await Promise.all([
     supabaseAdmin.auth.admin.getUserById(item.user.userId),
-    userRepository.findUnique({ where: { userId: item.user.userId }, select: { name: true } }),
+    userRepository.findUnique({
+      where: { userId: item.user.userId },
+      select: { username: true, name: true },
+    }),
   ])
   return {
     ...item,
     user: {
       ...item.user,
-      name: dbUser?.name ?? null,
+      name: dbUser?.username ?? dbUser?.name ?? null,
       email: authResult.data?.user?.email ?? '',
     },
   }
@@ -27,7 +30,7 @@ export async function enrichWithAuthUsers<T extends ItemWithUser>(items: T[]): P
   const [dbUsers, authUsers] = await Promise.all([
     userRepository.findMany({
       where: { userId: { in: userIds } },
-      select: { userId: true, name: true },
+      select: { userId: true, username: true, name: true },
     }),
     Promise.all(
       userIds.map(async (id) => {
@@ -37,7 +40,9 @@ export async function enrichWithAuthUsers<T extends ItemWithUser>(items: T[]): P
     ),
   ])
 
-  const nameMap = new Map(dbUsers.map((u) => [u.userId, u.name]))
+  const nameMap = new Map(
+    dbUsers.map((u) => [u.userId, u.username ?? u.name ?? null]),
+  )
   const emailMap = new Map(authUsers.map((u) => [u.userId, u.email]))
 
   return items.map((item) => ({

@@ -1,0 +1,247 @@
+import { Prisma } from '@prisma/client'
+import { db } from '../repositories/base.repository.js'
+import { AppError } from '../errors/AppError.js'
+import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
+import { profilePictureDocs } from './auth/userPayload.js'
+
+const publicUserSelect = {
+  userId: true,
+  username: true,
+  name: true,
+  type: true,
+  documents: profilePictureDocs,
+  profile: {
+    select: {
+      bio: true,
+      state: true,
+    },
+  },
+  _count: {
+    select: {
+      followers: true,
+      following: true,
+    },
+  },
+} as const
+
+export async function listFollowingIds(followerId: string): Promise<string[]> {
+  const rows = await db.follow.findMany({
+    where: { followerId },
+    select: { followingId: true },
+  })
+  return rows.map((r) => r.followingId)
+}
+
+export async function followUser(followerId: string, targetUserId: string) {
+  if (followerId === targetUserId) {
+    throw new AppError('You cannot follow yourself', 400, 'INVALID_FOLLOW_400')
+  }
+  const target = await db.user.findFirst({
+    where: { userId: targetUserId, deletedAt: null },
+    select: { userId: true },
+  })
+  if (!target) {
+    throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
+  }
+  try {
+    await db.follow.create({
+      data: { followerId, followingId: targetUserId },
+    })
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+      return { status: 'already' as const }
+    }
+    throw e
+  }
+  await invalidateAllEntityReadCaches()
+  return { status: 'created' as const }
+}
+
+export async function unfollowUser(followerId: string, targetUserId: string) {
+  const res = await db.follow.deleteMany({
+    where: { followerId, followingId: targetUserId },
+  })
+  await invalidateAllEntityReadCaches()
+  return { removed: res.count > 0 }
+}
+
+export async function getFollowCounts(userId: string) {
+  const [following, followers] = await Promise.all([
+    db.follow.count({ where: { followerId: userId } }),
+    db.follow.count({ where: { followingId: userId } }),
+  ])
+  return { following, followers }
+}
+
+export async function isFollowing(followerId: string, targetUserId: string) {
+  const row = await db.follow.findFirst({
+    where: { followerId, followingId: targetUserId },
+    select: { followerId: true },
+  })
+  return !!row
+}
+
+export async function listFollowers(
+  targetUserId: string,
+  query: { page: number; limit: number },
+) {
+  const skip = (query.page - 1) * query.limit
+  const [rows, total] = await Promise.all([
+    db.follow.findMany({
+      where: { followingId: targetUserId },
+      skip,
+      take: query.limit,
+      orderBy: { createdAt: 'desc' },
+      include: { follower: { select: publicUserSelect } },
+    }),
+    db.follow.count({ where: { followingId: targetUserId } }),
+  ])
+  return { items: rows.map((r) => r.follower), total }
+}
+
+export async function listFollowing(
+  targetUserId: string,
+  query: { page: number; limit: number },
+) {
+  const skip = (query.page - 1) * query.limit
+  const [rows, total] = await Promise.all([
+    db.follow.findMany({
+      where: { followerId: targetUserId },
+      skip,
+      take: query.limit,
+      orderBy: { createdAt: 'desc' },
+      include: { following: { select: publicUserSelect } },
+    }),
+    db.follow.count({ where: { followerId: targetUserId } }),
+  ])
+  return { items: rows.map((r) => r.following), total }
+}
+
+export async function getSuggestions(viewerId: string, limit: number) {
+  const existing = await db.follow.findMany({
+    where: { followerId: viewerId },
+    select: { followingId: true },
+  })
+  const exclude = new Set(existing.map((e) => e.followingId))
+  exclude.add(viewerId)
+
+  const users = await db.user.findMany({
+    where: {
+      deletedAt: null,
+      type: 'ATHLETE',
+      userId: { notIn: [...exclude] },
+    },
+    take: limit,
+    orderBy: { createdAt: 'desc' },
+    select: publicUserSelect,
+  })
+  return users
+}
+
+export async function getPublicProfileByUsername(username: string) {
+  const normalized = username.trim().toLowerCase()
+  const user = await db.user.findFirst({
+    where: {
+      deletedAt: null,
+      username: { equals: normalized, mode: 'insensitive' },
+    },
+    select: publicUserSelect,
+  })
+  if (!user) {
+    throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
+  }
+  return user
+}
+
+export async function listPublicPostsByUsername(
+  username: string,
+  query: { page: number; limit: number },
+  viewerUserId?: string,
+) {
+  const normalized = username.trim().toLowerCase()
+  const user = await db.user.findFirst({
+    where: {
+      deletedAt: null,
+      username: { equals: normalized, mode: 'insensitive' },
+    },
+    select: { userId: true },
+  })
+  if (!user) {
+    throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
+  }
+
+  const skip = (query.page - 1) * query.limit
+  const includeLikesAndSaves = !!viewerUserId
+  const [rows, total] = await Promise.all([
+    db.post.findMany({
+      where: {
+        visibility: 'PUBLIC',
+        OR: [
+          { userId: user.userId },
+          { saves: { some: { userId: user.userId } } },
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take: query.limit,
+      include: {
+        user: { select: publicUserSelect },
+        activity: {
+          select: {
+            id: true,
+            title: true,
+            type: true,
+            distance: true,
+            duration: true,
+            startedAt: true,
+          },
+        },
+        ...(includeLikesAndSaves
+          ? {
+              likes: {
+                where: { userId: viewerUserId! },
+                select: { id: true },
+                take: 1,
+              },
+              saves: {
+                where: { userId: viewerUserId! },
+                select: { id: true },
+                take: 1,
+              },
+            }
+          : {}),
+        _count: { select: { likes: true, comments: true, saves: true } },
+      },
+    }),
+    db.post.count({
+      where: {
+        visibility: 'PUBLIC',
+        OR: [
+          { userId: user.userId },
+          { saves: { some: { userId: user.userId } } },
+        ],
+      },
+    }),
+  ])
+  const items = rows.map((row) => {
+    const likedByMe = includeLikesAndSaves && Array.isArray((row as { likes?: { id: string }[] }).likes)
+      ? (((row as { likes?: { id: string }[] }).likes?.length ?? 0) > 0)
+      : false
+    const repostedByMe = includeLikesAndSaves && Array.isArray((row as { saves?: { id: string }[] }).saves)
+      ? (((row as { saves?: { id: string }[] }).saves?.length ?? 0) > 0)
+      : false
+    const rest = { ...(row as typeof row & {
+      likes?: { id: string }[]
+      saves?: { id: string }[]
+    }) }
+    delete rest.likes
+    delete rest.saves
+    return {
+      ...rest,
+      likedByMe,
+      repostedByMe,
+      viewerFollowsAuthor: false,
+    }
+  })
+  return { items, total }
+}

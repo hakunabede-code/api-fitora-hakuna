@@ -21,15 +21,17 @@ import {
   supabaseFailureDetail,
   throwMappedSupabaseClientAuthError,
 } from '../../errors/supabaseAuthErrorMap.js'
+import { deriveUsernameFromIdentity } from './username.js'
 
 export const register = async (
   data: {
-    name: string
+    username: string
     email: string
     password: string
   },
   opts?: { requestOrigin?: string },
 ) => {
+  const normalizedUsername = data.username.trim().toLowerCase()
   const frontendOrigin = resolvePublicWebBaseForEmailLinks({ requestOrigin: opts?.requestOrigin })
 
   const emailRedirectTo = `${frontendOrigin}/auth/callback?oauth_flow=login`
@@ -38,7 +40,7 @@ export const register = async (
     email: data.email,
     password: data.password,
     options: {
-      data: { name: data.name },
+      data: { username: normalizedUsername },
       /** Opens `/auth/callback` so the browser completes the same session bridge as Google OAuth (implicit hash tokens). */
       emailRedirectTo,
     },
@@ -74,19 +76,33 @@ export const register = async (
     await throwDuplicateEmailConflict(data.email)
   }
 
-  await userRepository.upsert({
-    where: { userId: authData.user.id },
-    create: {
-      userId: authData.user.id,
-      type: 'ATHLETE',
-      status: 'ACTIVE',
-      name: data.name,
-      passwordSignupAt: new Date(),
-    },
-    update: { name: data.name, passwordSignupAt: new Date() },
-  })
+  try {
+    await userRepository.upsert({
+      where: { userId: authData.user.id },
+      create: {
+        userId: authData.user.id,
+        type: 'ATHLETE',
+        status: 'ACTIVE',
+        username: normalizedUsername,
+        name: null,
+        passwordSignupAt: new Date(),
+      },
+      update: { username: normalizedUsername, passwordSignupAt: new Date() },
+    })
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code
+    if (code === 'P2002') {
+      throw new AppError(
+        'Username is already taken',
+        409,
+        'USERNAME_TAKEN_409',
+        [{ field: 'username', message: 'Username is already taken' }],
+      )
+    }
+    throw err
+  }
 
-  return { email: data.email, name: data.name }
+  return { email: data.email, username: normalizedUsername }
 }
 
 export const login = async (data: { email: string; password: string }) => {
@@ -145,20 +161,28 @@ export const login = async (data: { email: string; password: string }) => {
     throw new AppError('Please verify your email first', 403, 'EMAIL_NOT_VERIFIED_403')
   }
 
-  const nameFromAuth = (sessionData.user.user_metadata?.name as string) ?? null
-  let displayName = dbUser.name ?? null
-  if (!displayName && nameFromAuth) {
+  const usernameFromAuth = deriveUsernameFromIdentity({
+    name:
+      (sessionData.user.user_metadata?.username as string) ??
+      (sessionData.user.user_metadata?.name as string) ??
+      null,
+    email: sessionData.user.email,
+  })
+  let username = dbUser.username
+  if (!username) {
     await userRepository.update({
       where: { userId: dbUser.userId },
-      data: { name: nameFromAuth },
+      data: { username: usernameFromAuth },
     })
-    displayName = nameFromAuth
+    username = usernameFromAuth
   }
 
   const authUser: AuthUser = {
     userId: dbUser.userId,
     email: sessionData.user.email ?? '',
-    name: displayName,
+    username,
+    fullName: dbUser.name ?? null,
+    name: dbUser.name ?? null,
     type: dbUser.type,
     status: dbUser.status,
     isEmailVerified: !!sessionData.user.email_confirmed_at,
