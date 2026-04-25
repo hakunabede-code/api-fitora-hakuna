@@ -230,12 +230,12 @@ export async function listPublicPostsByUsername(
     const repostedByMe = includeLikesAndSaves && Array.isArray((row as { saves?: { id: string }[] }).saves)
       ? (((row as { saves?: { id: string }[] }).saves?.length ?? 0) > 0)
       : false
-    const rest = { ...(row as typeof row & {
+    const { likes: _likes, saves: _saves, ...rest } = row as typeof row & {
       likes?: { id: string }[]
       saves?: { id: string }[]
-    }) }
-    delete rest.likes
-    delete rest.saves
+    }
+    void _likes
+    void _saves
     return {
       ...rest,
       likedByMe,
