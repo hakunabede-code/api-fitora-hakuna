@@ -61,7 +61,10 @@ export const refresh = async (c: Context<AppEnv>): Promise<Response> => {
     if (result.refreshToken) {
       setRefreshCookie(c, result.refreshToken)
     }
-    return response(c, 200, 'Token refreshed successfully', { accessToken: result.accessToken })
+    return response(c, 200, 'Token refreshed successfully', {
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+    })
   } catch (e) {
     if (e instanceof AppError && e.statusCode === 401) {
       clearRefreshCookie(c)
