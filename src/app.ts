@@ -7,6 +7,7 @@ import type { AppEnv } from './types/context.js'
 import { requestId } from './middleware/requestId.middleware.js'
 import { httpLogger } from './middleware/httpLogger.middleware.js'
 import { apiRateLimit } from './middleware/rateLimit.middleware.js'
+import { idempotency } from './middleware/idempotency.middleware.js'
 import { errorHandler } from './middleware/errorHandler.middleware.js'
 import { env } from './config/env.js'
 import { isShuttingDown } from './config/shutdownState.js'
@@ -72,6 +73,7 @@ app.use('*', cors({
 }))
 
 app.use('/api/v1/*', apiRateLimit)
+app.use('/api/v1/*', idempotency)
 app.route('/api/v1', api)
 
 app.get('/', (c) =>

@@ -30,5 +30,7 @@ export const httpLogger = createMiddleware<AppEnv>(async (c, next) => {
     reqLogger.error(base)
   } else if (status >= 400) {
     reqLogger.warn(base)
+  } else {
+    reqLogger.info(base)
   }
 })

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import 'dotenv/config'
+import logger from './logger.js'
 
 const envSchema = z.object({
   PORT: z.coerce.number({ message: 'PORT is required' }),
@@ -92,7 +93,7 @@ const envSchema = z.object({
 
 const result = envSchema.safeParse(process.env)
 if (!result.success) {
-  console.error('Invalid environment configuration:', result.error.issues)
+  logger.error({ issues: result.error.issues }, 'Invalid environment configuration')
   process.exit(1)
 }
 

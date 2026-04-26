@@ -44,13 +44,13 @@ export const handleUpload = <T extends z.ZodType>(bodySchema?: T) =>
           message: issue.message,
         }))
         return c.json({
-          statusCode: 400,
+          statusCode: 422,
           success: false,
           message: 'Validation failed',
-          errorCode: 'VALIDATION_ERROR_400',
+          errorCode: 'VALIDATION_ERROR_422',
           timestamp: new Date().toISOString(),
           errors,
-        }, 400)
+        }, 422)
       }
       c.set('validatedBody', result.data)
     }

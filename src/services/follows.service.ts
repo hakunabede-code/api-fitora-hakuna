@@ -155,7 +155,7 @@ export async function getPublicProfileByUsername(username: string) {
 
 export async function listPublicPostsByUsername(
   username: string,
-  query: { page: number; limit: number },
+  query: { page: number; limit: number; visibility?: 'private' },
   viewerUserId?: string,
 ) {
   const normalized = username.trim().toLowerCase()
@@ -170,15 +170,109 @@ export async function listPublicPostsByUsername(
     throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
   }
 
+  if (query.visibility === 'private') {
+    if (!viewerUserId || viewerUserId !== user.userId) {
+      throw new AppError('Forbidden', 403, 'FORBIDDEN_403')
+    }
+    const skip = (query.page - 1) * query.limit
+    const [rows, total] = await Promise.all([
+      db.post.findMany({
+        where: {
+          userId: user.userId,
+          visibility: 'PRIVATE',
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: query.limit,
+        include: {
+          user: { select: publicUserSelect },
+          activity: {
+            select: {
+              id: true,
+              title: true,
+              type: true,
+              distance: true,
+              duration: true,
+              startedAt: true,
+            },
+          },
+          likes: {
+            where: { userId: viewerUserId },
+            select: { id: true },
+            take: 1,
+          },
+          saves: {
+            where: { userId: viewerUserId },
+            select: { id: true },
+            take: 1,
+          },
+          _count: { select: { likes: true, comments: true, saves: true } },
+        },
+      }),
+      db.post.count({
+        where: {
+          userId: user.userId,
+          visibility: 'PRIVATE',
+        },
+      }),
+    ])
+    const items = rows.map((row) => {
+      const likedByMe = Array.isArray((row as { likes?: { id: string }[] }).likes)
+        ? (((row as { likes?: { id: string }[] }).likes?.length ?? 0) > 0)
+        : false
+      const repostedByMe = Array.isArray((row as { saves?: { id: string }[] }).saves)
+        ? (((row as { saves?: { id: string }[] }).saves?.length ?? 0) > 0)
+        : false
+      const { likes: _likes, saves: _saves, ...rest } = row as typeof row & {
+        likes?: { id: string }[]
+        saves?: { id: string }[]
+      }
+      void _likes
+      void _saves
+      return {
+        ...rest,
+        likedByMe,
+        repostedByMe,
+        viewerFollowsAuthor: false,
+      }
+    })
+    return { items, total }
+  }
+
+  let canViewFriendsPosts = false
+  if (viewerUserId && viewerUserId === user.userId) {
+    canViewFriendsPosts = true
+  } else if (viewerUserId) {
+    const [viewerFollowsAuthor, authorFollowsViewer] = await Promise.all([
+      db.follow.findFirst({
+        where: { followerId: viewerUserId, followingId: user.userId },
+        select: { followerId: true },
+      }),
+      db.follow.findFirst({
+        where: { followerId: user.userId, followingId: viewerUserId },
+        select: { followerId: true },
+      }),
+    ])
+    canViewFriendsPosts = !!viewerFollowsAuthor && !!authorFollowsViewer
+  }
+
+  const allowedVisibilities: ('PUBLIC' | 'FRIENDS')[] = canViewFriendsPosts
+    ? ['PUBLIC', 'FRIENDS']
+    : ['PUBLIC']
+
   const skip = (query.page - 1) * query.limit
   const includeLikesAndSaves = !!viewerUserId
   const [rows, total] = await Promise.all([
     db.post.findMany({
       where: {
-        visibility: 'PUBLIC',
+        visibility: { in: allowedVisibilities },
         OR: [
           { userId: user.userId },
-          { saves: { some: { userId: user.userId } } },
+          {
+            saves: {
+              some: { userId: user.userId },
+            },
+          },
         ],
       },
       orderBy: { createdAt: 'desc' },
@@ -215,10 +309,14 @@ export async function listPublicPostsByUsername(
     }),
     db.post.count({
       where: {
-        visibility: 'PUBLIC',
+        visibility: { in: allowedVisibilities },
         OR: [
           { userId: user.userId },
-          { saves: { some: { userId: user.userId } } },
+          {
+            saves: {
+              some: { userId: user.userId },
+            },
+          },
         ],
       },
     }),

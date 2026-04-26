@@ -1,4 +1,5 @@
 import type { UserType } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 
@@ -44,56 +45,135 @@ export async function getLeaderboard(
   }
 
   const { start, end } = rangeForPeriod(period)
-  const rows = await db.activity.groupBy({
-    by: ['userId'],
-    where: {
-      startedAt: { gte: start, lt: end },
-    },
-    _sum: {
-      distance: true,
-      calories: true,
-    },
-  })
+  const scoreExpr =
+    metric === 'calories'
+      ? Prisma.sql`COALESCE(a.total_cal, 0)`
+      : Prisma.sql`COALESCE(a.total_km, 0)`
 
-  const scored = rows
-    .map((r) => {
-      const totalKm = r._sum.distance ?? 0
-      const totalCal = r._sum.calories ?? 0
-      const score = metric === 'calories' ? totalCal : totalKm
-      return { userId: r.userId, totalKm, totalCal, score }
-    })
-    .filter((r) => r.score > 0)
-    .sort((a, b) => b.score - a.score)
+  type RankedRow = {
+    rank: bigint
+    userId: string
+    username: string | null
+    name: string | null
+    profilePictureUrl: string | null
+    totalKm: number
+    totalCal: number
+  }
 
-  const ranked = scored.map((r, idx) => ({ ...r, rank: idx + 1 }))
-  const userIds = [...new Set([...ranked.slice(0, limit).map((r) => r.userId), viewerUserId])]
-  const users = await db.user.findMany({
-    where: { userId: { in: userIds } },
-    select: { userId: true, name: true },
-  })
-  const nameById = new Map(users.map((u) => [u.userId, u.name]))
+  const topRows = await db.$queryRaw<RankedRow[]>(Prisma.sql`
+    WITH aggregated AS (
+      SELECT
+        act.user_id,
+        SUM(act.distance_km)::double precision AS total_km,
+        SUM(act.calories)::double precision AS total_cal
+      FROM public.activities act
+      WHERE act.started_at >= ${start}
+        AND act.started_at < ${end}
+      GROUP BY act.user_id
+    ),
+    ranked AS (
+      SELECT
+        a.user_id,
+        a.total_km,
+        a.total_cal,
+        ROW_NUMBER() OVER (ORDER BY ${scoreExpr} DESC, a.user_id ASC) AS rank
+      FROM aggregated a
+      WHERE ${scoreExpr} > 0
+    )
+    SELECT
+      r.rank,
+      r.user_id AS "userId",
+      u.username,
+      u.name,
+      (
+        SELECT d.file_url
+        FROM public.documents d
+        WHERE d.user_id = u.user_id
+          AND d.deleted_at IS NULL
+          AND d.category = 'PROFILE_PICTURE'
+        ORDER BY d.created_at DESC
+        LIMIT 1
+      ) AS "profilePictureUrl",
+      r.total_km AS "totalKm",
+      r.total_cal AS "totalCal"
+    FROM ranked r
+    JOIN public.users u
+      ON u.user_id = r.user_id
+    WHERE u.deleted_at IS NULL
+    ORDER BY r.rank ASC
+    LIMIT ${limit};
+  `)
 
-  const topOut = ranked.slice(0, limit).map((r) => ({
-    rank: r.rank,
+  const topOut = topRows.map((r) => ({
+    rank: Number(r.rank),
     userId: r.userId,
-    name: nameById.get(r.userId) ?? null,
-    totalKm: r.totalKm,
-    totalCal: r.totalCal,
+    username: r.username ?? null,
+    name: r.name ?? null,
+    profilePictureUrl: r.profilePictureUrl?.trim() || null,
+    totalKm: r.totalKm ?? 0,
+    totalCal: r.totalCal ?? 0,
   }))
 
-  const viewerRow = ranked.find((r) => r.userId === viewerUserId)
-  const viewerEntry = viewerRow
+  const viewerRows = await db.$queryRaw<RankedRow[]>(Prisma.sql`
+    WITH aggregated AS (
+      SELECT
+        act.user_id,
+        SUM(act.distance_km)::double precision AS total_km,
+        SUM(act.calories)::double precision AS total_cal
+      FROM public.activities act
+      WHERE act.started_at >= ${start}
+        AND act.started_at < ${end}
+      GROUP BY act.user_id
+    ),
+    ranked AS (
+      SELECT
+        a.user_id,
+        a.total_km,
+        a.total_cal,
+        ROW_NUMBER() OVER (ORDER BY ${scoreExpr} DESC, a.user_id ASC) AS rank
+      FROM aggregated a
+      WHERE ${scoreExpr} > 0
+    )
+    SELECT
+      r.rank,
+      r.user_id AS "userId",
+      u.username,
+      u.name,
+      (
+        SELECT d.file_url
+        FROM public.documents d
+        WHERE d.user_id = u.user_id
+          AND d.deleted_at IS NULL
+          AND d.category = 'PROFILE_PICTURE'
+        ORDER BY d.created_at DESC
+        LIMIT 1
+      ) AS "profilePictureUrl",
+      r.total_km AS "totalKm",
+      r.total_cal AS "totalCal"
+    FROM public.users u
+    LEFT JOIN ranked r
+      ON r.user_id = u.user_id
+    WHERE u.user_id = ${viewerUserId}
+    LIMIT 1;
+  `)
+
+  const viewerRow = viewerRows[0]
+  const viewerEntry = viewerRow && viewerRow.rank
     ? {
-        rank: viewerRow.rank,
+        rank: Number(viewerRow.rank),
         userId: viewerUserId,
-        name: nameById.get(viewerUserId) ?? null,
-        totalKm: viewerRow.totalKm,
-        totalCal: viewerRow.totalCal,
+        username: viewerRow.username ?? null,
+        name: viewerRow.name ?? null,
+        profilePictureUrl: viewerRow.profilePictureUrl?.trim() || null,
+        totalKm: viewerRow.totalKm ?? 0,
+        totalCal: viewerRow.totalCal ?? 0,
       }
     : {
-        rank: ranked.length + 1,
+        rank: topOut.length + 1,
         userId: viewerUserId,
-        name: nameById.get(viewerUserId) ?? null,
+        username: viewerRow?.username ?? null,
+        name: viewerRow?.name ?? null,
+        profilePictureUrl: viewerRow?.profilePictureUrl?.trim() || null,
         totalKm: 0,
         totalCal: 0,
       }

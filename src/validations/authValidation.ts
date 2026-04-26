@@ -58,6 +58,10 @@ export const loginHintSchema = z.object({
   email: z.string().trim().toLowerCase().email('Invalid email format'),
 })
 
+export const refreshSchema = z.object({
+  refreshToken: z.string().trim().min(1).optional(),
+})
+
 export const updateMeSchema = z.object({
   username: z.string().trim().toLowerCase().min(4, 'Username must be at least 4 characters').max(20, 'Username must be 20 characters or less').regex(/^[a-z0-9._]+$/, 'Username can only use lowercase letters, numbers, dot, and underscore').optional(),
   name: z.string().trim().max(100).nullable().optional(),

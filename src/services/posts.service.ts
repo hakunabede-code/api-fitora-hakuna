@@ -1,9 +1,11 @@
-import type { Prisma, UserType } from '@prisma/client'
+import { Prisma, type UserType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 import { profilePictureDocs } from './auth/userPayload.js'
 import { listFollowingIds } from './follows.service.js'
+import { supabaseAdmin } from '../config/supabase.js'
+import { getCachedSignedUrl } from '../redis/signedUrlCache.js'
 
 const feedUserSelect = {
   userId: true,
@@ -13,8 +15,99 @@ const feedUserSelect = {
   documents: profilePictureDocs,
 } as const
 
+const POST_IMAGE_SIGNED_URL_TTL_SEC = 3600
+const DOCUMENTS_URI_PREFIX = 'documents://'
+
+function extractDocumentsPathFromUrl(url: string): string | null {
+  const trimmed = url.trim()
+  if (!trimmed) return null
+  if (trimmed.startsWith(DOCUMENTS_URI_PREFIX)) {
+    return trimmed.slice(DOCUMENTS_URI_PREFIX.length) || null
+  }
+  try {
+    const parsed = new URL(trimmed)
+    const signMarker = '/storage/v1/object/sign/documents/'
+    const publicMarker = '/storage/v1/object/public/documents/'
+    const pathFromSign = parsed.pathname.includes(signMarker)
+      ? parsed.pathname.split(signMarker)[1]
+      : null
+    const pathFromPublic = parsed.pathname.includes(publicMarker)
+      ? parsed.pathname.split(publicMarker)[1]
+      : null
+    const rawPath = pathFromSign ?? pathFromPublic
+    if (!rawPath) return null
+    const decoded = decodeURIComponent(rawPath)
+    return decoded || null
+  } catch {
+    return null
+  }
+}
+
+function normalizeIncomingPostImageUrl(imageUrl?: string | null): string | undefined {
+  const raw = imageUrl?.trim()
+  if (!raw) return undefined
+  const path = extractDocumentsPathFromUrl(raw)
+  if (!path) return raw
+  return `${DOCUMENTS_URI_PREFIX}${path}`
+}
+
+async function resolvePostImageUrl(imageUrl?: string | null): Promise<string | null> {
+  const raw = imageUrl?.trim()
+  if (!raw) return null
+  const path = extractDocumentsPathFromUrl(raw)
+  if (!path) return raw
+  const signedUrl = await getCachedSignedUrl(
+    'documents',
+    path,
+    POST_IMAGE_SIGNED_URL_TTL_SEC,
+    async () => {
+      const { data, error } = await supabaseAdmin.storage
+        .from('documents')
+        .createSignedUrl(path, POST_IMAGE_SIGNED_URL_TTL_SEC)
+      if (error || !data?.signedUrl) return null
+      return data.signedUrl
+    },
+  )
+  return signedUrl ?? ''
+}
+
 function canManageAll(userType: UserType) {
   return userType === 'ADMIN' || userType === 'SUPER_ADMIN'
+}
+
+async function canViewerAccessPostVisibility(
+  post: { userId: string; visibility: 'PUBLIC' | 'FRIENDS' | 'PRIVATE' },
+  viewerUserId: string,
+): Promise<boolean> {
+  if (post.userId === viewerUserId) return true
+  if (post.visibility === 'PUBLIC') return true
+  if (post.visibility === 'PRIVATE') return false
+  const [viewerFollowsAuthor, authorFollowsViewer] = await Promise.all([
+    db.follow.findFirst({
+      where: { followerId: viewerUserId, followingId: post.userId },
+      select: { followerId: true },
+    }),
+    db.follow.findFirst({
+      where: { followerId: post.userId, followingId: viewerUserId },
+      select: { followerId: true },
+    }),
+  ])
+  return !!viewerFollowsAuthor && !!authorFollowsViewer
+}
+
+async function assertViewerCanAccessPost(postId: string, viewerUserId: string) {
+  const post = await db.post.findUnique({
+    where: { id: postId },
+    select: { id: true, userId: true, visibility: true },
+  })
+  if (!post) {
+    throw new AppError('Post not found', 404, 'POST_NOT_FOUND_404')
+  }
+  const allowed = await canViewerAccessPostVisibility(post, viewerUserId)
+  if (!allowed) {
+    throw new AppError('Post not found', 404, 'POST_NOT_FOUND_404')
+  }
+  return post
 }
 
 function buildPostVisibilityWhere(viewerUserId: string): Prisma.PostWhereInput {
@@ -42,15 +135,26 @@ export async function listPosts(
   const followingIds = await listFollowingIds(viewerUserId)
   const followingSet = new Set(followingIds)
   const visibilityWhere = buildPostVisibilityWhere(viewerUserId)
-  const where =
+  // "Only me" posts should stay in profile private tab, not main feed tabs.
+  const excludeOwnPrivateFromFeed: Prisma.PostWhereInput = {
+    NOT: {
+      userId: viewerUserId,
+      visibility: 'PRIVATE',
+    },
+  }
+  const where: Prisma.PostWhereInput =
     feed === 'following'
       ? {
           AND: [
             { userId: { in: [...new Set([viewerUserId, ...followingIds])] } },
             visibilityWhere,
+            excludeOwnPrivateFromFeed,
           ],
         }
-      : visibilityWhere
+      : {
+          // "For You" should not surface friends-only/only-me visibility.
+          AND: [{ visibility: 'PUBLIC' }, excludeOwnPrivateFromFeed],
+        }
 
   const [rows, total] = await Promise.all([
     db.post.findMany({
@@ -85,13 +189,16 @@ export async function listPosts(
     }),
     db.post.count({ where }),
   ])
-  const items = rows.map(({ likes, saves, ...row }) => ({
-    ...row,
-    likedByMe: likes.length > 0,
-    repostedByMe: saves.length > 0,
-    viewerFollowsAuthor:
-      row.userId !== viewerUserId && followingSet.has(row.userId),
-  }))
+  const items = await Promise.all(
+    rows.map(async ({ likes, saves, ...row }) => ({
+      ...row,
+      imageUrl: await resolvePostImageUrl(row.imageUrl),
+      likedByMe: likes.length > 0,
+      repostedByMe: saves.length > 0,
+      viewerFollowsAuthor:
+        row.userId !== viewerUserId && followingSet.has(row.userId),
+    })),
+  )
   return { items, total }
 }
 
@@ -102,10 +209,14 @@ export async function listSavedPosts(
   const skip = (query.page - 1) * query.limit
   const followingIds = await listFollowingIds(viewerUserId)
   const followingSet = new Set(followingIds)
+  const visibilityWhere = buildPostVisibilityWhere(viewerUserId)
 
   const [rows, total] = await Promise.all([
     db.postSave.findMany({
-      where: { userId: viewerUserId },
+      where: {
+        userId: viewerUserId,
+        post: visibilityWhere,
+      },
       orderBy: { createdAt: 'desc' },
       skip,
       take: query.limit,
@@ -133,19 +244,25 @@ export async function listSavedPosts(
         },
       },
     }),
-    db.postSave.count({ where: { userId: viewerUserId } }),
+    db.postSave.count({
+      where: {
+        userId: viewerUserId,
+        post: visibilityWhere,
+      },
+    }),
   ])
 
-  const items = rows.map(({ post }) => {
+  const items = await Promise.all(rows.map(async ({ post }) => {
     const { likes, ...row } = post
     return {
       ...row,
+      imageUrl: await resolvePostImageUrl(row.imageUrl),
       likedByMe: likes.length > 0,
       repostedByMe: true,
       viewerFollowsAuthor:
         row.userId !== viewerUserId && followingSet.has(row.userId),
     }
-  })
+  }))
   return { items, total }
 }
 
@@ -156,10 +273,14 @@ export async function listLikedPosts(
   const skip = (query.page - 1) * query.limit
   const followingIds = await listFollowingIds(viewerUserId)
   const followingSet = new Set(followingIds)
+  const visibilityWhere = buildPostVisibilityWhere(viewerUserId)
 
   const [rows, total] = await Promise.all([
     db.postLike.findMany({
-      where: { userId: viewerUserId },
+      where: {
+        userId: viewerUserId,
+        post: visibilityWhere,
+      },
       orderBy: { createdAt: 'desc' },
       skip,
       take: query.limit,
@@ -187,19 +308,25 @@ export async function listLikedPosts(
         },
       },
     }),
-    db.postLike.count({ where: { userId: viewerUserId } }),
+    db.postLike.count({
+      where: {
+        userId: viewerUserId,
+        post: visibilityWhere,
+      },
+    }),
   ])
 
-  const items = rows.map(({ post }) => {
+  const items = await Promise.all(rows.map(async ({ post }) => {
     const { saves, ...row } = post
     return {
       ...row,
+      imageUrl: await resolvePostImageUrl(row.imageUrl),
       likedByMe: true,
       repostedByMe: saves.length > 0,
       viewerFollowsAuthor:
         row.userId !== viewerUserId && followingSet.has(row.userId),
     }
-  })
+  }))
   return { items, total }
 }
 
@@ -216,38 +343,57 @@ export async function createPost(
   if (userType !== 'ATHLETE' && userType !== 'ADMIN' && userType !== 'SUPER_ADMIN') {
     throw new AppError('You cannot create posts', 403, 'FORBIDDEN_403')
   }
-  if (data.activityId) {
-    const act = await db.activity.findUnique({ where: { id: data.activityId } })
-    if (!act || act.userId !== userId) {
-      throw new AppError('Activity not found', 404, 'ACTIVITY_NOT_FOUND_404')
-    }
-    const existing = await db.post.findUnique({ where: { activityId: data.activityId } })
-    if (existing) {
+  const normalizedVisibility =
+    data.visibility === 'friends'
+      ? 'FRIENDS'
+      : data.visibility === 'private'
+        ? 'PRIVATE'
+        : 'PUBLIC'
+  const normalizedImageUrl = normalizeIncomingPostImageUrl(data.imageUrl)
+  let row
+  try {
+    row = await db.$transaction(async (tx) => {
+      if (data.activityId) {
+        const act = await tx.activity.findUnique({ where: { id: data.activityId } })
+        if (!act || act.userId !== userId) {
+          throw new AppError('Activity not found', 404, 'ACTIVITY_NOT_FOUND_404')
+        }
+        const existing = await tx.post.findUnique({ where: { activityId: data.activityId } })
+        if (existing) {
+          throw new AppError('This activity already has a post', 409, 'POST_EXISTS_409')
+        }
+      }
+
+      return tx.post.create({
+        data: {
+          userId,
+          content: data.content,
+          activityId: data.activityId ?? undefined,
+          imageUrl: normalizedImageUrl,
+          visibility: normalizedVisibility,
+        },
+        include: {
+          user: { select: feedUserSelect },
+          activity: true,
+          _count: { select: { likes: true, comments: true } },
+        },
+      })
+    })
+  } catch (error) {
+    if (
+      data.activityId &&
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
       throw new AppError('This activity already has a post', 409, 'POST_EXISTS_409')
     }
+    throw error
   }
-
-  const row = await db.post.create({
-    data: {
-      userId,
-      content: data.content,
-      activityId: data.activityId ?? undefined,
-      imageUrl: data.imageUrl ?? undefined,
-      visibility:
-        data.visibility === 'friends'
-          ? 'FRIENDS'
-          : data.visibility === 'private'
-            ? 'PRIVATE'
-            : 'PUBLIC',
-    },
-    include: {
-      user: { select: feedUserSelect },
-      activity: true,
-      _count: { select: { likes: true, comments: true } },
-    },
-  })
   await invalidateAllEntityReadCaches()
-  return row
+  return {
+    ...row,
+    imageUrl: await resolvePostImageUrl(row.imageUrl),
+  }
 }
 
 export async function getPost(id: string, viewerUserId: string) {
@@ -294,7 +440,80 @@ export async function getPost(id: string, viewerUserId: string) {
   }
   return {
     ...row,
+    imageUrl: await resolvePostImageUrl(row.imageUrl),
     comments: [...row.comments].reverse(),
+  }
+}
+
+export async function updatePost(
+  id: string,
+  actorUserId: string,
+  actorType: UserType,
+  data: {
+    content?: string
+    imageUrl?: string | null
+    visibility?: 'public' | 'friends' | 'private'
+  },
+) {
+  const existing = await db.post.findUnique({ where: { id } })
+  if (!existing) {
+    throw new AppError('Post not found', 404, 'POST_NOT_FOUND_404')
+  }
+  if (existing.userId !== actorUserId && !canManageAll(actorType)) {
+    throw new AppError('Forbidden', 403, 'FORBIDDEN_403')
+  }
+
+  const row = await db.post.update({
+    where: { id },
+    data: {
+      ...(typeof data.content === 'string' ? { content: data.content } : {}),
+      ...(data.imageUrl !== undefined
+        ? { imageUrl: normalizeIncomingPostImageUrl(data.imageUrl) ?? null }
+        : {}),
+      ...(data.visibility !== undefined
+        ? {
+            visibility:
+              data.visibility === 'friends'
+                ? 'FRIENDS'
+                : data.visibility === 'private'
+                  ? 'PRIVATE'
+                  : 'PUBLIC',
+          }
+        : {}),
+    },
+    include: {
+      user: { select: feedUserSelect },
+      activity: {
+        select: {
+          id: true,
+          title: true,
+          type: true,
+          distance: true,
+          duration: true,
+          startedAt: true,
+        },
+      },
+      likes: {
+        where: { userId: actorUserId },
+        select: { id: true },
+        take: 1,
+      },
+      saves: {
+        where: { userId: actorUserId },
+        select: { id: true },
+        take: 1,
+      },
+      _count: { select: { likes: true, comments: true, saves: true } },
+    },
+  })
+  await invalidateAllEntityReadCaches()
+  const { likes, saves, ...rest } = row
+  return {
+    ...rest,
+    imageUrl: await resolvePostImageUrl(row.imageUrl),
+    likedByMe: likes.length > 0,
+    repostedByMe: saves.length > 0,
+    viewerFollowsAuthor: false,
   }
 }
 
@@ -311,10 +530,7 @@ export async function deletePost(id: string, actorUserId: string, actorType: Use
 }
 
 export async function addComment(postId: string, userId: string, content: string) {
-  const post = await db.post.findUnique({ where: { id: postId } })
-  if (!post) {
-    throw new AppError('Post not found', 404, 'POST_NOT_FOUND_404')
-  }
+  await assertViewerCanAccessPost(postId, userId)
   const row = await db.comment.create({
     data: { postId, userId, content },
     include: {
@@ -378,35 +594,34 @@ export async function reportPost(
   reporterUserId: string,
   data: { category: string; details?: string | null },
 ) {
-  const post = await db.post.findUnique({ where: { id: postId } })
-  if (!post) {
-    throw new AppError('Post not found', 404, 'POST_NOT_FOUND_404')
-  }
-  if (post.userId === reporterUserId) {
-    throw new AppError('You cannot report your own post', 400, 'INVALID_REPORT_400')
-  }
-  const existing = await db.postReport.findFirst({
-    where: { postId, reporterUserId },
+  return db.$transaction(async (tx) => {
+    const post = await tx.post.findUnique({ where: { id: postId } })
+    if (!post) {
+      throw new AppError('Post not found', 404, 'POST_NOT_FOUND_404')
+    }
+    if (post.userId === reporterUserId) {
+      throw new AppError('You cannot report your own post', 400, 'INVALID_REPORT_400')
+    }
+    const existing = await tx.postReport.findFirst({
+      where: { postId, reporterUserId },
+    })
+    if (existing) {
+      return { status: 'duplicate' as const }
+    }
+    await tx.postReport.create({
+      data: {
+        postId,
+        reporterUserId,
+        category: data.category,
+        details: data.details?.trim() || null,
+      },
+    })
+    return { status: 'recorded' as const }
   })
-  if (existing) {
-    return { status: 'duplicate' as const }
-  }
-  await db.postReport.create({
-    data: {
-      postId,
-      reporterUserId,
-      category: data.category,
-      details: data.details?.trim() || null,
-    },
-  })
-  return { status: 'recorded' as const }
 }
 
 export async function toggleLike(postId: string, userId: string) {
-  const post = await db.post.findUnique({ where: { id: postId } })
-  if (!post) {
-    throw new AppError('Post not found', 404, 'POST_NOT_FOUND_404')
-  }
+  await assertViewerCanAccessPost(postId, userId)
   const existing = await db.postLike.findFirst({
     where: { postId, userId },
   })
@@ -421,10 +636,7 @@ export async function toggleLike(postId: string, userId: string) {
 }
 
 export async function savePost(postId: string, userId: string) {
-  const post = await db.post.findUnique({ where: { id: postId }, select: { id: true } })
-  if (!post) {
-    throw new AppError('Post not found', 404, 'POST_NOT_FOUND_404')
-  }
+  await assertViewerCanAccessPost(postId, userId)
   const existing = await db.postSave.findFirst({
     where: { postId, userId },
     select: { id: true },

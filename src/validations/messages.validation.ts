@@ -1,11 +1,28 @@
 import { z } from 'zod'
 
+const chatRoomIdSchema = z.string().trim().min(1).max(191).regex(/^[a-z0-9_-]+$/, 'Room id may only include lowercase letters, numbers, underscore, and hyphen')
+
 export const listMessagesQuerySchema = z.object({
-  roomId: z.string().min(1).max(191),
+  roomId: chatRoomIdSchema,
   limit: z.coerce.number().int().positive().max(100).optional().default(50),
 })
 
 export const createMessageBodySchema = z.object({
-  roomId: z.string().min(1).max(191),
+  roomId: chatRoomIdSchema,
+  clientMessageId: z.string().trim().min(1).max(64).optional(),
   content: z.string().trim().min(1).max(4000),
+})
+
+export const createChatRoomBodySchema = z.object({
+  id: chatRoomIdSchema,
+  name: z.string().trim().min(1).max(120),
+  isPublic: z.boolean().optional().default(false),
+})
+
+export const roomIdParamsSchema = z.object({
+  roomId: chatRoomIdSchema,
+})
+
+export const inviteToRoomBodySchema = z.object({
+  memberUserId: z.string().trim().uuid(),
 })

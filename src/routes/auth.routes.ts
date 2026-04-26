@@ -8,6 +8,7 @@ import {
   registerSchema,
   loginSchema,
   oauthSessionSchema,
+  refreshSchema,
   loginHintSchema,
   resendVerificationSchema,
   forgotPasswordSchema,
@@ -25,7 +26,7 @@ auth.post('/register', authRateLimit, validateZod(registerSchema, 'body'), authC
 auth.post('/login', authRateLimit, validateZod(loginSchema, 'body'), timeout(10_000), authController.login)
 auth.post('/login-hint', loginHintRateLimit, validateZod(loginHintSchema, 'body'), authController.loginHint)
 auth.post('/oauth-session', authRateLimit, validateZod(oauthSessionSchema, 'body'), authController.oauthSession)
-auth.post('/refresh', authRateLimit, authController.refresh)
+auth.post('/refresh', authRateLimit, validateZod(refreshSchema, 'body'), authController.refresh)
 auth.post('/logout', authenticate, authController.logout)
 
 auth.post('/resend-verification', authRateLimit, validateZod(resendVerificationSchema, 'body'), authController.resendVerification)

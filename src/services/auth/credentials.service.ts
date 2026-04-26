@@ -32,6 +32,18 @@ export const register = async (
   opts?: { requestOrigin?: string },
 ) => {
   const normalizedUsername = data.username.trim().toLowerCase()
+  const existingUsername = await userRepository.findUnique({
+    where: { username: normalizedUsername },
+    select: { userId: true },
+  })
+  if (existingUsername) {
+    throw new AppError(
+      'Username is already taken',
+      409,
+      'USERNAME_TAKEN_409',
+      [{ field: 'username', message: 'Username is already taken' }],
+    )
+  }
   const frontendOrigin = resolvePublicWebBaseForEmailLinks({ requestOrigin: opts?.requestOrigin })
 
   const emailRedirectTo = `${frontendOrigin}/auth/callback?oauth_flow=login`

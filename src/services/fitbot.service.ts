@@ -1,5 +1,6 @@
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { db } from '../repositories/base.repository.js'
+import logger from '../config/logger.js'
 
 const FITBOT_SYSTEM = `You are FitBot, the in-app fitness coach for FITORA. Be concise (aim under 180 words unless the user asks for detail). You help with running, cycling, strength, recovery, sleep, and everyday nutrition — not medical diagnosis. If asked your name or identity, say you are FitBot. If a question is off-topic, answer briefly and steer back to fitness.`
 
@@ -34,7 +35,7 @@ function logFitbotError(e: unknown): void {
     const now = Date.now()
     if (now - lastFitbotZeroQuotaLogAt >= FITBOT_ZERO_QUOTA_LOG_COOLDOWN_MS) {
       lastFitbotZeroQuotaLogAt = now
-      console.warn(
+      logger.warn(
         '[fitbot] Gemini: free-tier quota is 0 for this API key — enable billing / fix the Cloud project (https://ai.google.dev/gemini-api/docs/rate-limits)',
       )
     }
@@ -42,7 +43,7 @@ function logFitbotError(e: unknown): void {
   }
   const msg = e instanceof Error ? e.message : String(e)
   const short = msg.length > FITBOT_ERR_LOG_MAX ? `${msg.slice(0, FITBOT_ERR_LOG_MAX)}…` : msg
-  console.error('[fitbot] Gemini error:', short)
+  logger.error({ error: short }, '[fitbot] Gemini error')
 }
 
 /** Model id wrong or retired for this API version — try another id */
@@ -157,7 +158,10 @@ async function generateWithGemini(userId: string, latestUserText: string, apiKey
         (isModelNotFoundError(e) || (isRateLimitError(e) && !isFreeTierQuotaZero(e)))
       if (tryNext) {
         const detail = e instanceof Error ? e.message : String(e)
-        console.warn(`[fitbot] model ${modelName} failed, trying next: ${detail.slice(0, 280)}`)
+        logger.warn(
+          { modelName, detail: detail.slice(0, 280) },
+          '[fitbot] model failed, trying fallback model',
+        )
         continue
       }
       /** Same 429 for every model when free-tier limit is 0 — don't spam attempts */

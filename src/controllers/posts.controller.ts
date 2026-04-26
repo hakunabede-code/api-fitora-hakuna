@@ -47,6 +47,18 @@ export const getPost = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 200, 'Post retrieved successfully', row)
 }
 
+export const updatePost = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { id } = c.get('validatedParams') as { id: string }
+  const body = c.get('validatedBody') as {
+    content?: string
+    imageUrl?: string | null
+    visibility?: 'public' | 'friends' | 'private'
+  }
+  const row = await postsService.updatePost(id, user.userId, user.type, body)
+  return response(c, 200, 'Post updated successfully', row)
+}
+
 export const deletePost = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const { id } = c.get('validatedParams') as { id: string }

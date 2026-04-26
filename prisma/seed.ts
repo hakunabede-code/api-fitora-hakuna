@@ -69,7 +69,7 @@ async function main(): Promise<void> {
 
   await prisma.$transaction(async (tx) => {
     await tx.$executeRawUnsafe(
-      'TRUNCATE TABLE "likes", comments, posts, activities, messages, chatbot_messages, weekly_stats, user_goals, documents, profiles, users CASCADE;',
+      'TRUNCATE TABLE "likes", comments, posts, activities, messages, chat_room_members, chat_rooms, chatbot_messages, weekly_stats, user_goals, documents, profiles, users CASCADE;',
     )
 
     await tx.user.create({

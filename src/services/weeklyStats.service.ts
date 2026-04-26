@@ -1,4 +1,5 @@
 import type { UserType } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 
@@ -30,6 +31,51 @@ export async function getWeeklyStatsHistory(userId: string, userType: UserType, 
   const n = Math.min(Math.max(weeks, 1), 52)
   const now = new Date()
   const currentWeekStart = startOfWeekUTC(now)
+  const weekStarts: Date[] = []
+  for (let w = n - 1; w >= 0; w--) {
+    const ws = new Date(currentWeekStart)
+    ws.setUTCDate(ws.getUTCDate() - w * 7)
+    weekStarts.push(ws)
+  }
+
+  const existingRows = await db.weeklyStats.findMany({
+    where: {
+      userId,
+      weekStart: { in: weekStarts },
+    },
+  })
+  const existingByWeek = new Map(
+    existingRows.map((row) => [row.weekStart.toISOString().slice(0, 10), row]),
+  )
+
+  const minWeekStart = weekStarts[0]!
+  const maxWeekEnd = new Date(weekStarts[weekStarts.length - 1]!)
+  maxWeekEnd.setUTCDate(maxWeekEnd.getUTCDate() + 7)
+
+  type AggregateRow = {
+    weekStart: Date
+    totalKm: number
+    totalCal: number
+    totalTime: number
+    activities: bigint
+  }
+  const aggregateRows = await db.$queryRaw<AggregateRow[]>(Prisma.sql`
+    SELECT
+      date_trunc('week', a.started_at AT TIME ZONE 'UTC')::timestamp AS "weekStart",
+      COALESCE(SUM(a.distance_km), 0)::double precision AS "totalKm",
+      COALESCE(SUM(a.calories), 0)::double precision AS "totalCal",
+      COALESCE(SUM(a.duration_sec), 0)::double precision AS "totalTime",
+      COUNT(*)::bigint AS "activities"
+    FROM public.activities a
+    WHERE a.user_id = ${userId}::uuid
+      AND a.started_at >= ${minWeekStart}
+      AND a.started_at < ${maxWeekEnd}
+    GROUP BY 1
+  `)
+  const aggregateByWeek = new Map(
+    aggregateRows.map((row) => [row.weekStart.toISOString().slice(0, 10), row]),
+  )
+
   const out: {
     weekStart: string
     totalKm: number
@@ -38,42 +84,27 @@ export async function getWeeklyStatsHistory(userId: string, userType: UserType, 
     activities: number
   }[] = []
 
-  for (let w = n - 1; w >= 0; w--) {
-    const ws = new Date(currentWeekStart)
-    ws.setUTCDate(ws.getUTCDate() - w * 7)
-    const weekEnd = new Date(ws)
-    weekEnd.setUTCDate(weekEnd.getUTCDate() + 7)
-
-    const row = await db.weeklyStats.findUnique({
-      where: {
-        userId_weekStart: { userId, weekStart: ws },
-      },
-    })
-    if (row) {
+  for (const ws of weekStarts) {
+    const weekKey = ws.toISOString().slice(0, 10)
+    const existing = existingByWeek.get(weekKey)
+    if (existing) {
       out.push({
-        weekStart: ws.toISOString().slice(0, 10),
-        totalKm: row.totalKm,
-        totalCal: row.totalCal,
-        totalTime: row.totalTime,
-        activities: row.activities,
+        weekStart: weekKey,
+        totalKm: existing.totalKm,
+        totalCal: existing.totalCal,
+        totalTime: existing.totalTime,
+        activities: existing.activities,
       })
       continue
     }
-    const acts = await db.activity.findMany({
-      where: {
-        userId,
-        startedAt: { gte: ws, lt: weekEnd },
-      },
-    })
-    const totalKm = acts.reduce((s, a) => s + a.distance, 0)
-    const totalCal = acts.reduce((s, a) => s + a.calories, 0)
-    const totalTime = acts.reduce((s, a) => s + a.duration, 0)
+
+    const aggregate = aggregateByWeek.get(weekKey)
     out.push({
-      weekStart: ws.toISOString().slice(0, 10),
-      totalKm,
-      totalCal,
-      totalTime,
-      activities: acts.length,
+      weekStart: weekKey,
+      totalKm: aggregate?.totalKm ?? 0,
+      totalCal: aggregate?.totalCal ?? 0,
+      totalTime: aggregate?.totalTime ?? 0,
+      activities: aggregate ? Number(aggregate.activities) : 0,
     })
   }
   return out

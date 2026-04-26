@@ -5,6 +5,7 @@ import { validateZod } from '../middleware/validateZod.middleware.js'
 import * as ctrl from '../controllers/posts.controller.js'
 import {
   createPostBodySchema,
+  updatePostBodySchema,
   postIdParamsSchema,
   postCommentParamsSchema,
   listPostsQuerySchema,
@@ -22,6 +23,12 @@ posts.get('/saved', validateZod(listSavedPostsQuerySchema, 'query'), ctrl.listSa
 posts.get('/liked', validateZod(listSavedPostsQuerySchema, 'query'), ctrl.listLikedPosts)
 posts.post('/', validateZod(createPostBodySchema, 'body'), ctrl.createPost)
 posts.get('/:id', validateZod(postIdParamsSchema, 'params'), ctrl.getPost)
+posts.patch(
+  '/:id',
+  validateZod(postIdParamsSchema, 'params'),
+  validateZod(updatePostBodySchema, 'body'),
+  ctrl.updatePost,
+)
 posts.delete('/:id', validateZod(postIdParamsSchema, 'params'), ctrl.deletePost)
 posts.post(
   '/:id/comments',
