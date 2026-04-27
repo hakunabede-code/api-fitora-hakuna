@@ -79,7 +79,7 @@ app.route('/api/v1', api)
 app.get('/', (c) =>
   c.json({
     success: true,
-    message: `${env.APP_NAME} API`,
+    message: `${env.APP_NAME}`,
     version: env.API_VERSION,
     apiBase: '/api/v1',
   }),

@@ -404,7 +404,6 @@ export async function getPost(id: string, viewerUserId: string) {
       activity: true,
       comments: {
         orderBy: { createdAt: 'desc' },
-        take: 3,
         include: {
           user: { select: feedUserSelect },
         },

@@ -23,6 +23,7 @@ export async function listActivities(
         take: query.limit,
         include: {
           user: { select: { userId: true, name: true, type: true } },
+          post: { select: { id: true } },
         },
       }),
       db.activity.count({ where: { isPublic: true } }),
@@ -41,6 +42,7 @@ export async function listActivities(
       take: query.limit,
       include: {
         user: { select: { userId: true, name: true, type: true } },
+        post: { select: { id: true } },
       },
     }),
     db.activity.count({ where: { userId: targetUserId } }),
