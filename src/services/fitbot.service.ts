@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from '@google/generative-ai'
+import { GoogleGenAI, type Content } from '@google/genai'
 import { db } from '../repositories/base.repository.js'
 import logger from '../config/logger.js'
 
@@ -10,6 +10,12 @@ const HISTORY_TURNS = 12
 
 function envModel(): string {
   return process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL
+}
+
+function geminiApiKey(): string | undefined {
+  const a = process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()
+  const b = process.env.GEMINI_API_KEY?.trim()
+  return a || b || undefined
 }
 
 function isRateLimitError(e: unknown): boolean {
@@ -69,7 +75,7 @@ function userFacingGeminiError(e: unknown): string {
   if (/First content should be with role ['"]user['"]/i.test(s) || /got model/i.test(s)) {
     return 'FitBot could not build the chat context. Try again; if it keeps happening, clear old FitBot messages or contact support.'
   }
-  return 'FitBot could not generate a reply. Check GOOGLE_GENERATIVE_AI_API_KEY and GEMINI_MODEL on the API, then try again.'
+  return 'FitBot could not generate a reply. Check GOOGLE_GENERATIVE_AI_API_KEY (or GEMINI_API_KEY) and GEMINI_MODEL on the API, then try again.'
 }
 
 type GeminiTurn = { role: 'user' | 'model'; parts: { text: string }[] }
@@ -90,19 +96,19 @@ function normalizeGeminiHistory(history: GeminiTurn[]): GeminiTurn[] {
 }
 
 /**
- * FitBot: persists messages, calls Gemini when `GOOGLE_GENERATIVE_AI_API_KEY` is set.
+ * FitBot: persists messages, calls Gemini when `GOOGLE_GENERATIVE_AI_API_KEY` or `GEMINI_API_KEY` is set.
  */
 export async function chat(userId: string, userMessage: string) {
   await db.chatbotMessage.create({
     data: { userId, role: 'user', content: userMessage },
   })
 
-  const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()
+  const apiKey = geminiApiKey()
   let assistantText: string
 
   if (!apiKey) {
     assistantText =
-      "Hi! I'm FitBot (template mode). Set GOOGLE_GENERATIVE_AI_API_KEY on the API for AI replies. Try: \"How do I improve my 5K time?\""
+      "Hi! I'm FitBot (template mode). Set GOOGLE_GENERATIVE_AI_API_KEY (or GEMINI_API_KEY) on the API for AI replies. Try: \"How do I improve my 5K time?\""
   } else {
     try {
       assistantText = await generateWithGemini(userId, userMessage, apiKey)
@@ -181,18 +187,26 @@ async function callGeminiOnce(
   history: GeminiTurn[],
   latestUserText: string,
 ): Promise<string> {
-  const genAI = new GoogleGenerativeAI(apiKey)
-  const model = genAI.getGenerativeModel({
+  const ai = new GoogleGenAI({ apiKey })
+  const contents: Content[] = [
+    ...history.map((t) => ({
+      role: t.role,
+      parts: t.parts,
+    })),
+    { role: 'user', parts: [{ text: latestUserText }] },
+  ]
+
+  const response = await ai.models.generateContent({
     model: modelName,
-    systemInstruction: FITBOT_SYSTEM,
-    generationConfig: {
+    contents,
+    config: {
+      systemInstruction: FITBOT_SYSTEM,
       maxOutputTokens: 768,
       temperature: 0.65,
     },
   })
-  const chatSession = model.startChat({ history })
-  const result = await chatSession.sendMessage(latestUserText)
-  const text = result.response.text()?.trim()
+
+  const text = response.text?.trim()
   if (!text) {
     throw new Error('Empty model response')
   }

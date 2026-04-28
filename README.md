@@ -262,8 +262,8 @@ api-ts-prisma/
 │   ├── middleware/
 │   ├── validations/
 │   ├── redis/
-│   ├── docs/openapiSpec.ts
-│   └── utils/
+│   ├── helpers/
+│   └── types/
 └── package.json
 ```
 

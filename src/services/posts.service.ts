@@ -15,6 +15,18 @@ const feedUserSelect = {
   documents: profilePictureDocs,
 } as const
 
+/** Activity fields needed for feed cards (stats + map route JSON). */
+const feedActivitySelect = {
+  id: true,
+  title: true,
+  type: true,
+  distance: true,
+  duration: true,
+  calories: true,
+  route: true,
+  startedAt: true,
+} as const satisfies Prisma.ActivitySelect
+
 const POST_IMAGE_SIGNED_URL_TTL_SEC = 3600
 const DOCUMENTS_URI_PREFIX = 'documents://'
 
@@ -165,14 +177,7 @@ export async function listPosts(
       include: {
         user: { select: feedUserSelect },
         activity: {
-          select: {
-            id: true,
-            title: true,
-            type: true,
-            distance: true,
-            duration: true,
-            startedAt: true,
-          },
+          select: feedActivitySelect,
         },
         likes: {
           where: { userId: viewerUserId },
@@ -225,14 +230,7 @@ export async function listSavedPosts(
           include: {
             user: { select: feedUserSelect },
             activity: {
-              select: {
-                id: true,
-                title: true,
-                type: true,
-                distance: true,
-                duration: true,
-                startedAt: true,
-              },
+              select: feedActivitySelect,
             },
             likes: {
               where: { userId: viewerUserId },
@@ -289,14 +287,7 @@ export async function listLikedPosts(
           include: {
             user: { select: feedUserSelect },
             activity: {
-              select: {
-                id: true,
-                title: true,
-                type: true,
-                distance: true,
-                duration: true,
-                startedAt: true,
-              },
+              select: feedActivitySelect,
             },
             saves: {
               where: { userId: viewerUserId },
@@ -483,14 +474,7 @@ export async function updatePost(
     include: {
       user: { select: feedUserSelect },
       activity: {
-        select: {
-          id: true,
-          title: true,
-          type: true,
-          distance: true,
-          duration: true,
-          startedAt: true,
-        },
+        select: feedActivitySelect,
       },
       likes: {
         where: { userId: actorUserId },

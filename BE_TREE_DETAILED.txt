@@ -33,7 +33,8 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase)
    │  ├─ weeklyStats.routes.ts
    │  ├─ messages.routes.ts
    │  ├─ fitbot.routes.ts
-   │  └─ leaderboard.routes.ts
+   │  ├─ leaderboard.routes.ts
+   │  └─ follows.routes.ts
    │
    ├─ controllers/
    │  ├─ auth.controller.ts
@@ -44,6 +45,7 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase)
    │  ├─ messages.controller.ts
    │  ├─ fitbot.controller.ts
    │  ├─ leaderboard.controller.ts
+   │  ├─ follows.controller.ts
    │  └─ utility.controller.ts
    │
    ├─ services/
@@ -67,6 +69,7 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase)
    │  ├─ leaderboard.service.ts
    │  ├─ messages.service.ts
    │  ├─ fitbot.service.ts
+   │  ├─ follows.service.ts
    │  ├─ documents.service.ts
    │  ├─ stats.service.ts
    │  ├─ cacheInvalidation.service.ts
@@ -103,11 +106,9 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase)
    │  ├─ documentValidation.ts
    │  └─ shared/                    (id.validation, paginationSchema, mykad.validation, phone.validation)
    │
-   ├─ dto/                          (auth DTO + shared exports)
-   ├─ helpers/                      (response, pagination, cache, cookies, healthCheck, auth helpers)
+   ├─ helpers/                      (response, pagination, cache/resource access, cookies, healthCheck, origin/device)
    ├─ redis/                        (blacklist, refresh rotation, OTP, reset token, signed URL cache)
-   ├─ errors/                       (AppError + prisma/supabase/domain mapping)
-   ├─ docs/openapiSpec.ts
+   ├─ errors/                       (AppError + prisma/supabase/domain mappings)
    └─ types/context.ts              (Hono AppEnv variables)
 
 Request flow: routes -> middleware -> controllers -> services -> repositories -> Prisma.
