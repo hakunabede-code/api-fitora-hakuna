@@ -3,6 +3,7 @@
   "version": "1.0.1",
   "description": "Fitora backend API (TypeScript + Prisma 7)",
   "type": "module",
+  "packageManager": "pnpm@9.15.5",
   "main": "dist/server.js",
   "engines": {
     "node": ">=20.18.0"
