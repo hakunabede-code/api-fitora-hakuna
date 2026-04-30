@@ -15,7 +15,7 @@ export const updateProfileSchema = z.object({
     'Perak', 'Perlis', 'PulauPinang', 'Sabah', 'Sarawak', 'Selangor',
     'Terengganu', 'KualaLumpur', 'Labuan', 'Putrajaya',
   ]).optional().nullable(),
-  bio: z.string().max(30).optional().nullable(),
+  bio: z.string().max(100).optional().nullable(),
   bodyWeightKg: z.coerce.number().positive().max(500).optional().nullable(),
   weeklyDistanceKmGoal: z.coerce.number().min(0).max(5000).optional().nullable(),
   dailyCalorieGoal: z.coerce.number().int().min(0).max(50000).optional().nullable(),
