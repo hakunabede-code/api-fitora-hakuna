@@ -128,11 +128,21 @@ export async function createRoom(userId: string, input: { id: string; name: stri
     },
   })
   if (existingBeforeCreate) {
-    await db.chatRoomMember.upsert({
-      where: { roomId_userId: { roomId: input.id, userId } },
-      update: {},
-      create: { roomId: input.id, userId, role: 'MEMBER' },
-    })
+    const alreadyMember = existingBeforeCreate.members.length > 0
+    if (!alreadyMember && !existingBeforeCreate.isPublic) {
+      throw new AppError(
+        'This room is private. Ask a moderator for an invite.',
+        403,
+        'CHAT_ROOM_PRIVATE_403',
+      )
+    }
+    if (!alreadyMember) {
+      await db.chatRoomMember.upsert({
+        where: { roomId_userId: { roomId: input.id, userId } },
+        update: {},
+        create: { roomId: input.id, userId, role: 'MEMBER' },
+      })
+    }
     return existingBeforeCreate
   }
 
@@ -165,13 +175,6 @@ export async function createRoom(userId: string, input: { id: string; name: stri
       throw e
     }
 
-    // Room id already exists: join caller as member (idempotent UX) and return room.
-    await db.chatRoomMember.upsert({
-      where: { roomId_userId: { roomId: input.id, userId } },
-      update: {},
-      create: { roomId: input.id, userId, role: 'MEMBER' },
-    })
-
     const existing = await db.chatRoom.findUnique({
       where: { id: input.id },
       include: {
@@ -183,6 +186,22 @@ export async function createRoom(userId: string, input: { id: string; name: stri
       },
     })
     if (!existing) throw new AppError('Chat room not found', 404, 'CHAT_ROOM_NOT_FOUND_404')
+
+    const alreadyMember = existing.members.length > 0
+    if (!alreadyMember && !existing.isPublic) {
+      throw new AppError(
+        'This room is private. Ask a moderator for an invite.',
+        403,
+        'CHAT_ROOM_PRIVATE_403',
+      )
+    }
+    if (!alreadyMember) {
+      await db.chatRoomMember.upsert({
+        where: { roomId_userId: { roomId: input.id, userId } },
+        update: {},
+        create: { roomId: input.id, userId, role: 'MEMBER' },
+      })
+    }
     return existing
   }
 }

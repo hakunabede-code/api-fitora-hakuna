@@ -8,8 +8,11 @@ import {
   registerRefreshTokenFingerprint,
   revokeRefreshTokenFingerprint,
 } from '../../redis/refreshTokenRotation.js'
+import { userRepository } from '../../repositories/user.repository.js'
+import { type AuthUser, formatUserResponse, userInclude } from './userPayload.js'
+import { hasGoogleIdentity, resolveHasPasswordLogin } from './authIdentities.js'
 
-export const refreshTokens = async (oldRefreshToken: string) => {
+export const refreshTokens = async (oldRefreshToken: string, opts?: { includeUser?: boolean }) => {
   const trackedUserId = await getUserIdForActiveRefresh(oldRefreshToken)
   const { data, error } = await supabase.auth.refreshSession({ refresh_token: oldRefreshToken })
 
@@ -30,9 +33,49 @@ export const refreshTokens = async (oldRefreshToken: string) => {
     await registerRefreshTokenFingerprint(newRefreshToken, data.user.id)
   }
 
+  let user: ReturnType<typeof formatUserResponse> | undefined
+  if (opts?.includeUser) {
+    const dbUser = await userRepository.findUnique({
+      where: { userId: data.user.id },
+      include: userInclude,
+    })
+    if (dbUser) {
+      const authUser = data.user
+      const googleLinked = hasGoogleIdentity(authUser.identities)
+      const hasPassword = resolveHasPasswordLogin({
+        identities: authUser.identities,
+        lastPasswordChangeAt: dbUser.lastPasswordChangeAt,
+        accessToken: data.session.access_token,
+        appMetadataProviders: authUser.app_metadata?.providers as string[] | undefined,
+      })
+
+      const authUserFormatted: AuthUser = {
+        userId: dbUser.userId,
+        email: authUser.email ?? '',
+        username: dbUser.username,
+        fullName: dbUser.name,
+        name: dbUser.name,
+        type: dbUser.type,
+        status: dbUser.status,
+        isEmailVerified: !!authUser.email_confirmed_at,
+        hasPasswordLogin: hasPassword,
+        hasGoogleLogin: googleLinked,
+        emailVerifiedAt: authUser.email_confirmed_at ? new Date(authUser.email_confirmed_at) : null,
+        lastLoginAt: authUser.last_sign_in_at ? new Date(authUser.last_sign_in_at) : null,
+        createdAt: dbUser.createdAt,
+        updatedAt: dbUser.updatedAt,
+        profile: dbUser.profile,
+        documents: dbUser.documents,
+        userGoal: dbUser.userGoal,
+      }
+      user = formatUserResponse(authUserFormatted)
+    }
+  }
+
   return {
     accessToken: data.session.access_token,
     refreshToken: newRefreshToken,
+    user,
   }
 }
 

@@ -3,6 +3,7 @@ import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 import { profilePictureDocs } from './auth/userPayload.js'
+import { resolvePostImageUrl } from './postImageUrl.service.js'
 
 const publicUserSelect = {
   userId: true,
@@ -216,26 +217,29 @@ export async function listPublicPostsByUsername(
         },
       }),
     ])
-    const items = rows.map((row) => {
-      const likedByMe = Array.isArray((row as { likes?: { id: string }[] }).likes)
-        ? (((row as { likes?: { id: string }[] }).likes?.length ?? 0) > 0)
-        : false
-      const repostedByMe = Array.isArray((row as { saves?: { id: string }[] }).saves)
-        ? (((row as { saves?: { id: string }[] }).saves?.length ?? 0) > 0)
-        : false
-      const { likes: _likes, saves: _saves, ...rest } = row as typeof row & {
-        likes?: { id: string }[]
-        saves?: { id: string }[]
-      }
-      void _likes
-      void _saves
-      return {
-        ...rest,
-        likedByMe,
-        repostedByMe,
-        viewerFollowsAuthor: false,
-      }
-    })
+    const items = await Promise.all(
+      rows.map(async (row) => {
+        const likedByMe = Array.isArray((row as { likes?: { id: string }[] }).likes)
+          ? (((row as { likes?: { id: string }[] }).likes?.length ?? 0) > 0)
+          : false
+        const repostedByMe = Array.isArray((row as { saves?: { id: string }[] }).saves)
+          ? (((row as { saves?: { id: string }[] }).saves?.length ?? 0) > 0)
+          : false
+        const { likes: _likes, saves: _saves, ...rest } = row as typeof row & {
+          likes?: { id: string }[]
+          saves?: { id: string }[]
+        }
+        void _likes
+        void _saves
+        return {
+          ...rest,
+          imageUrl: await resolvePostImageUrl(rest.imageUrl),
+          likedByMe,
+          repostedByMe,
+          viewerFollowsAuthor: false,
+        }
+      }),
+    )
     return { items, total }
   }
 
@@ -321,25 +325,28 @@ export async function listPublicPostsByUsername(
       },
     }),
   ])
-  const items = rows.map((row) => {
-    const likedByMe = includeLikesAndSaves && Array.isArray((row as { likes?: { id: string }[] }).likes)
-      ? (((row as { likes?: { id: string }[] }).likes?.length ?? 0) > 0)
-      : false
-    const repostedByMe = includeLikesAndSaves && Array.isArray((row as { saves?: { id: string }[] }).saves)
-      ? (((row as { saves?: { id: string }[] }).saves?.length ?? 0) > 0)
-      : false
-    const { likes: _likes, saves: _saves, ...rest } = row as typeof row & {
-      likes?: { id: string }[]
-      saves?: { id: string }[]
-    }
-    void _likes
-    void _saves
-    return {
-      ...rest,
-      likedByMe,
-      repostedByMe,
-      viewerFollowsAuthor: false,
-    }
-  })
+  const items = await Promise.all(
+    rows.map(async (row) => {
+      const likedByMe = includeLikesAndSaves && Array.isArray((row as { likes?: { id: string }[] }).likes)
+        ? (((row as { likes?: { id: string }[] }).likes?.length ?? 0) > 0)
+        : false
+      const repostedByMe = includeLikesAndSaves && Array.isArray((row as { saves?: { id: string }[] }).saves)
+        ? (((row as { saves?: { id: string }[] }).saves?.length ?? 0) > 0)
+        : false
+      const { likes: _likes, saves: _saves, ...rest } = row as typeof row & {
+        likes?: { id: string }[]
+        saves?: { id: string }[]
+      }
+      void _likes
+      void _saves
+      return {
+        ...rest,
+        imageUrl: await resolvePostImageUrl(rest.imageUrl),
+        likedByMe,
+        repostedByMe,
+        viewerFollowsAuthor: false,
+      }
+    }),
+  )
   return { items, total }
 }

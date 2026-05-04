@@ -57,13 +57,14 @@ export const refresh = async (c: Context<AppEnv>): Promise<Response> => {
     return response(c, 401, 'No refresh token', null, 'UNAUTHORIZED_401')
   }
   try {
-    const result = await authService.refreshTokens(refreshToken)
+    const result = await authService.refreshTokens(refreshToken, { includeUser: true })
     if (result.refreshToken) {
       setRefreshCookie(c, result.refreshToken)
     }
     return response(c, 200, 'Token refreshed successfully', {
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
+      user: result.user,
     })
   } catch (e) {
     if (e instanceof AppError && e.statusCode === 401) {

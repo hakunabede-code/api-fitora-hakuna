@@ -10,7 +10,18 @@ export const validateZod = <T extends z.ZodType>(
     let data: unknown
 
     if (source === 'body') {
-      data = await c.req.json().catch(() => ({}))
+      try {
+        data = await c.req.json()
+      } catch {
+        return c.json({
+          statusCode: 400,
+          success: false,
+          message: 'Invalid JSON body',
+          errorCode: 'INVALID_JSON_400',
+          timestamp: new Date().toISOString(),
+          errors: [{ field: 'body', message: 'Request body must be valid JSON', code: 'invalid_type' }],
+        }, 400)
+      }
     } else if (source === 'params') {
       data = c.req.param()
     } else {

@@ -233,7 +233,8 @@ model Comment {
   content   String   @db.Text
   createdAt DateTime @default(now()) @map("created_at")
 
-  @@index([postId])
+  @@index([postId, createdAt(sort: Desc)])
+  @@index([userId])
   @@map("comments")
 }
 
@@ -246,6 +247,7 @@ model PostLike {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@unique([postId, userId])
+  @@index([userId, createdAt(sort: Desc)])
   @@map("likes")
 }
 
@@ -337,6 +339,7 @@ model WeeklyStats {
 
   @@unique([userId, weekStart])
   @@index([userId])
+  @@index([weekStart, totalKm(sort: Desc)])
   @@map("weekly_stats")
 }
 

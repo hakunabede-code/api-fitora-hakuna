@@ -20,10 +20,18 @@ export const idempotency = createMiddleware<AppEnv>(async (c, next) => {
   }
 
   if (key.length > 128) {
-    return c.json({ success: false, message: 'Idempotency-Key too long' }, 400)
+    return c.json({
+      statusCode: 400,
+      success: false,
+      message: 'Idempotency-Key too long',
+      errorCode: 'IDEMPOTENCY_KEY_TOO_LONG_400',
+      timestamp: new Date().toISOString(),
+      errors: [],
+    }, 400)
   }
 
-  const cacheKey = `idempotency:${key}`
+  const userId = c.var?.user?.userId ?? 'anon'
+  const cacheKey = `idempotency:${userId}:${key}`
 
   const existing = await redis.get<string>(cacheKey)
   if (existing) {

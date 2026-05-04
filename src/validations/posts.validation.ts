@@ -3,7 +3,10 @@ import { z } from 'zod'
 export const createPostBodySchema = z.object({
   content: z.string().trim().min(1).max(5000),
   activityId: z.string().min(1).optional().nullable(),
-  imageUrl: z.string().url().max(500).optional().nullable(),
+  imageUrl: z.string().max(500).refine(
+    (val) => val.startsWith('documents://') || /^https?:\/\/.+/.test(val),
+    { message: 'Must be a valid URL or documents:// reference' },
+  ).optional().nullable(),
   visibility: z.enum(['public', 'friends', 'private']).optional().default('public'),
 })
 

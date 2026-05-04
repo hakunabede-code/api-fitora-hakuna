@@ -2,6 +2,7 @@ import { createMiddleware } from 'hono/factory'
 import type { Ratelimit } from '@upstash/ratelimit'
 import { authLimiter, loginHintLimiter, apiLimiter } from '../config/ratelimit.js'
 import type { AppEnv } from '../types/context.js'
+import logger from '../config/logger.js'
 
 const getIdentifier = (c: { req: { header: (name: string) => string | undefined } }): string =>
   c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
@@ -27,7 +28,8 @@ const createRateLimitMiddleware = (limiter: Ratelimit, message = 'Too many reque
         }, 429)
       }
       await next()
-    } catch {
+    } catch (err) {
+      logger.error({ err, identifier: getIdentifier(c) }, 'Rate limiter unavailable — allowing request')
       await next()
     }
   })

@@ -9,8 +9,11 @@ export const createActivityBodySchema = z.object({
   avgPace: z.number().nonnegative(),
   avgSpeed: z.number().nonnegative(),
   elevGain: z.number().nonnegative(),
-  route: z.record(z.string(), z.unknown()),
-  splits: z.array(z.unknown()).optional().nullable(),
+  route: z.record(z.string(), z.unknown()).refine(
+    (obj) => JSON.stringify(obj).length <= 500_000,
+    { message: 'Route data too large (max 500KB)' },
+  ),
+  splits: z.array(z.unknown()).max(500).optional().nullable(),
   isPublic: z.boolean().optional().default(true),
   startedAt: z.string().datetime(),
   endedAt: z.string().datetime(),
