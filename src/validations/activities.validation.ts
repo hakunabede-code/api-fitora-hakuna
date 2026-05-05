@@ -27,7 +27,7 @@ export const activityIdParamsSchema = z.object({
 
 export const listActivitiesQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
-  limit: z.coerce.number().int().positive().max(100).optional().default(20),
+  limit: z.coerce.number().int().positive().max(100).optional().default(15),
   userId: z.string().uuid().optional(),
   publicOnly: z.coerce.boolean().optional(),
 })
