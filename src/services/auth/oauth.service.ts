@@ -18,7 +18,7 @@ import { findAuthUserByEmail } from './authUserLookup.js'
 import {
   type AuthUser,
   authTimestampToDate,
-  formatUserResponse,
+  formatSessionBootstrapUser,
   isGoogleIdentityOlderThanEmail,
   userInclude,
 } from './userPayload.js'
@@ -249,6 +249,6 @@ export const establishOAuthSession = async (
   return {
     accessToken: data.session.access_token,
     refreshToken: newRefresh,
-    user: formatUserResponse(authUser),
+    user: formatSessionBootstrapUser(authUser),
   }
 }

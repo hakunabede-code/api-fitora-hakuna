@@ -5,6 +5,7 @@ import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 import { profilePictureDocs } from './auth/userPayload.js'
 import { listFollowingIds } from './follows.service.js'
 import { normalizeIncomingPostImageUrl, resolvePostImageUrl } from './postImageUrl.service.js'
+import { pruneActivityRouteForFeedJson, toPostAuthorUser } from './feedSerialization.js'
 
 const feedUserSelect = {
   userId: true,
@@ -140,6 +141,13 @@ export async function listPosts(
   const items = await Promise.all(
     rows.map(async ({ likes, saves, ...row }) => ({
       ...row,
+      user: toPostAuthorUser(row.user),
+      activity: row.activity
+        ? {
+            ...row.activity,
+            route: pruneActivityRouteForFeedJson(row.activity.route),
+          }
+        : null,
       imageUrl: await resolvePostImageUrl(row.imageUrl),
       likedByMe: likes.length > 0,
       repostedByMe: saves.length > 0,
@@ -197,6 +205,13 @@ export async function listSavedPosts(
     const { likes, ...row } = post
     return {
       ...row,
+      user: toPostAuthorUser(row.user),
+      activity: row.activity
+        ? {
+            ...row.activity,
+            route: pruneActivityRouteForFeedJson(row.activity.route),
+          }
+        : null,
       imageUrl: await resolvePostImageUrl(row.imageUrl),
       likedByMe: likes.length > 0,
       repostedByMe: true,
@@ -254,6 +269,13 @@ export async function listLikedPosts(
     const { saves, ...row } = post
     return {
       ...row,
+      user: toPostAuthorUser(row.user),
+      activity: row.activity
+        ? {
+            ...row.activity,
+            route: pruneActivityRouteForFeedJson(row.activity.route),
+          }
+        : null,
       imageUrl: await resolvePostImageUrl(row.imageUrl),
       likedByMe: true,
       repostedByMe: saves.length > 0,
@@ -308,7 +330,9 @@ export async function createPost(
         },
         include: {
           user: { select: feedUserSelect },
-          activity: true,
+          activity: {
+            select: feedActivitySelect,
+          },
           _count: { select: { likes: true, comments: true } },
         },
       })
@@ -326,6 +350,13 @@ export async function createPost(
   await invalidateAllEntityReadCaches()
   return {
     ...row,
+    user: toPostAuthorUser(row.user),
+    activity: row.activity
+      ? {
+          ...row.activity,
+          route: pruneActivityRouteForFeedJson(row.activity.route),
+        }
+      : null,
     imageUrl: await resolvePostImageUrl(row.imageUrl),
   }
 }
@@ -373,8 +404,11 @@ export async function getPost(id: string, viewerUserId: string) {
   }
   return {
     ...row,
+    user: toPostAuthorUser(row.user),
     imageUrl: await resolvePostImageUrl(row.imageUrl),
-    comments: [...row.comments].reverse(),
+    comments: [...row.comments]
+      .reverse()
+      .map((c) => ({ ...c, user: toPostAuthorUser(c.user) })),
   }
 }
 
@@ -436,6 +470,13 @@ export async function updatePost(
   const { likes, saves, ...rest } = row
   return {
     ...rest,
+    user: toPostAuthorUser(rest.user),
+    activity: rest.activity
+      ? {
+          ...rest.activity,
+          route: pruneActivityRouteForFeedJson(rest.activity.route),
+        }
+      : null,
     imageUrl: await resolvePostImageUrl(row.imageUrl),
     likedByMe: likes.length > 0,
     repostedByMe: saves.length > 0,
@@ -464,7 +505,7 @@ export async function addComment(postId: string, userId: string, content: string
     },
   })
   await invalidateAllEntityReadCaches()
-  return row
+  return { ...row, user: toPostAuthorUser(row.user) }
 }
 
 export async function updateComment(
@@ -490,7 +531,7 @@ export async function updateComment(
     include: { user: { select: feedUserSelect } },
   })
   await invalidateAllEntityReadCaches()
-  return updated
+  return { ...updated, user: toPostAuthorUser(updated.user) }
 }
 
 export async function deleteComment(

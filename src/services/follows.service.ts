@@ -4,6 +4,7 @@ import { AppError } from '../errors/AppError.js'
 import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 import { profilePictureDocs } from './auth/userPayload.js'
 import { resolvePostImageUrl } from './postImageUrl.service.js'
+import { toPostAuthorUser } from './feedSerialization.js'
 
 const publicUserSelect = {
   userId: true,
@@ -233,6 +234,7 @@ export async function listPublicPostsByUsername(
         void _saves
         return {
           ...rest,
+          user: toPostAuthorUser(rest.user),
           imageUrl: await resolvePostImageUrl(rest.imageUrl),
           likedByMe,
           repostedByMe,
@@ -341,6 +343,7 @@ export async function listPublicPostsByUsername(
       void _saves
       return {
         ...rest,
+        user: toPostAuthorUser(rest.user),
         imageUrl: await resolvePostImageUrl(rest.imageUrl),
         likedByMe,
         repostedByMe,

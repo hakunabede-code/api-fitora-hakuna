@@ -112,6 +112,24 @@ export function formatUserResponse(user: AuthUser) {
   }
 }
 
+/** Small session handoff payload for `/auth/refresh` and `/auth/oauth-session` (avoids full profile + goals). */
+export function formatSessionBootstrapUser(user: AuthUser) {
+  const docs = user.documents as { fileUrl?: string }[] | null
+  return {
+    userId: user.userId,
+    email: user.email,
+    username: user.username,
+    fullName: user.fullName,
+    name: user.name,
+    type: user.type,
+    status: user.status,
+    isEmailVerified: user.isEmailVerified,
+    hasPasswordLogin: user.hasPasswordLogin,
+    hasGoogleLogin: user.hasGoogleLogin,
+    profilePictureUrl: docs?.[0]?.fileUrl ?? null,
+  }
+}
+
 export function isGoogleIdentityOlderThanEmail(identities: UserIdentity[]): boolean | null {
   const google = identities.find((i) => i.provider === 'google')
   const email = identities.find((i) => i.provider === 'email')

@@ -9,7 +9,7 @@ import {
   revokeRefreshTokenFingerprint,
 } from '../../redis/refreshTokenRotation.js'
 import { userRepository } from '../../repositories/user.repository.js'
-import { type AuthUser, formatUserResponse, userInclude } from './userPayload.js'
+import { type AuthUser, formatSessionBootstrapUser, userInclude } from './userPayload.js'
 import { hasGoogleIdentity, resolveHasPasswordLogin } from './authIdentities.js'
 
 export const refreshTokens = async (oldRefreshToken: string, opts?: { includeUser?: boolean }) => {
@@ -33,7 +33,7 @@ export const refreshTokens = async (oldRefreshToken: string, opts?: { includeUse
     await registerRefreshTokenFingerprint(newRefreshToken, data.user.id)
   }
 
-  let user: ReturnType<typeof formatUserResponse> | undefined
+  let user: ReturnType<typeof formatSessionBootstrapUser> | undefined
   if (opts?.includeUser) {
     const dbUser = await userRepository.findUnique({
       where: { userId: data.user.id },
@@ -68,7 +68,7 @@ export const refreshTokens = async (oldRefreshToken: string, opts?: { includeUse
         documents: dbUser.documents,
         userGoal: dbUser.userGoal,
       }
-      user = formatUserResponse(authUserFormatted)
+      user = formatSessionBootstrapUser(authUserFormatted)
     }
   }
 
