@@ -26,3 +26,7 @@ export const roomIdParamsSchema = z.object({
 export const inviteToRoomBodySchema = z.object({
   memberUserId: z.string().trim().uuid(),
 })
+
+export const directRoomBodySchema = z.object({
+  peerUserId: z.string().trim().uuid(),
+})

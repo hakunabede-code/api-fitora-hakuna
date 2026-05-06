@@ -4,12 +4,14 @@ import type { ErrorDetail } from '../errors/AppError.js'
 import logger from '../config/logger.js'
 
 type PaginationMeta = {
-  page: number
+  page?: number
   limit: number
-  total: number
-  totalPages: number
+  total?: number
+  totalPages?: number
   hasNext: boolean
-  hasPrev: boolean
+  hasPrev?: boolean
+  /** Opaque cursor for `GET /posts` keyset pagination (next page). */
+  nextCursor?: string | null
 }
 
 type PaginationLinks = {

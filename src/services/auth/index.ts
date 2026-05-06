@@ -1,4 +1,11 @@
-export { type AuthUser, formatUserResponse, userInclude, profilePictureDocs } from './userPayload.js'
+export {
+  type AuthUser,
+  type SessionUser,
+  formatUserResponse,
+  formatSessionUser,
+  userInclude,
+  profilePictureDocs,
+} from './userPayload.js'
 export { register, login, getLoginHint } from './credentials.service.js'
 export { establishOAuthSession } from './oauth.service.js'
 export { refreshTokens, logout } from './session.service.js'

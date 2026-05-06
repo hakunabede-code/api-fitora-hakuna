@@ -83,6 +83,15 @@ export async function isFollowing(followerId: string, targetUserId: string) {
   return !!row
 }
 
+export async function areMutualFriends(userIdA: string, userIdB: string) {
+  if (userIdA === userIdB) return false
+  const [aFollowsB, bFollowsA] = await Promise.all([
+    isFollowing(userIdA, userIdB),
+    isFollowing(userIdB, userIdA),
+  ])
+  return aFollowsB && bFollowsA
+}
+
 export async function listFollowers(
   targetUserId: string,
   query: { page: number; limit: number },
@@ -138,6 +147,38 @@ export async function getSuggestions(viewerId: string, limit: number) {
     select: publicUserSelect,
   })
   return users
+}
+
+/** Paginated athletes the viewer does not follow — Explore People tab (not the suggestions shortcut). */
+export async function listExplorePeople(
+  viewerId: string,
+  query: { page: number; limit: number },
+) {
+  const existing = await db.follow.findMany({
+    where: { followerId: viewerId },
+    select: { followingId: true },
+  })
+  const exclude = new Set(existing.map((e) => e.followingId))
+  exclude.add(viewerId)
+  const excludeIds = [...exclude]
+
+  const where = {
+    deletedAt: null,
+    type: 'ATHLETE' as const,
+    userId: { notIn: excludeIds },
+  }
+  const skip = (query.page - 1) * query.limit
+  const [items, total] = await Promise.all([
+    db.user.findMany({
+      where,
+      skip,
+      take: query.limit,
+      orderBy: { createdAt: 'desc' },
+      select: publicUserSelect,
+    }),
+    db.user.count({ where }),
+  ])
+  return { items, total }
 }
 
 export async function getPublicProfileByUsername(username: string) {

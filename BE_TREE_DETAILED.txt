@@ -1,5 +1,5 @@
 BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase)
-│  Root: package.json, pnpm-lock.yaml, tsconfig.json, prisma.config.ts, eslint.config.js, vitest.config.ts
+│  Root: package.json, pnpm-lock.yaml, tsconfig.json, prisma.config.ts, pm2.ecosystem.config.cjs, eslint.config.js, vitest.config.ts
 │  HTTP API base path: /api/v1 (src/app.ts + src/routes/index.ts)
 │
 ├─ prisma/
@@ -31,10 +31,10 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase)
    │  ├─ activities.routes.ts
    │  ├─ posts.routes.ts
    │  ├─ weeklyStats.routes.ts
-   │  ├─ messages.routes.ts
+   │  ├─ messages.routes.ts           (POST /messages/rooms/direct — mutual-friend DM room ensure)
    │  ├─ fitbot.routes.ts
    │  ├─ leaderboard.routes.ts
-   │  └─ follows.routes.ts
+   │  └─ follows.routes.ts            (includes GET …/mutual-friend/:userId)
    │
    ├─ controllers/
    │  ├─ auth.controller.ts
@@ -58,6 +58,7 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase)
    │  │  ├─ profile.service.ts
    │  │  ├─ passwordReset.service.ts
    │  │  ├─ verification.service.ts
+   │  │  ├─ username.ts
    │  │  ├─ createEntityAccount.ts
    │  │  ├─ userPayload.ts
    │  │  ├─ authIdentities.ts
@@ -67,13 +68,15 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase)
    │  ├─ posts.service.ts
    │  ├─ weeklyStats.service.ts
    │  ├─ leaderboard.service.ts
-   │  ├─ messages.service.ts
+   │  ├─ messages.service.ts          (rooms, messages, mutual-friend DM ensure, invite rules on private rooms)
    │  ├─ fitbot.service.ts
-   │  ├─ follows.service.ts
+   │  ├─ follows.service.ts           (follow graph, public profile/posts, mutual-friend predicate)
    │  ├─ documents.service.ts
    │  ├─ stats.service.ts
    │  ├─ cacheInvalidation.service.ts
-   │  ├─ email/                     (emailVerifyOtp, passwordReset, passwordChange)
+   │  ├─ feedSerialization.ts
+   │  ├─ postImageUrl.service.ts
+   │  ├─ email/                        (emailVerifyOtp, passwordReset, passwordChange)
    │  └─ storage/storage.service.ts
    │
    ├─ repositories/
@@ -100,15 +103,16 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase)
    │  ├─ activities.validation.ts
    │  ├─ posts.validation.ts
    │  ├─ weeklyStats.validation.ts
-   │  ├─ messages.validation.ts
+   │  ├─ messages.validation.ts       (directRoomBodySchema, invite, rooms, …)
    │  ├─ fitbot.validation.ts
    │  ├─ leaderboard.validation.ts
    │  ├─ documentValidation.ts
-   │  └─ shared/                    (id.validation, paginationSchema, mykad.validation, phone.validation)
+   │  ├─ follows.validation.ts
+   │  └─ shared/                      (id.validation, phone.validation)
    │
-   ├─ helpers/                      (response, pagination, cache/resource access, cookies, healthCheck, origin/device)
-   ├─ redis/                        (blacklist, refresh rotation, OTP, reset token, signed URL cache)
-   ├─ errors/                       (AppError + prisma/supabase/domain mappings)
-   └─ types/context.ts              (Hono AppEnv variables)
+   ├─ helpers/                       (response, pagination, cache/resource access, cookies, healthCheck, origin/device)
+   ├─ redis/                         (blacklist, refresh rotation, OTP, reset token, signed URL cache)
+   ├─ errors/                        (AppError + prisma/supabase/ mappings)
+   └─ types/context.ts               (Hono AppEnv variables)
 
 Request flow: routes -> middleware -> controllers -> services -> repositories -> Prisma.

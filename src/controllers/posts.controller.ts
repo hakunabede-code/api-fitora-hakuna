@@ -6,11 +6,25 @@ import * as postsService from '../services/posts.service.js'
 
 export const listPosts = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
-  const q = c.get('validatedQuery') as { page: number; limit: number; feed: 'all' | 'following' }
-  const { items, total } = await postsService.listPosts(q, user.userId)
+  const q = c.get('validatedQuery') as {
+    page: number
+    limit: number
+    feed: 'all' | 'following'
+    cursor?: string
+  }
+  const { items, total, hasNext, nextCursor } = await postsService.listPosts(q, user.userId)
+  if (q.cursor?.trim()) {
+    return response(c, 200, 'Posts retrieved successfully', items, null, [], {
+      limit: q.limit,
+      hasNext,
+      nextCursor: nextCursor ?? null,
+    })
+  }
   const { meta, links } = buildPagination(c, q.page, q.limit, total)
-  return response(c, 200, 'Posts retrieved successfully', items, null, [], meta, links)
+  const metaOut = { ...meta, nextCursor: nextCursor ?? null }
+  return response(c, 200, 'Posts retrieved successfully', items, null, [], metaOut, links)
 }
+
 
 export const createPost = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')

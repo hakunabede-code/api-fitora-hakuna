@@ -2,10 +2,11 @@ import { Prisma, type UserType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
+import { encodePostCursor, decodePostCursor } from '../helpers/feedCursor.js'
 import { profilePictureDocs } from './auth/userPayload.js'
 import { listFollowingIds } from './follows.service.js'
 import { normalizeIncomingPostImageUrl, resolvePostImageUrl } from './postImageUrl.service.js'
-import { pruneActivityRouteForFeedJson, toPostAuthorUser } from './feedSerialization.js'
+import { toPostAuthorUser } from './feedSerialization.js'
 
 const feedUserSelect = {
   userId: true,
@@ -15,16 +16,34 @@ const feedUserSelect = {
   documents: profilePictureDocs,
 } as const
 
-/** Activity fields needed for feed cards (stats + map route JSON). */
-const feedActivitySelect = {
+/** Feed / list views — no GPS `route`, no computed extras (detail endpoint loads full activity). */
+const feedActivitySelectList = {
   id: true,
   title: true,
   type: true,
   distance: true,
   duration: true,
   calories: true,
-  route: true,
   startedAt: true,
+} as const satisfies Prisma.ActivitySelect
+
+const feedActivitySelectDetail = {
+  id: true,
+  userId: true,
+  title: true,
+  type: true,
+  distance: true,
+  duration: true,
+  calories: true,
+  avgPace: true,
+  avgSpeed: true,
+  elevGain: true,
+  route: true,
+  splits: true,
+  isPublic: true,
+  startedAt: true,
+  endedAt: true,
+  createdAt: true,
 } as const satisfies Prisma.ActivitySelect
 
 function canManageAll(userType: UserType) {
@@ -83,22 +102,21 @@ function buildPostVisibilityWhere(viewerUserId: string): Prisma.PostWhereInput {
 }
 
 export async function listPosts(
-  query: { page: number; limit: number; feed?: 'all' | 'following' },
+  query: { page: number; limit: number; feed?: 'all' | 'following'; cursor?: string },
   viewerUserId: string,
 ) {
-  const skip = (query.page - 1) * query.limit
+  const limit = Math.min(Math.max(query.limit, 1), 50)
   const feed = query.feed ?? 'all'
   const followingIds = await listFollowingIds(viewerUserId)
   const followingSet = new Set(followingIds)
   const visibilityWhere = buildPostVisibilityWhere(viewerUserId)
-  // "Only me" posts should stay in profile private tab, not main feed tabs.
   const excludeOwnPrivateFromFeed: Prisma.PostWhereInput = {
     NOT: {
       userId: viewerUserId,
       visibility: 'PRIVATE',
     },
   }
-  const where: Prisma.PostWhereInput =
+  const baseWhere: Prisma.PostWhereInput =
     feed === 'following'
       ? {
           AND: [
@@ -108,20 +126,95 @@ export async function listPosts(
           ],
         }
       : {
-          // "For You" should not surface friends-only/only-me visibility.
           AND: [{ visibility: 'PUBLIC' }, excludeOwnPrivateFromFeed],
         }
 
-  const [rows, total] = await Promise.all([
-    db.post.findMany({
+  const trimmedCursor = query.cursor?.trim()
+  const cursorDecoded = trimmedCursor ? decodePostCursor(trimmedCursor) : null
+  if (trimmedCursor && !cursorDecoded) {
+    throw new AppError('Invalid cursor', 400, 'INVALID_CURSOR_400')
+  }
+
+  const useKeyset = !!cursorDecoded
+  const cursorWhere: Prisma.PostWhereInput = cursorDecoded
+    ? {
+        OR: [
+          { createdAt: { lt: cursorDecoded.createdAt } },
+          {
+            AND: [
+              { createdAt: cursorDecoded.createdAt },
+              { id: { lt: cursorDecoded.id } },
+            ],
+          },
+        ],
+      }
+    : {}
+
+  const where: Prisma.PostWhereInput =
+    useKeyset && cursorWhere ? { AND: [baseWhere, cursorWhere] } : baseWhere
+
+  const orderBy = [{ createdAt: 'desc' as const }, { id: 'desc' as const }]
+
+  if (useKeyset) {
+    const rows = await db.post.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
-      skip,
-      take: query.limit,
+      orderBy,
+      skip: 0,
+      take: limit + 1,
       include: {
         user: { select: feedUserSelect },
         activity: {
-          select: feedActivitySelect,
+          select: feedActivitySelectList,
+        },
+        likes: {
+          where: { userId: viewerUserId },
+          select: { id: true },
+          take: 1,
+        },
+        saves: {
+          where: { userId: viewerUserId },
+          select: { id: true },
+          take: 1,
+        },
+        _count: { select: { likes: true, comments: true, saves: true } },
+      },
+    })
+
+    const hasNext = rows.length > limit
+    const slice = rows.slice(0, limit)
+    const items = await Promise.all(
+      slice.map(async ({ likes, saves, ...row }) => ({
+        ...row,
+        user: toPostAuthorUser(row.user),
+        activity: row.activity,
+        imageUrl: await resolvePostImageUrl(row.imageUrl),
+        likedByMe: likes.length > 0,
+        repostedByMe: saves.length > 0,
+        viewerFollowsAuthor:
+          row.userId !== viewerUserId && followingSet.has(row.userId),
+      })),
+    )
+
+    const tail = slice[slice.length - 1]
+    const nextCursor =
+      hasNext && tail
+        ? encodePostCursor({ createdAt: tail.createdAt, id: tail.id })
+        : null
+
+    return { items, total: 0, hasNext, nextCursor }
+  }
+
+  const skip = (query.page - 1) * limit
+  const [rows, total] = await Promise.all([
+    db.post.findMany({
+      where,
+      orderBy,
+      skip,
+      take: limit,
+      include: {
+        user: { select: feedUserSelect },
+        activity: {
+          select: feedActivitySelectList,
         },
         likes: {
           where: { userId: viewerUserId },
@@ -138,16 +231,12 @@ export async function listPosts(
     }),
     db.post.count({ where }),
   ])
+
   const items = await Promise.all(
     rows.map(async ({ likes, saves, ...row }) => ({
       ...row,
       user: toPostAuthorUser(row.user),
-      activity: row.activity
-        ? {
-            ...row.activity,
-            route: pruneActivityRouteForFeedJson(row.activity.route),
-          }
-        : null,
+      activity: row.activity,
       imageUrl: await resolvePostImageUrl(row.imageUrl),
       likedByMe: likes.length > 0,
       repostedByMe: saves.length > 0,
@@ -155,7 +244,15 @@ export async function listPosts(
         row.userId !== viewerUserId && followingSet.has(row.userId),
     })),
   )
-  return { items, total }
+
+  const tail = rows[rows.length - 1]
+  const hasAnotherPage = skip + rows.length < total
+  const nextCursor =
+    tail && hasAnotherPage
+      ? encodePostCursor({ createdAt: tail.createdAt, id: tail.id })
+      : null
+
+  return { items, total, hasNext: hasAnotherPage, nextCursor }
 }
 
 export async function listSavedPosts(
@@ -181,7 +278,7 @@ export async function listSavedPosts(
           include: {
             user: { select: feedUserSelect },
             activity: {
-              select: feedActivitySelect,
+              select: feedActivitySelectList,
             },
             likes: {
               where: { userId: viewerUserId },
@@ -206,12 +303,7 @@ export async function listSavedPosts(
     return {
       ...row,
       user: toPostAuthorUser(row.user),
-      activity: row.activity
-        ? {
-            ...row.activity,
-            route: pruneActivityRouteForFeedJson(row.activity.route),
-          }
-        : null,
+      activity: row.activity,
       imageUrl: await resolvePostImageUrl(row.imageUrl),
       likedByMe: likes.length > 0,
       repostedByMe: true,
@@ -244,7 +336,7 @@ export async function listLikedPosts(
           include: {
             user: { select: feedUserSelect },
             activity: {
-              select: feedActivitySelect,
+              select: feedActivitySelectList,
             },
             saves: {
               where: { userId: viewerUserId },
@@ -270,12 +362,7 @@ export async function listLikedPosts(
     return {
       ...row,
       user: toPostAuthorUser(row.user),
-      activity: row.activity
-        ? {
-            ...row.activity,
-            route: pruneActivityRouteForFeedJson(row.activity.route),
-          }
-        : null,
+      activity: row.activity,
       imageUrl: await resolvePostImageUrl(row.imageUrl),
       likedByMe: true,
       repostedByMe: saves.length > 0,
@@ -331,7 +418,7 @@ export async function createPost(
         include: {
           user: { select: feedUserSelect },
           activity: {
-            select: feedActivitySelect,
+            select: feedActivitySelectList,
           },
           _count: { select: { likes: true, comments: true } },
         },
@@ -351,12 +438,7 @@ export async function createPost(
   return {
     ...row,
     user: toPostAuthorUser(row.user),
-    activity: row.activity
-      ? {
-          ...row.activity,
-          route: pruneActivityRouteForFeedJson(row.activity.route),
-        }
-      : null,
+    activity: row.activity,
     imageUrl: await resolvePostImageUrl(row.imageUrl),
   }
 }
@@ -366,7 +448,9 @@ export async function getPost(id: string, viewerUserId: string) {
     where: { id },
     include: {
       user: { select: feedUserSelect },
-      activity: true,
+      activity: {
+        select: feedActivitySelectDetail,
+      },
       comments: {
         orderBy: { createdAt: 'desc' },
         include: {
@@ -451,7 +535,7 @@ export async function updatePost(
     include: {
       user: { select: feedUserSelect },
       activity: {
-        select: feedActivitySelect,
+        select: feedActivitySelectList,
       },
       likes: {
         where: { userId: actorUserId },
@@ -471,12 +555,7 @@ export async function updatePost(
   return {
     ...rest,
     user: toPostAuthorUser(rest.user),
-    activity: rest.activity
-      ? {
-          ...rest.activity,
-          route: pruneActivityRouteForFeedJson(rest.activity.route),
-        }
-      : null,
+    activity: rest.activity,
     imageUrl: await resolvePostImageUrl(row.imageUrl),
     likedByMe: likes.length > 0,
     repostedByMe: saves.length > 0,

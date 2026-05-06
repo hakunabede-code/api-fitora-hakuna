@@ -5,10 +5,3 @@ export {
   supabaseFailureDetail,
   type ThrowMappedSupabaseAuthOptions,
 } from './supabaseAuthErrorMap.js'
-export {
-  UnauthorizedError,
-  ForbiddenError,
-  NotFoundError,
-  ConflictError,
-  ValidationError,
-} from './domain.js'

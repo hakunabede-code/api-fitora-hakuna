@@ -35,6 +35,7 @@ export const oauthSession = async (c: Context<AppEnv>): Promise<Response> => {
     return response(c, 200, 'Session established', {
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
+      expiresAt: result.expiresAt,
       user: result.user,
     })
   } catch (e) {
@@ -64,6 +65,7 @@ export const refresh = async (c: Context<AppEnv>): Promise<Response> => {
     return response(c, 200, 'Token refreshed successfully', {
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
+      expiresAt: result.expiresAt,
       user: result.user,
     })
   } catch (e) {

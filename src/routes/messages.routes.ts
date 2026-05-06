@@ -6,6 +6,7 @@ import * as ctrl from '../controllers/messages.controller.js'
 import {
   createChatRoomBodySchema,
   createMessageBodySchema,
+  directRoomBodySchema,
   inviteToRoomBodySchema,
   listMessagesQuerySchema,
   roomIdParamsSchema,
@@ -14,6 +15,7 @@ import {
 const messages = new Hono<AppEnv>()
 messages.use('*', authenticate, requireVerifiedEmail)
 messages.get('/rooms', ctrl.listMyRooms)
+messages.post('/rooms/direct', validateZod(directRoomBodySchema, 'body'), ctrl.ensureDirectRoom)
 messages.post('/rooms', validateZod(createChatRoomBodySchema, 'body'), ctrl.createRoom)
 messages.post('/rooms/:roomId/join', validateZod(roomIdParamsSchema, 'params'), ctrl.joinRoom)
 messages.post(

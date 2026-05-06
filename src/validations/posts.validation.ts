@@ -18,8 +18,10 @@ export const postIdParamsSchema = z.object({
 
 export const listPostsQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
-  limit: z.coerce.number().int().positive().max(100).optional().default(15),
+  limit: z.coerce.number().int().positive().max(50).optional().default(10),
   feed: z.enum(['all', 'following']).optional().default('all'),
+  /** Keyset cursor (opaque) — when set, `page` is ignored. */
+  cursor: z.string().min(1).optional(),
 })
 
 export const listSavedPostsQuerySchema = z.object({

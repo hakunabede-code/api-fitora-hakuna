@@ -18,8 +18,9 @@ import { findAuthUserByEmail } from './authUserLookup.js'
 import {
   type AuthUser,
   authTimestampToDate,
-  formatSessionBootstrapUser,
+  formatSessionUser,
   isGoogleIdentityOlderThanEmail,
+  supabaseSessionExpiresAtIso,
   userInclude,
 } from './userPayload.js'
 import { buildGeneratedUsername } from './username.js'
@@ -230,6 +231,7 @@ export const establishOAuthSession = async (
     updatedAt: dbUser.updatedAt,
     profile: dbUser.profile,
     documents: dbUser.documents,
+    userGoal: dbUser.userGoal,
   }
 
   if (oauthFlow === 'link' && sessionHasGoogle) {
@@ -249,6 +251,7 @@ export const establishOAuthSession = async (
   return {
     accessToken: data.session.access_token,
     refreshToken: newRefresh,
-    user: formatSessionBootstrapUser(authUser),
+    expiresAt: supabaseSessionExpiresAtIso(data.session),
+    user: formatSessionUser(authUser),
   }
 }

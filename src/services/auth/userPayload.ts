@@ -49,11 +49,29 @@ export type AuthUser = {
   userGoal?: unknown
 }
 
+/** Minimal user embedded in `/auth/refresh` and `/auth/oauth-session` (no profile/address/goals). */
+export type SessionUser = {
+  userId: string
+  email: string
+  username: string
+  name: string | null
+  type: UserType
+  status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED'
+  profilePictureUrl: string | null
+}
+
 /** Map Supabase Auth ISO timestamps to `Date` for API responses. */
 export function authTimestampToDate(value: unknown): Date | null {
   if (value == null || value === '') return null
   const d = value instanceof Date ? value : new Date(String(value))
   return Number.isNaN(d.getTime()) ? null : d
+}
+
+/** JWT access token expiry from Supabase session (`expires_at` is Unix seconds). */
+export function supabaseSessionExpiresAtIso(session: { expires_at?: number | undefined }): string | null {
+  const sec = session.expires_at
+  if (sec == null || !Number.isFinite(sec)) return null
+  return new Date(sec * 1000).toISOString()
 }
 
 export function formatUserResponse(user: AuthUser) {
@@ -90,7 +108,6 @@ export function formatUserResponse(user: AuthUser) {
     email: user.email,
     username: user.username,
     fullName: user.fullName,
-    // Compatibility alias for older clients.
     name: user.fullName,
     type: user.type,
     status: user.status,
@@ -112,20 +129,16 @@ export function formatUserResponse(user: AuthUser) {
   }
 }
 
-/** Small session handoff payload for `/auth/refresh` and `/auth/oauth-session` (avoids full profile + goals). */
-export function formatSessionBootstrapUser(user: AuthUser) {
-  const docs = user.documents as { fileUrl?: string }[] | null
+export function formatSessionUser(user: AuthUser): SessionUser {
+  const docs = user.documents as { fileUrl?: string | null }[] | null
+  const displayName = user.fullName ?? user.name ?? null
   return {
     userId: user.userId,
     email: user.email,
     username: user.username,
-    fullName: user.fullName,
-    name: user.name,
+    name: displayName,
     type: user.type,
     status: user.status,
-    isEmailVerified: user.isEmailVerified,
-    hasPasswordLogin: user.hasPasswordLogin,
-    hasGoogleLogin: user.hasGoogleLogin,
     profilePictureUrl: docs?.[0]?.fileUrl ?? null,
   }
 }
@@ -146,9 +159,5 @@ export async function throwDuplicateEmailConflict(email: string): Promise<never>
       'DUPLICATE_EMAIL_GOOGLE_409',
     )
   }
-  throw new AppError(
-    'Account already exists. Please log in.',
-    409,
-    'DUPLICATE_EMAIL_409',
-  )
+  throw new AppError('Account already exists. Please log in.', 409, 'DUPLICATE_EMAIL_409')
 }

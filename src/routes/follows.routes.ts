@@ -37,6 +37,11 @@ follows.get(
   ctrl.getSuggestions,
 )
 follows.get(
+  '/explore-people',
+  validateZod(followListQuerySchema, 'query'),
+  ctrl.listExplorePeople,
+)
+follows.get(
   '/counts/:userId',
   validateZod(followListParamsSchema, 'params'),
   ctrl.getFollowCounts,
@@ -59,6 +64,11 @@ follows.get(
   '/is-following/:userId',
   validateZod(followStatusParamsSchema, 'params'),
   ctrl.getFollowingStatus,
+)
+follows.get(
+  '/mutual-friend/:userId',
+  validateZod(followStatusParamsSchema, 'params'),
+  ctrl.getMutualFriendStatus,
 )
 
 export default follows

@@ -8,6 +8,28 @@ function canManageAll(userType: UserType) {
   return userType === 'ADMIN' || userType === 'SUPER_ADMIN'
 }
 
+function activityListSelect(withUser: boolean): Prisma.ActivitySelect {
+  const base: Prisma.ActivitySelect = {
+    id: true,
+    userId: true,
+    type: true,
+    title: true,
+    distance: true,
+    duration: true,
+    calories: true,
+    isPublic: true,
+    startedAt: true,
+    endedAt: true,
+    createdAt: true,
+    post: { select: { id: true } },
+  }
+  if (!withUser) return base
+  return {
+    ...base,
+    user: { select: { userId: true, name: true, type: true } },
+  }
+}
+
 export async function listActivities(
   actorUserId: string,
   actorType: UserType,
@@ -15,61 +37,36 @@ export async function listActivities(
 ) {
   const skip = (query.page - 1) * query.limit
   if (query.publicOnly) {
-    const [items, total] = await Promise.all([
+    const [rows, total] = await Promise.all([
       db.activity.findMany({
         where: { isPublic: true },
         orderBy: { startedAt: 'desc' },
         skip,
         take: query.limit,
-        select: {
-          id: true,
-          userId: true,
-          type: true,
-          title: true,
-          distance: true,
-          duration: true,
-          calories: true,
-          isPublic: true,
-          startedAt: true,
-          endedAt: true,
-          createdAt: true,
-          user: { select: { userId: true, name: true, type: true } },
-          post: { select: { id: true } },
-        },
+        select: activityListSelect(true),
       }),
       db.activity.count({ where: { isPublic: true } }),
     ])
-    return { items, total }
+    return { items: rows, total }
   }
 
   const targetUserId =
     query.userId && canManageAll(actorType) ? query.userId : actorUserId
 
-  const [items, total] = await Promise.all([
+  const showUser = targetUserId !== actorUserId
+
+  const [rows, total] = await Promise.all([
     db.activity.findMany({
       where: { userId: targetUserId },
       orderBy: { startedAt: 'desc' },
       skip,
       take: query.limit,
-      select: {
-        id: true,
-        userId: true,
-        type: true,
-        title: true,
-        distance: true,
-        duration: true,
-        calories: true,
-        isPublic: true,
-        startedAt: true,
-        endedAt: true,
-        createdAt: true,
-        user: { select: { userId: true, name: true, type: true } },
-        post: { select: { id: true } },
-      },
+      select: activityListSelect(showUser),
     }),
     db.activity.count({ where: { userId: targetUserId } }),
   ])
-  return { items, total }
+
+  return { items: rows, total }
 }
 
 export async function createActivity(

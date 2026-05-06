@@ -30,6 +30,13 @@ export const createRoom = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 201, 'Chat room created', row)
 }
 
+export const ensureDirectRoom = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const body = c.get('validatedBody') as { peerUserId: string }
+  const row = await messagesService.ensureFriendDirectRoom(user.userId, body.peerUserId)
+  return response(c, 200, 'Direct chat ready', row)
+}
+
 export const joinRoom = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const params = c.get('validatedParams') as { roomId: string }

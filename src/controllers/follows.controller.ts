@@ -49,6 +49,14 @@ export const getSuggestions = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 200, 'Suggestions retrieved successfully', items)
 }
 
+export const listExplorePeople = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const q = c.get('validatedQuery') as { page: number; limit: number }
+  const { items, total } = await followsService.listExplorePeople(user.userId, q)
+  const { meta, links } = buildPagination(c, q.page, q.limit, total)
+  return response(c, 200, 'People retrieved successfully', items, null, [], meta, links)
+}
+
 export const getPublicProfile = async (c: Context<AppEnv>): Promise<Response> => {
   const { username } = c.get('validatedParams') as { username: string }
   const item = await followsService.getPublicProfileByUsername(username)
@@ -77,4 +85,11 @@ export const getFollowingStatus = async (c: Context<AppEnv>): Promise<Response> 
   const { userId } = c.get('validatedParams') as { userId: string }
   const following = await followsService.isFollowing(user.userId, userId)
   return response(c, 200, 'OK', { following })
+}
+
+export const getMutualFriendStatus = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { userId } = c.get('validatedParams') as { userId: string }
+  const mutualFriend = await followsService.areMutualFriends(user.userId, userId)
+  return response(c, 200, 'OK', { mutualFriend })
 }
