@@ -2,14 +2,17 @@ import { Hono } from 'hono'
 import type { AppEnv } from '../types/context.js'
 import { authenticate, requireVerifiedEmail } from '../middleware/auth.middleware.js'
 import { validateZod } from '../middleware/validateZod.middleware.js'
+import { handleUpload } from '../middleware/upload.middleware.js'
 import * as ctrl from '../controllers/messages.controller.js'
 import {
   createChatRoomBodySchema,
   createMessageBodySchema,
   directRoomBodySchema,
   inviteToRoomBodySchema,
+  joinInviteTokenBodySchema,
   listMessagesQuerySchema,
   roomIdParamsSchema,
+  unsendMessageParamsSchema,
 } from '../validations/messages.validation.js'
 
 const messages = new Hono<AppEnv>()
@@ -17,12 +20,32 @@ messages.use('*', authenticate, requireVerifiedEmail)
 messages.get('/rooms', ctrl.listMyRooms)
 messages.post('/rooms/direct', validateZod(directRoomBodySchema, 'body'), ctrl.ensureDirectRoom)
 messages.post('/rooms', validateZod(createChatRoomBodySchema, 'body'), ctrl.createRoom)
+messages.post(
+  '/rooms/join-invite',
+  validateZod(joinInviteTokenBodySchema, 'body'),
+  ctrl.joinRoomByInviteToken,
+)
+messages.get('/rooms/:roomId', validateZod(roomIdParamsSchema, 'params'), ctrl.getRoomDetail)
 messages.post('/rooms/:roomId/join', validateZod(roomIdParamsSchema, 'params'), ctrl.joinRoom)
+messages.post('/rooms/:roomId/leave', validateZod(roomIdParamsSchema, 'params'), ctrl.leaveRoom)
+messages.post('/rooms/:roomId/delete', validateZod(roomIdParamsSchema, 'params'), ctrl.deleteGroupRoom)
+messages.post('/rooms/:roomId/read', validateZod(roomIdParamsSchema, 'params'), ctrl.markRoomRead)
+messages.post(
+  '/rooms/:roomId/picture',
+  validateZod(roomIdParamsSchema, 'params'),
+  handleUpload(),
+  ctrl.uploadGroupRoomPicture,
+)
 messages.post(
   '/rooms/:roomId/invite',
   validateZod(roomIdParamsSchema, 'params'),
   validateZod(inviteToRoomBodySchema, 'body'),
   ctrl.inviteMember,
+)
+messages.post(
+  '/unsend/:messageId',
+  validateZod(unsendMessageParamsSchema, 'params'),
+  ctrl.unsendMessage,
 )
 messages.get('/', validateZod(listMessagesQuerySchema, 'query'), ctrl.listMessages)
 messages.post('/', validateZod(createMessageBodySchema, 'body'), ctrl.createMessage)

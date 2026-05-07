@@ -3,11 +3,18 @@ import type { AppEnv } from '../types/context.js'
 import { response } from '../helpers/response.js'
 import { buildPagination } from '../helpers/pagination.js'
 import * as followsService from '../services/follows.service.js'
+import * as messagesService from '../services/messages.service.js'
 
 export const followUser = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const { targetUserId } = c.get('validatedParams') as { targetUserId: string }
   const result = await followsService.followUser(user.userId, targetUserId)
+  if (result.status === 'created') {
+    const mutual = await followsService.areMutualFriends(user.userId, targetUserId)
+    if (mutual) {
+      await messagesService.ensureFriendDirectRoom(user.userId, targetUserId).catch(() => undefined)
+    }
+  }
   const message =
     result.status === 'already' ? 'You are already following this user.' : 'Now following this user.'
   return response(c, 200, message, result)

@@ -33,6 +33,17 @@ function rangeForPeriod(period: LeaderboardPeriod, now = new Date()): { start: D
   return { start, end }
 }
 
+type RankedRow = {
+  rank: bigint | null
+  userId: string
+  username: string | null
+  name: string | null
+  profilePictureUrl: string | null
+  totalKm: number
+  totalCal: number
+  activities: number
+}
+
 export async function getLeaderboard(
   period: LeaderboardPeriod,
   metric: LeaderboardMetric,
@@ -50,22 +61,13 @@ export async function getLeaderboard(
       ? Prisma.sql`COALESCE(a.total_cal, 0)`
       : Prisma.sql`COALESCE(a.total_km, 0)`
 
-  type RankedRow = {
-    rank: bigint
-    userId: string
-    username: string | null
-    name: string | null
-    profilePictureUrl: string | null
-    totalKm: number
-    totalCal: number
-  }
-
   const topRows = await db.$queryRaw<RankedRow[]>(Prisma.sql`
     WITH aggregated AS (
       SELECT
         act.user_id,
         SUM(act.distance_km)::double precision AS total_km,
-        SUM(act.calories)::double precision AS total_cal
+        SUM(act.calories)::double precision AS total_cal,
+        COUNT(*)::int AS activities
       FROM public.activities act
       WHERE act.started_at >= ${start}
         AND act.started_at < ${end}
@@ -76,6 +78,7 @@ export async function getLeaderboard(
         a.user_id,
         a.total_km,
         a.total_cal,
+        a.activities,
         ROW_NUMBER() OVER (ORDER BY ${scoreExpr} DESC, a.user_id ASC) AS rank
       FROM aggregated a
       WHERE ${scoreExpr} > 0
@@ -95,7 +98,8 @@ export async function getLeaderboard(
         LIMIT 1
       ) AS "profilePictureUrl",
       r.total_km AS "totalKm",
-      r.total_cal AS "totalCal"
+      r.total_cal AS "totalCal",
+      r.activities AS activities
     FROM ranked r
     JOIN public.users u
       ON u.user_id = r.user_id
@@ -112,6 +116,7 @@ export async function getLeaderboard(
     profilePictureUrl: r.profilePictureUrl?.trim() || null,
     totalKm: r.totalKm ?? 0,
     totalCal: r.totalCal ?? 0,
+    activities: r.activities ?? 0,
   }))
 
   const viewerRows = await db.$queryRaw<RankedRow[]>(Prisma.sql`
@@ -119,7 +124,8 @@ export async function getLeaderboard(
       SELECT
         act.user_id,
         SUM(act.distance_km)::double precision AS total_km,
-        SUM(act.calories)::double precision AS total_cal
+        SUM(act.calories)::double precision AS total_cal,
+        COUNT(*)::int AS activities
       FROM public.activities act
       WHERE act.started_at >= ${start}
         AND act.started_at < ${end}
@@ -130,13 +136,14 @@ export async function getLeaderboard(
         a.user_id,
         a.total_km,
         a.total_cal,
+        a.activities,
         ROW_NUMBER() OVER (ORDER BY ${scoreExpr} DESC, a.user_id ASC) AS rank
       FROM aggregated a
       WHERE ${scoreExpr} > 0
     )
     SELECT
       r.rank,
-      r.user_id AS "userId",
+      u.user_id AS "userId",
       u.username,
       u.name,
       (
@@ -148,34 +155,39 @@ export async function getLeaderboard(
         ORDER BY d.created_at DESC
         LIMIT 1
       ) AS "profilePictureUrl",
-      r.total_km AS "totalKm",
-      r.total_cal AS "totalCal"
+      COALESCE(agg.total_km, 0)::double precision AS "totalKm",
+      COALESCE(agg.total_cal, 0)::double precision AS "totalCal",
+      COALESCE(agg.activities, 0)::int AS activities
     FROM public.users u
-    LEFT JOIN ranked r
-      ON r.user_id = u.user_id
+    LEFT JOIN aggregated agg ON agg.user_id = u.user_id
+    LEFT JOIN ranked r ON r.user_id = u.user_id
     WHERE u.user_id = ${viewerUserId}
+      AND u.deleted_at IS NULL
     LIMIT 1;
   `)
 
-  const viewerRow = viewerRows[0]
-  const viewerEntry = viewerRow && viewerRow.rank
+  const vr = viewerRows[0]
+
+  const viewerEntry = vr
     ? {
-        rank: Number(viewerRow.rank),
+        rank: vr.rank != null ? Number(vr.rank) : null,
         userId: viewerUserId,
-        username: viewerRow.username ?? null,
-        name: viewerRow.name ?? null,
-        profilePictureUrl: viewerRow.profilePictureUrl?.trim() || null,
-        totalKm: viewerRow.totalKm ?? 0,
-        totalCal: viewerRow.totalCal ?? 0,
+        username: vr.username ?? null,
+        name: vr.name ?? null,
+        profilePictureUrl: vr.profilePictureUrl?.trim() || null,
+        totalKm: vr.totalKm ?? 0,
+        totalCal: vr.totalCal ?? 0,
+        activities: vr.activities ?? 0,
       }
     : {
-        rank: topOut.length + 1,
+        rank: null as number | null,
         userId: viewerUserId,
-        username: viewerRow?.username ?? null,
-        name: viewerRow?.name ?? null,
-        profilePictureUrl: viewerRow?.profilePictureUrl?.trim() || null,
+        username: null,
+        name: null,
+        profilePictureUrl: null,
         totalKm: 0,
         totalCal: 0,
+        activities: 0,
       }
 
   return {

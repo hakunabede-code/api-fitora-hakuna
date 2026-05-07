@@ -12,9 +12,27 @@ export const listMessages = async (c: Context<AppEnv>): Promise<Response> => {
 
 export const createMessage = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
-  const body = c.get('validatedBody') as { roomId: string; content: string; clientMessageId?: string }
-  const row = await messagesService.createMessage(user.userId, body.roomId, body.content, body.clientMessageId)
+  const body = c.get('validatedBody') as {
+    roomId: string
+    content: string
+    clientMessageId?: string
+    replyToMessageId?: string
+  }
+  const row = await messagesService.createMessage(
+    user.userId,
+    body.roomId,
+    body.content,
+    body.clientMessageId,
+    body.replyToMessageId,
+  )
   return response(c, 201, 'Message sent', row)
+}
+
+export const unsendMessage = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const params = c.get('validatedParams') as { messageId: string }
+  const row = await messagesService.unsendMessage(user.userId, params.messageId)
+  return response(c, 200, 'Message removed', row)
 }
 
 export const listMyRooms = async (c: Context<AppEnv>): Promise<Response> => {
@@ -44,10 +62,53 @@ export const joinRoom = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 200, 'Joined chat room', row)
 }
 
+export const joinRoomByInviteToken = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const body = c.get('validatedBody') as { token: string }
+  const row = await messagesService.joinRoomByInviteToken(user.userId, body.token)
+  return response(c, 200, 'Joined group via invite', row)
+}
+
+export const getRoomDetail = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const params = c.get('validatedParams') as { roomId: string }
+  const row = await messagesService.getRoomDetail(user.userId, params.roomId)
+  return response(c, 200, 'Chat room details', row)
+}
+
+export const leaveRoom = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const params = c.get('validatedParams') as { roomId: string }
+  const row = await messagesService.leaveRoom(user.userId, params.roomId)
+  return response(c, 200, 'Left chat room', row)
+}
+
+export const deleteGroupRoom = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const params = c.get('validatedParams') as { roomId: string }
+  const row = await messagesService.deleteGroupRoom(user.userId, params.roomId)
+  return response(c, 200, 'Group deleted', row)
+}
+
+export const uploadGroupRoomPicture = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const params = c.get('validatedParams') as { roomId: string }
+  const file = c.get('uploadedFile')
+  const row = await messagesService.uploadGroupRoomPicture(user.userId, params.roomId, file)
+  return response(c, 200, 'Group chat photo updated', row)
+}
+
 export const inviteMember = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const params = c.get('validatedParams') as { roomId: string }
   const body = c.get('validatedBody') as { memberUserId: string }
   const row = await messagesService.inviteMember(user.userId, params.roomId, body.memberUserId)
   return response(c, 200, 'Member invited', row)
+}
+
+export const markRoomRead = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const params = c.get('validatedParams') as { roomId: string }
+  const row = await messagesService.markRoomRead(user.userId, params.roomId)
+  return response(c, 200, 'Chat marked read', row)
 }

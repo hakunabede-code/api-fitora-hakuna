@@ -92,6 +92,31 @@ export async function areMutualFriends(userIdA: string, userIdB: string) {
   return aFollowsB && bFollowsA
 }
 
+/** Peer user ids that mutually follow `userId` (friend list for chat auto-DM sync). */
+export async function listMutualFriendPeerIds(userId: string): Promise<string[]> {
+  const [followingRows, followerRows] = await Promise.all([
+    db.follow.findMany({
+      where: { followerId: userId },
+      select: { followingId: true },
+    }),
+    db.follow.findMany({
+      where: { followingId: userId },
+      select: { followerId: true },
+    }),
+  ])
+  const following = new Set(followingRows.map((r) => r.followingId))
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const r of followerRows) {
+    const id = r.followerId
+    if (following.has(id) && !seen.has(id)) {
+      seen.add(id)
+      out.push(id)
+    }
+  }
+  return out
+}
+
 export async function listFollowers(
   targetUserId: string,
   query: { page: number; limit: number },

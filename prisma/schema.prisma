@@ -271,23 +271,31 @@ enum PostVisibility {
 }
 
 model Message {
-  id              String   @id @default(cuid()) @map("id")
-  roomId          String   @map("room_id") @db.VarChar(191)
-  room            ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  userId          String   @map("user_id") @db.Uuid
-  user            User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
-  clientMessageId String?  @map("client_message_id") @db.VarChar(64)
-  content         String   @db.Text
-  createdAt       DateTime @default(now()) @map("created_at")
+  id              String    @id @default(cuid()) @map("id")
+  roomId          String    @map("room_id") @db.VarChar(191)
+  room            ChatRoom  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId          String    @map("user_id") @db.Uuid
+  user            User      @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  clientMessageId String?   @map("client_message_id") @db.VarChar(64)
+  content         String    @db.Text
+  createdAt       DateTime  @default(now()) @map("created_at")
+  deletedAt       DateTime? @map("deleted_at")
+  replyToId       String?   @map("reply_to_id")
+  replyTo         Message?  @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies         Message[] @relation("MessageReplies")
 
   @@unique([roomId, clientMessageId])
   @@index([roomId, createdAt(sort: Desc), id])
+  @@index([replyToId])
   @@map("messages")
 }
 
 model ChatRoom {
   id              String           @id @map("id") @db.VarChar(191)
   name            String           @map("name") @db.VarChar(120)
+  pictureUrl      String?          @map("picture_url") @db.VarChar(512)
+  /** Shareable join token for URL invites (omit for DM rows and optional for legacy rows until backfilled). */
+  inviteToken     String?          @unique @map("invite_token") @db.Uuid
   isPublic        Boolean          @default(false) @map("is_public")
   createdByUserId String?          @map("created_by_user_id") @db.Uuid
   createdByUser   User?            @relation("ChatRoomCreator", fields: [createdByUserId], references: [userId], onDelete: SetNull)
@@ -302,12 +310,13 @@ model ChatRoom {
 }
 
 model ChatRoomMember {
-  roomId   String             @map("room_id") @db.VarChar(191)
-  room     ChatRoom           @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  userId   String             @map("user_id") @db.Uuid
-  user     User               @relation(fields: [userId], references: [userId], onDelete: Cascade)
-  role     ChatRoomMemberRole @default(MEMBER) @map("role")
-  joinedAt DateTime           @default(now()) @map("joined_at")
+  roomId     String             @map("room_id") @db.VarChar(191)
+  room       ChatRoom           @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId     String             @map("user_id") @db.Uuid
+  user       User               @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  role       ChatRoomMemberRole @default(MEMBER) @map("role")
+  joinedAt   DateTime           @default(now()) @map("joined_at")
+  lastReadAt DateTime?          @map("last_read_at")
 
   @@id([roomId, userId])
   @@index([userId])
