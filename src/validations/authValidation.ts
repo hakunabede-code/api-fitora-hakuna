@@ -62,6 +62,11 @@ export const refreshSchema = z.object({
   refreshToken: z.string().trim().min(1).optional(),
 })
 
+/** After Google OAuth, link email/password as a second sign-in method so Google can be disconnected. */
+export const finalizeGoogleDisconnectEmailSchema = z.object({
+  password: z.string().min(1, 'Password is required'),
+})
+
 export const updateMeSchema = z.object({
   username: z.string().trim().toLowerCase().min(4, 'Username must be at least 4 characters').max(20, 'Username must be 20 characters or less').regex(/^[a-z0-9._]+$/, 'Username can only use lowercase letters, numbers, dot, and underscore').optional(),
   name: z.string().trim().max(100).nullable().optional(),

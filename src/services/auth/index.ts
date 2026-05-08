@@ -11,4 +11,13 @@ export { establishOAuthSession } from './oauth.service.js'
 export { refreshTokens, logout } from './session.service.js'
 export { resendVerification, verifyEmailWithOtp } from './verification.service.js'
 export { forgotPassword, resetPasswordWithToken } from './passwordReset.service.js'
-export { getMe, updateMe, updateProfile, changePassword, type ChangePasswordResult } from './profile.service.js'
+export {
+  getMe,
+  updateMe,
+  updateProfile,
+  changePassword,
+  unlinkGoogleIdentity,
+  finalizeEmailIdentityForGoogleDisconnect,
+  type ChangePasswordResult,
+  type ChangePasswordCompleted,
+} from './profile.service.js'

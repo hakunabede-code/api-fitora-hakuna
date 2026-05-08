@@ -1,6 +1,6 @@
 import { userRepository } from '../../repositories/user.repository.js'
 import { profileRepository } from '../../repositories/profile.repository.js'
-import type { Prisma } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { AppError } from '../../errors/AppError.js'
 import { supabaseFailureDetail } from '../../errors/supabaseAuthErrorMap.js'
@@ -17,9 +17,13 @@ import {
   storePasswordResetToken,
 } from '../../redis/passwordResetToken.js'
 import {
+  computeUnlinkGoogleNeedsPasswordConfirm,
+  hasEmailPasswordIdentity,
   hasGoogleIdentity,
+  hasMinimumIdentitiesForUnlink,
   resolveHasPasswordLogin,
 } from './authIdentities.js'
+import { tryLinkEmailIdentityWithClientUpdatePassword } from './supabaseEmailIdentityRepair.js'
 import { describeUserAgent } from '../../helpers/clientDevice.js'
 import { sendPasswordChangeSecurityEmail } from '../../services/email/passwordChange.email.js'
 import type { UserType, Gender, Race, State } from '@prisma/client'
@@ -31,6 +35,8 @@ import {
 } from './userPayload.js'
 import { db } from '../../repositories/base.repository.js'
 import { deriveUsernameFromIdentity } from './username.js'
+
+const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 export const getMe = async (userId: string, opts?: { accessToken?: string }) => {
   let dbUser = await userRepository.findUnique({
@@ -71,6 +77,13 @@ export const getMe = async (userId: string, opts?: { accessToken?: string }) => 
   const fullName = dbUser.name ?? null
   const isEmailVerified = !!authUser?.email_confirmed_at
 
+  const unlinkGoogleNeedsPasswordConfirm = computeUnlinkGoogleNeedsPasswordConfirm({
+    identities: authUser?.identities,
+    lastPasswordChangeAt: dbUser.lastPasswordChangeAt,
+    accessToken: opts?.accessToken,
+    appMetadataProviders: authUser?.app_metadata?.providers as string[] | undefined,
+  })
+
   const authUserFormatted: AuthUser = {
     userId: dbUser.userId,
     email,
@@ -95,6 +108,7 @@ export const getMe = async (userId: string, opts?: { accessToken?: string }) => 
     profile: dbUser.profile,
     documents: dbUser.documents,
     userGoal: dbUser.userGoal,
+    ...(unlinkGoogleNeedsPasswordConfirm ? { unlinkGoogleNeedsPasswordConfirm: true } : {}),
   }
   return formatUserResponse(authUserFormatted)
 }
@@ -210,12 +224,179 @@ export const updateProfile = async (
   return getMe(userId)
 }
 
-export type ChangePasswordResult = {
+export type ChangePasswordCompleted = {
   accessToken: string
   refreshToken: string
   othersSignedOut: boolean
   securityEmailSent: boolean
   securityEmailFailureReason?: string
+}
+
+export type ChangePasswordResult = { status: 'completed' } & ChangePasswordCompleted
+
+type AdminAuthUser = NonNullable<Awaited<ReturnType<typeof supabaseAdmin.auth.admin.getUserById>>['data']['user']>
+
+async function applyPasswordUpdateWithNewSession(params: {
+  userId: string
+  authUser: AdminAuthUser
+  dbUserRow: { lastPasswordChangeAt: Date | null; name: string | null } | null
+  newPassword: string
+  accountHadPassword: boolean
+  /** JWT used for sign-out(others) and blacklist — the caller's session at change time */
+  sessionAccessTokenToRevoke: string
+  /** Redis-tracked refresh from the same session, if any */
+  currentRefreshToken: string | null
+  meta?: {
+    userAgent?: string
+    clientIp?: string
+    requestOrigin?: string
+  }
+}): Promise<ChangePasswordCompleted> {
+  const {
+    userId,
+    authUser,
+    dbUserRow,
+    newPassword,
+    accountHadPassword,
+    sessionAccessTokenToRevoke,
+    currentRefreshToken,
+    meta,
+  } = params
+
+  let othersSignedOut = false
+  const { error: signOutOthersErr } = await supabaseAdmin.auth.admin.signOut(sessionAccessTokenToRevoke, 'others')
+  if (signOutOthersErr) {
+    logger.warn(
+      { userId, err: signOutOthersErr.message },
+      'signOut(scope=others) before password change failed — other sessions may stay active',
+    )
+  } else {
+    othersSignedOut = true
+  }
+
+  const confirmEmailViaPasswordFlow = !authUser.email_confirmed_at
+  if (confirmEmailViaPasswordFlow) {
+    logger.info(
+      { userId, accountHadPassword },
+      'Marking email confirmed in Supabase alongside password update',
+    )
+  }
+  const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+    password: newPassword,
+    ...(confirmEmailViaPasswordFlow ? { email_confirm: true } : {}),
+  })
+  if (updateError) {
+    logger.error({ supabaseError: updateError.message, userId }, 'Supabase password update failed')
+    throw new AppError(
+      supabaseFailureDetail('Password update failed', updateError.message),
+      400,
+      'UPDATE_FAILED_400',
+    )
+  }
+
+  const now = new Date()
+  await userRepository.update({
+    where: { userId },
+    data: { lastPasswordChangeAt: now },
+  })
+
+  const { data: newSessionWrap, error: newSessionErr } = await supabase.auth.signInWithPassword({
+    email: authUser.email!,
+    password: newPassword,
+  })
+  if (
+    newSessionErr ||
+    !newSessionWrap.session?.access_token ||
+    !newSessionWrap.session?.refresh_token
+  ) {
+    logger.error(
+      { userId, err: newSessionErr?.message },
+      'signIn after password change failed — user must sign in manually',
+    )
+    throw new AppError(
+      supabaseFailureDetail(
+        'Password was updated but we could not start a new session. Please sign in with your new password.',
+        newSessionErr?.message,
+      ),
+      503,
+      'SESSION_REISSUE_FAILED_503',
+    )
+  }
+
+  const newAccessToken = newSessionWrap.session.access_token
+  const newRefreshToken = newSessionWrap.session.refresh_token
+
+  const repaired = await tryLinkEmailIdentityWithClientUpdatePassword({
+    accessToken: newAccessToken,
+    refreshToken: newRefreshToken,
+    password: newPassword,
+    userId,
+  })
+  if (!repaired) {
+    logger.warn({ userId }, 'Email-identity repair after password change failed')
+  }
+
+  const { data: afterSignInUser } = await supabaseAdmin.auth.admin.getUserById(userId)
+  logger.info(
+    {
+      userId,
+      identitiesAfterRepair: (afterSignInUser?.user?.identities ?? []).map((i) => {
+        const row = i as { provider?: string; id?: string; identity_id?: string }
+        return {
+          provider: row.provider,
+          id: typeof row.id === 'string' ? row.id : undefined,
+          identity_id: typeof row.identity_id === 'string' ? row.identity_id : undefined,
+        }
+      }),
+      hasEmailIdentity: hasEmailPasswordIdentity(afterSignInUser?.user?.identities),
+    },
+    'Identities after signInWithPassword + client updateUser(password) repair',
+  )
+
+  await blacklistAccessToken(sessionAccessTokenToRevoke)
+
+  const crt = currentRefreshToken?.trim()
+  if (newRefreshToken) {
+    if (crt) {
+      await finalizeRefreshRotation(crt, newRefreshToken, userId)
+    } else {
+      await registerRefreshTokenFingerprint(newRefreshToken, userId)
+    }
+  }
+
+  const support =
+    env.SUPPORT_EMAIL?.trim() || env.FROM_EMAIL?.trim() || 'support@example.com'
+  const locationHint = env.SECURITY_EMAIL_LOCATION_HINT?.trim() ?? ''
+  const base = resolvePublicWebBaseForEmailLinks({ requestOrigin: meta?.requestOrigin })
+
+  let resetUrl = `${base}/forgot-password`
+  try {
+    const rawReset = generatePasswordResetRawToken()
+    await storePasswordResetToken(rawReset, userId)
+    resetUrl = `${base}/reset-password?token=${rawReset}`
+  } catch {
+    logger.warn({ userId }, 'Could not generate reset token for security email — falling back to /forgot-password')
+  }
+
+  const emailResult = await sendPasswordChangeSecurityEmail({
+    to: authUser.email!,
+    recipientName: dbUserRow?.name ?? null,
+    wasExistingPassword: accountHadPassword,
+    when: now,
+    deviceLabel: describeUserAgent(meta?.userAgent),
+    locationHint,
+    resetUrl,
+    supportEmail: support,
+    teamName: env.EMAIL_SECURITY_TEAM_NAME,
+  })
+
+  return {
+    accessToken: newAccessToken,
+    refreshToken: newRefreshToken,
+    othersSignedOut,
+    securityEmailSent: emailResult.sent,
+    ...(emailResult.sent ? {} : { securityEmailFailureReason: emailResult.failureReason }),
+  }
 }
 
 export const changePassword = async (
@@ -245,126 +426,304 @@ export const changePassword = async (
     appMetadataProviders: authUser.app_metadata?.providers as string[] | undefined,
   })
 
+  if (!accountHasPassword) {
+    const completed = await applyPasswordUpdateWithNewSession({
+      userId,
+      authUser,
+      dbUserRow,
+      newPassword: newPassword.trim(),
+      accountHadPassword: false,
+      sessionAccessTokenToRevoke: currentAccessToken,
+      currentRefreshToken: meta?.currentRefreshToken?.trim() ?? null,
+      meta,
+    })
+    return { status: 'completed', ...completed }
+  }
+
   const cp = (currentPassword ?? '').trim()
 
-  if (accountHasPassword && !cp) {
+  if (!cp) {
     throw new AppError('Current password is required', 400, 'CURRENT_PASSWORD_REQUIRED_400')
   }
 
-  if (cp) {
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email: authUser.email,
-      password: cp,
-    })
-    if (signInError) {
-      throw new AppError('Current password is incorrect', 401, 'CURRENT_PASSWORD_INCORRECT_401')
+  const { error: signInError } = await supabase.auth.signInWithPassword({
+    email: authUser.email,
+    password: cp,
+  })
+  if (signInError) {
+    throw new AppError('Current password is incorrect', 401, 'CURRENT_PASSWORD_INCORRECT_401')
+  }
+  if (cp === newPassword.trim()) {
+    throw new AppError(
+      'New password must be different from your current password',
+      400,
+      'NEW_PASSWORD_SAME_AS_CURRENT_400',
+    )
+  }
+
+  const completed = await applyPasswordUpdateWithNewSession({
+    userId,
+    authUser,
+    dbUserRow,
+    newPassword: newPassword.trim(),
+    accountHadPassword: accountHasPassword,
+    sessionAccessTokenToRevoke: currentAccessToken,
+    currentRefreshToken: meta?.currentRefreshToken?.trim() ?? null,
+    meta,
+  })
+  return { status: 'completed', ...completed }
+}
+
+/**
+ * One-time linking step for Google-first accounts: verifies password via sign-in and runs authenticated
+ * `updateUser({ password })` so a second provider row exists upstream (disconnect Google needs ≥2 identities).
+ */
+export async function finalizeEmailIdentityForGoogleDisconnect(
+  userId: string,
+  plainPassword: string,
+): Promise<Awaited<ReturnType<typeof getMe>>> {
+  const pwd = plainPassword.trim()
+  if (!pwd) {
+    throw new AppError('Password is required', 400, 'CURRENT_PASSWORD_REQUIRED_400')
+  }
+
+  const dbUser = await userRepository.findUnique({
+    where: { userId },
+    include: userInclude,
+  })
+  if (!dbUser) throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
+
+  const { data: authWrap, error: authErr } = await supabaseAdmin.auth.admin.getUserById(userId)
+  if (authErr || !authWrap?.user) {
+    throw new AppError(
+      supabaseFailureDetail('Could not load auth user', authErr?.message),
+      502,
+      'AUTH_LOOKUP_FAILED_502',
+    )
+  }
+  const authUser = authWrap.user
+
+  const hasPw = resolveHasPasswordLogin({
+    identities: authUser.identities,
+    lastPasswordChangeAt: dbUser.lastPasswordChangeAt,
+    accessToken: null,
+    appMetadataProviders: authUser.app_metadata?.providers as string[] | undefined,
+  })
+  if (!hasPw) {
+    throw new AppError(
+      'Add a password before disconnecting Google.',
+      400,
+      'GOOGLE_UNLINK_NEEDS_PASSWORD_400',
+    )
+  }
+
+  if (hasMinimumIdentitiesForUnlink(authUser.identities)) {
+    return getMe(userId)
+  }
+
+  const emailNorm = authUser.email?.trim()
+  if (!emailNorm) {
+    throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
+  }
+
+  const { data: sessWrap, error: signErr } = await supabase.auth.signInWithPassword({
+    email: emailNorm,
+    password: pwd,
+  })
+  if (signErr || !sessWrap.session?.access_token || !sessWrap.session?.refresh_token) {
+    logger.warn(
+      { userId, err: signErr?.message },
+      'finalizeEmailIdentityForGoogleDisconnect: password sign-in failed',
+    )
+    throw new AppError('Incorrect password.', 401, 'INVALID_CREDENTIALS_401')
+  }
+
+  const accessToken = sessWrap.session.access_token
+  const refreshToken = sessWrap.session.refresh_token
+  await registerRefreshTokenFingerprint(refreshToken, userId)
+
+  const repaired = await tryLinkEmailIdentityWithClientUpdatePassword({
+    accessToken,
+    refreshToken,
+    password: pwd,
+    userId,
+  })
+
+  logger.info(
+    {
+      userId,
+      repaired,
+      identityProvidersRightAfterSignIn: (sessWrap.user.identities ?? []).map((i) => i.provider),
+    },
+    'finalizeEmailIdentityForGoogleDisconnect: after repair, polling admin identities',
+  )
+
+  let lastIdentities = sessWrap.user.identities
+  let lastMetaProviders: unknown = sessWrap.user.app_metadata?.providers
+
+  for (let attempt = 0; attempt < 8; attempt++) {
+    if (attempt > 0) await sleepMs(200)
+    const { data: afterWrap } = await supabaseAdmin.auth.admin.getUserById(userId)
+    lastIdentities = afterWrap?.user?.identities
+    lastMetaProviders = afterWrap?.user?.app_metadata?.providers
+    if (hasMinimumIdentitiesForUnlink(lastIdentities)) {
+      return getMe(userId)
     }
-    if (cp === newPassword.trim()) {
+  }
+
+  logger.warn(
+    {
+      userId,
+      repaired,
+      identityProviders: (lastIdentities ?? []).map((i) => i.provider),
+      identityCount: lastIdentities?.length ?? 0,
+      appMetadataProviders: lastMetaProviders,
+    },
+    'finalizeEmailIdentityForGoogleDisconnect: identities still insufficient after admin polling',
+  )
+  throw new AppError(
+    'We could not finish linking email sign-in. Try changing your password on Security or contact support.',
+    503,
+    'GOOGLE_FINALIZE_EMAIL_FAILED_503',
+  )
+}
+
+/**
+ * Identity row UUID for GoTrue `DELETE /user/identities/{identity_id}`.
+ * Serialized shape differs by client/version — prefer `identity_id`, then `id`.
+ */
+function resolveProviderIdentityRecordId(identity: unknown): string | null {
+  if (!identity || typeof identity !== 'object') return null
+  const o = identity as Record<string, unknown>
+  const candidates = ['identity_id', 'id']
+  for (const key of candidates) {
+    const v = o[key]
+    if (typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v.trim())) return v.trim()
+  }
+  return null
+}
+
+/**
+ * Removes Google OAuth identity via GoTrue **`DELETE /user/identities/{id}`** (user JWT).
+ * There is **no** `DELETE /admin/users/.../identities/...` in current GoTrue — that returns 404.
+ */
+export async function unlinkGoogleIdentity(
+  userId: string,
+  opts?: { accessToken?: string },
+): Promise<Awaited<ReturnType<typeof getMe>>> {
+  const accessToken = opts?.accessToken?.trim()
+  if (!accessToken) {
+    throw new AppError(
+      'Sign in again, then try disconnecting Google.',
+      401,
+      'GOOGLE_UNLINK_NEEDS_ACCESS_TOKEN_401',
+    )
+  }
+
+  const dbUser = await userRepository.findUnique({
+    where: { userId },
+    include: userInclude,
+  })
+  if (!dbUser) throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
+
+  const { data: authWrap, error: authErr } = await supabaseAdmin.auth.admin.getUserById(userId)
+  if (authErr || !authWrap?.user) {
+    throw new AppError(
+      supabaseFailureDetail('Could not load auth user', authErr?.message),
+      502,
+      'AUTH_LOOKUP_FAILED_502',
+    )
+  }
+  const authUser = authWrap.user
+
+  const hasPw = resolveHasPasswordLogin({
+    identities: authUser.identities,
+    lastPasswordChangeAt: dbUser.lastPasswordChangeAt,
+    accessToken: opts?.accessToken,
+    appMetadataProviders: authUser.app_metadata?.providers as string[] | undefined,
+  })
+
+  if (!hasPw) {
+    throw new AppError(
+      'Add a password before disconnecting Google.',
+      400,
+      'GOOGLE_UNLINK_NEEDS_PASSWORD_400',
+    )
+  }
+  if (!hasMinimumIdentitiesForUnlink(authUser.identities)) {
+    throw new AppError(
+      'We can\u2019t disconnect Google yet \u2014 your account still only has Google sign-in on file. Log in once with your email and password, or open Security and save your password again, then try disconnecting.',
+      400,
+      'GOOGLE_UNLINK_NEEDS_EMAIL_IDENTITY_400',
+    )
+  }
+
+  const google = authUser.identities?.find((i) => i.provider === 'google')
+  if (!google) {
+    throw new AppError('Google is not connected.', 400, 'GOOGLE_NOT_LINKED_400')
+  }
+
+  const identityId = resolveProviderIdentityRecordId(google)
+  if (!identityId) {
+    logger.warn(
+      { userId, identityKeys: google && typeof google === 'object' ? Object.keys(google as object) : [] },
+      'Google identity object missing UUID id (identity_id / id)',
+    )
+    throw new AppError('Could not disconnect Google. Please try again.', 502, 'IDENTITY_ID_MISSING_502')
+  }
+
+  const base = env.SUPABASE_URL.replace(/\/+$/, '')
+  /** User-authenticated endpoint (not Admin). Requires `Manual linking` enabled in Auth settings or GoTrue returns 404. */
+  const url = `${base}/auth/v1/user/identities/${encodeURIComponent(identityId)}`
+  const res = await fetch(url, {
+    method: 'DELETE',
+    headers: {
+      /** Same as browser SDK — project key + end-user JWT (not service role bearer). */
+      apikey: env.SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${accessToken}`,
+    },
+  })
+
+  if (!res.ok) {
+    const body = await res.text()
+    const lower = body.toLowerCase()
+    logger.warn(
+      {
+        userId,
+        identityId,
+        path: '/auth/v1/user/identities/:id',
+        status: res.status,
+        body: body.slice(0, 500),
+      },
+      'Supabase delete user identity failed',
+    )
+    if (lower.includes('manual linking is disabled')) {
       throw new AppError(
-        'New password must be different from your current password',
-        400,
-        'NEW_PASSWORD_SAME_AS_CURRENT_400',
+        'Disconnecting Google isn\u2019t available right now. Please try again later or contact support.',
+        503,
+        'GOOGLE_UNLINK_MANUAL_LINKING_DISABLED_503',
       )
     }
-  }
-
-  let othersSignedOut = false
-  const { error: signOutOthersErr } = await supabaseAdmin.auth.admin.signOut(currentAccessToken, 'others')
-  if (signOutOthersErr) {
-    logger.warn(
-      { userId, err: signOutOthersErr.message },
-      'signOut(scope=others) before password change failed — other sessions may stay active',
-    )
-  } else {
-    othersSignedOut = true
-  }
-
-  const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(userId, {
-    password: newPassword,
-  })
-  if (updateError) {
-    logger.error({ supabaseError: updateError.message, userId }, 'Supabase password update failed')
-    throw new AppError(
-      supabaseFailureDetail('Password update failed', updateError.message),
-      400,
-      'UPDATE_FAILED_400',
-    )
-  }
-
-  const now = new Date()
-  await userRepository.update({
-    where: { userId },
-    data: { lastPasswordChangeAt: now },
-  })
-
-  const { data: newSessionWrap, error: newSessionErr } = await supabase.auth.signInWithPassword({
-    email: authUser.email,
-    password: newPassword,
-  })
-  if (
-    newSessionErr ||
-    !newSessionWrap.session?.access_token ||
-    !newSessionWrap.session?.refresh_token
-  ) {
-    logger.error(
-      { userId, err: newSessionErr?.message },
-      'signIn after password change failed — user must sign in manually',
-    )
-    throw new AppError(
-      supabaseFailureDetail(
-        'Password was updated but we could not start a new session. Please sign in with your new password.',
-        newSessionErr?.message,
-      ),
-      503,
-      'SESSION_REISSUE_FAILED_503',
-    )
-  }
-
-  const newAccessToken = newSessionWrap.session.access_token
-  const newRefreshToken = newSessionWrap.session.refresh_token
-
-  await blacklistAccessToken(currentAccessToken)
-
-  const crt = meta?.currentRefreshToken?.trim()
-  if (newRefreshToken) {
-    if (crt) {
-      await finalizeRefreshRotation(crt, newRefreshToken, userId)
-    } else {
-      await registerRefreshTokenFingerprint(newRefreshToken, userId)
+    if (lower.includes('single_identity_not_deletable')) {
+      throw new AppError(
+        'Google is still your only sign-in method. Log in with email and password once, or save your password again on Security, wait a moment, then try disconnecting again.',
+        422,
+        'GOOGLE_UNLINK_SINGLE_IDENTITY_422',
+      )
     }
+    throw new AppError(
+      supabaseFailureDetail('Could not disconnect Google', body || undefined),
+      res.status === 422 ? 422 : res.status >= 400 && res.status < 500 ? res.status : 502,
+      'GOOGLE_UNLINK_FAILED',
+    )
   }
 
-  const support =
-    env.SUPPORT_EMAIL?.trim() || env.FROM_EMAIL?.trim() || 'support@example.com'
-  const locationHint = env.SECURITY_EMAIL_LOCATION_HINT?.trim() ?? ''
-  const base = resolvePublicWebBaseForEmailLinks({ requestOrigin: meta?.requestOrigin })
-
-  let resetUrl = `${base}/forgot-password`
-  try {
-    const raw = generatePasswordResetRawToken()
-    await storePasswordResetToken(raw, userId)
-    resetUrl = `${base}/reset-password?token=${raw}`
-  } catch {
-    logger.warn({ userId }, 'Could not generate reset token for security email — falling back to /forgot-password')
+  if (dbUser.profileGoogleLinkedAt) {
+    await userRepository.update({
+      where: { userId },
+      data: { profileGoogleLinkedAt: null },
+    })
   }
 
-  const emailResult = await sendPasswordChangeSecurityEmail({
-    to: authUser.email,
-    recipientName: dbUserRow?.name ?? null,
-    wasExistingPassword: accountHasPassword,
-    when: now,
-    deviceLabel: describeUserAgent(meta?.userAgent),
-    locationHint,
-    resetUrl,
-    supportEmail: support,
-    teamName: env.EMAIL_SECURITY_TEAM_NAME,
-  })
-
-  return {
-    accessToken: newAccessToken,
-    refreshToken: newRefreshToken,
-    othersSignedOut,
-    securityEmailSent: emailResult.sent,
-    ...(emailResult.sent ? {} : { securityEmailFailureReason: emailResult.failureReason }),
-  }
+  return getMe(userId, opts)
 }

@@ -183,3 +183,19 @@ export const changePassword = async (c: Context<AppEnv>): Promise<Response> => {
       : {}),
   })
 }
+
+export const unlinkGoogle = async (c: Context<AppEnv>): Promise<Response> => {
+  const accessToken = c.req.header('Authorization')?.startsWith('Bearer ')
+    ? c.req.header('Authorization')!.slice(7)
+    : undefined
+  const user = c.get('user')
+  const me = await authService.unlinkGoogleIdentity(user.userId, accessToken ? { accessToken } : undefined)
+  return response(c, 200, 'Google disconnected', me)
+}
+
+export const finalizeGoogleDisconnectEmail = async (c: Context<AppEnv>): Promise<Response> => {
+  const { password } = c.get('validatedBody') as { password: string }
+  const user = c.get('user')
+  const me = await authService.finalizeEmailIdentityForGoogleDisconnect(user.userId, password)
+  return response(c, 200, 'You can disconnect Google now.', me)
+}

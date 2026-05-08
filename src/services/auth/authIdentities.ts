@@ -37,6 +37,16 @@ export function hasEmailPasswordIdentity(identities: { provider: string }[] | nu
   return Array.isArray(identities) && identities.some((i) => i.provider === 'email')
 }
 
+/**
+ * Whether GoTrue allows `DELETE /user/identities/{id}` — user must retain **≥1 identity** afterward.
+ * `app_metadata`, JWT `amr`, and Prisma `lastPasswordChangeAt` can claim “password works” while Auth still shows
+ * a **single OAuth row** (`single_identity_not_deletable`).
+ */
+export function hasMinimumIdentitiesForUnlink(identities: { provider: string }[] | null | undefined): boolean {
+  const n = (identities ?? []).filter((i) => typeof i.provider === 'string' && i.provider).length
+  return n >= 2
+}
+
 /** Supabase access token `amr` includes `password` after a password-based sign-in for this session chain. */
 export function accessTokenUsedPasswordSignIn(accessToken: string): boolean {
   try {
@@ -74,6 +84,29 @@ export function resolveHasPasswordLogin(params: {
 
 export function hasGoogleIdentity(identities: { provider: string }[] | null | undefined): boolean {
   return Array.isArray(identities) && identities.some((i) => i.provider === 'google')
+}
+
+/**
+ * True when the user has Google + a password on file (per our heuristics) but Auth still has only one identity
+ * row — they should confirm password once so we can link email/password as a second provider.
+ */
+export function computeUnlinkGoogleNeedsPasswordConfirm(params: {
+  identities: { provider: string }[] | null | undefined
+  lastPasswordChangeAt?: Date | null
+  accessToken?: string | null
+  appMetadataProviders?: string[] | null | undefined
+}): boolean {
+  if (!hasGoogleIdentity(params.identities)) return false
+  if (
+    !resolveHasPasswordLogin({
+      identities: params.identities,
+      lastPasswordChangeAt: params.lastPasswordChangeAt ?? null,
+      accessToken: params.accessToken ?? null,
+      appMetadataProviders: params.appMetadataProviders ?? null,
+    })
+  )
+    return false
+  return !hasMinimumIdentitiesForUnlink(params.identities)
 }
 
 /** Has at least one identity but no email/password identity (Google-only, etc.). */

@@ -44,6 +44,8 @@ export type AuthUser = {
   updatedAt: Date
   hasPasswordLogin: boolean
   hasGoogleLogin: boolean
+  /** Google linked + password on file, but upstream auth still shows one provider — user should confirm password once. */
+  unlinkGoogleNeedsPasswordConfirm?: boolean
   profile: unknown
   documents: unknown
   userGoal?: unknown
@@ -58,6 +60,8 @@ export type SessionUser = {
   type: UserType
   status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED'
   profilePictureUrl: string | null
+  hasPasswordLogin: boolean
+  hasGoogleLogin: boolean
 }
 
 /** Map Supabase Auth ISO timestamps to `Date` for API responses. */
@@ -114,6 +118,9 @@ export function formatUserResponse(user: AuthUser) {
     isEmailVerified: user.isEmailVerified,
     hasPasswordLogin: user.hasPasswordLogin,
     hasGoogleLogin: user.hasGoogleLogin,
+    ...(user.unlinkGoogleNeedsPasswordConfirm !== undefined
+      ? { unlinkGoogleNeedsPasswordConfirm: user.unlinkGoogleNeedsPasswordConfirm }
+      : {}),
     emailVerifiedAt: user.emailVerifiedAt,
     lastLoginAt: user.lastLoginAt,
     createdAt: user.createdAt,
@@ -140,6 +147,8 @@ export function formatSessionUser(user: AuthUser): SessionUser {
     type: user.type,
     status: user.status,
     profilePictureUrl: docs?.[0]?.fileUrl ?? null,
+    hasPasswordLogin: user.hasPasswordLogin,
+    hasGoogleLogin: user.hasGoogleLogin,
   }
 }
 

@@ -16,6 +16,7 @@ import {
   resetPasswordSchema,
   updateMeSchema,
   changePasswordSchema,
+  finalizeGoogleDisconnectEmailSchema,
 } from '../validations/authValidation.js'
 import { updateProfileSchema } from '../validations/profileValidation.js'
 import { timeout } from '../middleware/timeout.middleware.js'
@@ -33,10 +34,16 @@ auth.post('/resend-verification', authRateLimit, validateZod(resendVerificationS
 auth.post('/forgot-password', authRateLimit, validateZod(forgotPasswordSchema, 'body'), authController.forgotPassword)
 auth.post('/verify-email', authRateLimit, validateZod(verifyEmailSchema, 'body'), authController.verifyEmail)
 auth.post('/reset-password', authRateLimit, validateZod(resetPasswordSchema, 'body'), authController.resetPassword)
-
 auth.get('/me', authenticate, authController.getMe)
 auth.patch('/me', authenticate, validateZod(updateMeSchema, 'body'), authController.updateMe)
 auth.patch('/me/profile', authenticate, validateZod(updateProfileSchema, 'body'), authController.updateProfile)
 auth.patch('/me/password', authenticate, validateZod(changePasswordSchema, 'body'), authController.changePassword)
+auth.post(
+  '/me/google/finalize-email',
+  authenticate,
+  validateZod(finalizeGoogleDisconnectEmailSchema, 'body'),
+  authController.finalizeGoogleDisconnectEmail,
+)
+auth.delete('/me/google', authenticate, authController.unlinkGoogle)
 
 export default auth

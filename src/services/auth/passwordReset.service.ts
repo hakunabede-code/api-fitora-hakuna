@@ -19,7 +19,11 @@ import { userRepository } from '../../repositories/user.repository.js'
 import { describeUserAgent } from '../../helpers/clientDevice.js'
 import { buildGeneratedUsername } from './username.js'
 
-async function forgotPasswordViaSupabase(
+/**
+ * Supabase Auth email (SMTP + “Reset password” template in dashboard). Same delivery as Forgot password.
+ * Used for OAuth-only users enabling password login (recovery link opens `/reset-password`).
+ */
+export async function sendPasswordRecoveryEmailViaSupabase(
   emailNorm: string,
   opts?: { requestOrigin?: string },
 ): Promise<void> {
@@ -37,7 +41,7 @@ async function forgotPasswordViaSupabase(
         status: error.status,
         code: error.code,
       },
-      'Supabase forgot password failed',
+      'Supabase reset-password email failed',
     )
     throwMappedSupabaseClientAuthError(error.message, {
       redirectUrl: redirectTo,
@@ -50,6 +54,13 @@ async function forgotPasswordViaSupabase(
       'EMAIL_RESET_FAILED_503',
     )
   }
+}
+
+async function forgotPasswordViaSupabase(
+  emailNorm: string,
+  opts?: { requestOrigin?: string },
+): Promise<void> {
+  await sendPasswordRecoveryEmailViaSupabase(emailNorm, opts)
 }
 
 export const forgotPassword = async (

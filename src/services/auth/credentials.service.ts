@@ -10,6 +10,7 @@ import {
   resolveHasPasswordLogin,
 } from './authIdentities.js'
 import { findAuthUserByEmail } from './authUserLookup.js'
+import { tryLinkEmailIdentityWithClientUpdatePassword } from './supabaseEmailIdentityRepair.js'
 import {
   type AuthUser,
   authTimestampToDate,
@@ -81,7 +82,7 @@ export const register = async (
   }
 
   if (!authData.user) {
-    throw new AppError('Registration failed (no user returned from Supabase)', 400, 'REGISTRATION_FAILED_400')
+    throw new AppError('Registration could not be completed. Please try again.', 400, 'REGISTRATION_FAILED_400')
   }
 
   if (Array.isArray(authData.user.identities) && authData.user.identities.length === 0) {
@@ -217,6 +218,23 @@ export const login = async (data: { email: string; password: string }) => {
   const refreshToken = sessionData.session.refresh_token ?? ''
   if (refreshToken) {
     await registerRefreshTokenFingerprint(refreshToken, sessionData.user.id)
+  }
+
+  const ids = sessionData.user.identities ?? []
+  const onlyGoogle =
+    ids.length === 1 &&
+    typeof ids[0]?.provider === 'string' &&
+    ids[0]?.provider === 'google'
+  if (onlyGoogle && refreshToken) {
+    const ok = await tryLinkEmailIdentityWithClientUpdatePassword({
+      accessToken: sessionData.session.access_token,
+      refreshToken,
+      password: data.password,
+      userId: sessionData.user.id,
+    })
+    if (!ok) {
+      logger.warn({ userId: sessionData.user.id }, 'Email-identity repair after login failed')
+    }
   }
 
   return {
