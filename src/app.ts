@@ -70,6 +70,8 @@ const corsOrigins = env.FRONTEND_URL
 app.use('*', cors({
   origin: corsOrigins,
   credentials: true,
+  /** Cache browser CORS preflight (OPTIONS); cuts duplicate round-trips on repeat cross-origin API calls. */
+  maxAge: 86_400,
 }))
 
 app.use('/api/v1/*', apiRateLimit)

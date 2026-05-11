@@ -80,6 +80,10 @@ const envSchema = z.object({
   ),
   /** Redis response cache TTLs (seconds). */
   CACHE_STATS_DASHBOARD_TTL_SEC: z.coerce.number().int().positive().default(45),
+  CACHE_LEADERBOARD_TTL_SEC: z.coerce.number().int().positive().default(120),
+  CACHE_WEEKLY_STATS_TTL_SEC: z.coerce.number().int().positive().default(120),
+  CACHE_FOLLOW_SUGGESTIONS_TTL_SEC: z.coerce.number().int().positive().default(120),
+  CACHE_EXPLORE_PEOPLE_TTL_SEC: z.coerce.number().int().positive().default(120),
   /** Set OTEL_ENABLED=true and OTEL_EXPORTER_OTLP_ENDPOINT to export traces (e.g. Grafana Cloud, Jaeger). */
   OTEL_ENABLED: z.preprocess(
     (v) => v === 'true' || v === '1',

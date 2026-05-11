@@ -1,10 +1,15 @@
-BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase)
+BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase) — tree snapshot refreshed 2026-05
 │  Root: package.json, pnpm-lock.yaml, tsconfig.json, prisma.config.ts, pm2.ecosystem.config.cjs, eslint.config.js, vitest.config.ts
 │  HTTP API base path: /api/v1 (src/app.ts + src/routes/index.ts)
+│
+├─ docs/                               (architecture-guardrails.md, PRODUCTION_READINESS_AUDIT.md, supabase-email-templates/)
+├─ email-templates/                    (optional Supabase HTML copies / placeholders)
+├─ scripts/                            (e.g. migrate-imports.mjs)
 │
 ├─ prisma/
 │  ├─ schema.prisma
 │  ├─ seed.ts
+│  ├─ seed/                            (optional seed helpers if present)
 │  ├─ migrations/
 │  ├─ clear-data.sql
 │  └─ nuke-public.sql
@@ -17,7 +22,7 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase)
 │
 └─ src/
    ├─ server.ts                    (entry, DB connect, graceful shutdown)
-   ├─ app.ts                       (middleware order, CORS, /api/v1 mount, static, 404)
+   ├─ app.ts                       (middleware order, CORS + Access-Control-Max-Age, /api/v1 mount, static, 404)
    │
    ├─ config/
    │  ├─ db.ts, env.ts, logger.ts, tracing.ts

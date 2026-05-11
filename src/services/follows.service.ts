@@ -1,6 +1,9 @@
 import { Prisma } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
+import { env } from '../config/env.js'
+import { CACHE_PREFIX, getCached, setCached } from '../helpers/cache.js'
+import logger from '../config/logger.js'
 import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 import { profilePictureDocs } from './auth/userPayload.js'
 import { resolvePostImageUrl } from './postImageUrl.service.js'
@@ -154,6 +157,24 @@ export async function listFollowing(
 }
 
 export async function getSuggestions(viewerId: string, limit: number) {
+  const cacheKey = `${CACHE_PREFIX}follow-suggestions:${viewerId}:${limit}`
+  try {
+    const hit = await getCached<Awaited<ReturnType<typeof getSuggestionsUncached>>>(cacheKey)
+    if (hit != null) return hit
+  } catch (e) {
+    logger.warn({ err: (e as Error).message }, 'Redis follow-suggestions cache get failed (fail-open)')
+  }
+
+  const users = await getSuggestionsUncached(viewerId, limit)
+  try {
+    await setCached(cacheKey, users, env.CACHE_FOLLOW_SUGGESTIONS_TTL_SEC)
+  } catch (e) {
+    logger.warn({ err: (e as Error).message }, 'Redis follow-suggestions cache set failed')
+  }
+  return users
+}
+
+async function getSuggestionsUncached(viewerId: string, limit: number) {
   const existing = await db.follow.findMany({
     where: { followerId: viewerId },
     select: { followingId: true },
@@ -161,7 +182,7 @@ export async function getSuggestions(viewerId: string, limit: number) {
   const exclude = new Set(existing.map((e) => e.followingId))
   exclude.add(viewerId)
 
-  const users = await db.user.findMany({
+  return db.user.findMany({
     where: {
       deletedAt: null,
       type: 'ATHLETE',
@@ -171,7 +192,6 @@ export async function getSuggestions(viewerId: string, limit: number) {
     orderBy: { createdAt: 'desc' },
     select: publicUserSelect,
   })
-  return users
 }
 
 /** Paginated athletes the viewer does not follow — Explore People tab (not the suggestions shortcut). */
@@ -179,6 +199,24 @@ export async function listExplorePeople(
   viewerId: string,
   query: { page: number; limit: number },
 ) {
+  const cacheKey = `${CACHE_PREFIX}explore-people:${viewerId}:${query.page}:${query.limit}`
+  try {
+    const hit = await getCached<Awaited<ReturnType<typeof listExplorePeopleUncached>>>(cacheKey)
+    if (hit != null) return hit
+  } catch (e) {
+    logger.warn({ err: (e as Error).message }, 'Redis explore-people cache get failed (fail-open)')
+  }
+
+  const data = await listExplorePeopleUncached(viewerId, query)
+  try {
+    await setCached(cacheKey, data, env.CACHE_EXPLORE_PEOPLE_TTL_SEC)
+  } catch (e) {
+    logger.warn({ err: (e as Error).message }, 'Redis explore-people cache set failed')
+  }
+  return data
+}
+
+async function listExplorePeopleUncached(viewerId: string, query: { page: number; limit: number }) {
   const existing = await db.follow.findMany({
     where: { followerId: viewerId },
     select: { followingId: true },

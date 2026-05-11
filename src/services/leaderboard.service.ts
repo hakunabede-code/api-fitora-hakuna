@@ -2,6 +2,9 @@ import type { UserType } from '@prisma/client'
 import { Prisma } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
+import { env } from '../config/env.js'
+import { CACHE_PREFIX, getCached, setCached } from '../helpers/cache.js'
+import logger from '../config/logger.js'
 
 export type LeaderboardPeriod = 'week' | 'month' | 'all'
 export type LeaderboardMetric = 'distance' | 'calories'
@@ -56,6 +59,31 @@ export async function getLeaderboard(
   }
 
   const { start, end } = rangeForPeriod(period)
+  const cacheKey = `${CACHE_PREFIX}leaderboard:${period}:${metric}:${limit}:${viewerUserId}:${start.toISOString()}`
+  try {
+    const hit = await getCached<Awaited<ReturnType<typeof getLeaderboardUncached>>>(cacheKey)
+    if (hit != null) return hit
+  } catch (e) {
+    logger.warn({ err: (e as Error).message }, 'Redis leaderboard cache get failed (fail-open)')
+  }
+
+  const data = await getLeaderboardUncached(period, metric, limit, viewerUserId, start, end)
+  try {
+    await setCached(cacheKey, data, env.CACHE_LEADERBOARD_TTL_SEC)
+  } catch (e) {
+    logger.warn({ err: (e as Error).message }, 'Redis leaderboard cache set failed')
+  }
+  return data
+}
+
+async function getLeaderboardUncached(
+  period: LeaderboardPeriod,
+  metric: LeaderboardMetric,
+  limit: number,
+  viewerUserId: string,
+  start: Date,
+  end: Date,
+) {
   const scoreExpr =
     metric === 'calories'
       ? Prisma.sql`COALESCE(a.total_cal, 0)`
