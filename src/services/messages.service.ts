@@ -6,6 +6,8 @@ import { profilePictureDocs } from './auth/userPayload.js'
 import { areMutualFriends, listMutualFriendPeerIds } from './follows.service.js'
 import { uploadToStorage } from './storage/storage.service.js'
 import type { UploadedFile } from '../types/context.js'
+import { supabase } from '../config/supabase.js'
+import { REALTIME_EVENTS } from '../constants/realtime-events.js'
 
 export const COMMUNITY_CHAT_ROOM_ID = 'fitora-community'
 
@@ -29,6 +31,57 @@ const messageWithReplyInclude = {
     },
   },
 } as const
+
+async function safeBroadcastToRoom(
+  roomId: string,
+  event: typeof REALTIME_EVENTS.CHAT_INSERT | typeof REALTIME_EVENTS.CHAT_UPDATE | typeof REALTIME_EVENTS.CHAT_DELETE,
+  payload: unknown,
+): Promise<void> {
+  try {
+    await supabase.channel(`chat:room:${roomId}`).send({
+      type: 'broadcast',
+      event,
+      payload,
+    })
+  } catch {
+    // Realtime failures should not fail message write operations.
+  }
+}
+
+async function safeBroadcastUserEvent(
+  userId: string,
+  event: string,
+  payload: unknown,
+): Promise<void> {
+  try {
+    await supabase.channel(`user-events:${userId}`).send({
+      type: 'broadcast',
+      event,
+      payload,
+    })
+  } catch {
+    // Ignore realtime failures for user-event fanout.
+  }
+}
+
+async function fanoutChatRoomActivity(roomId: string, actorUserId: string): Promise<void> {
+  const members = await db.chatRoomMember.findMany({
+    where: { roomId },
+    select: { userId: true },
+  })
+  await Promise.all(
+    members
+      .map((m) => m.userId)
+      .filter((uid) => uid !== actorUserId)
+      .map((uid) =>
+        safeBroadcastUserEvent(uid, REALTIME_EVENTS.CHAT_ROOM_ACTIVITY, {
+          roomId,
+          actorUserId,
+          at: new Date().toISOString(),
+        }),
+      ),
+  )
+}
 
 async function assertRoomMember(userId: string, roomId: string): Promise<void> {
   const member = await db.chatRoomMember.findUnique({
@@ -132,6 +185,8 @@ export async function createMessage(
       include: messageWithReplyInclude,
     })
     await bumpMemberLastRead(roomId, userId)
+    await safeBroadcastToRoom(roomId, REALTIME_EVENTS.CHAT_INSERT, row)
+    await fanoutChatRoomActivity(roomId, userId)
     return row
   } catch (error) {
     if (
@@ -162,16 +217,23 @@ export async function unsendMessage(viewerUserId: string, messageId: string) {
   if (msg.userId !== viewerUserId) {
     throw new AppError('Only the sender can unsend this message', 403, 'CHAT_UNSEND_FORBIDDEN_403')
   }
+  let didUpdate = false
   if (!msg.deletedAt) {
     await db.message.update({
       where: { id: messageId },
       data: { deletedAt: new Date(), content: '' },
     })
+    didUpdate = true
   }
-  return db.message.findUniqueOrThrow({
+  const updated = await db.message.findUniqueOrThrow({
     where: { id: messageId },
     include: messageWithReplyInclude,
   })
+  if (didUpdate) {
+    await safeBroadcastToRoom(msg.roomId, REALTIME_EVENTS.CHAT_UPDATE, updated)
+    await fanoutChatRoomActivity(msg.roomId, viewerUserId)
+  }
+  return updated
 }
 
 export async function listMyRooms(userId: string) {
@@ -318,6 +380,7 @@ export async function createRoom(userId: string, input: { id: string; name: stri
         update: {},
         create: { roomId: input.id, userId, role: 'MEMBER' },
       })
+      await fanoutChatRoomActivity(input.id, userId)
     }
     return existingBeforeCreate
   }
@@ -345,6 +408,7 @@ export async function createRoom(userId: string, input: { id: string; name: stri
         _count: { select: { members: true } },
       },
     })
+    await fanoutChatRoomActivity(room.id, userId)
     return room
   } catch (e) {
     const code = (e as { code?: unknown } | null)?.code
@@ -378,6 +442,7 @@ export async function createRoom(userId: string, input: { id: string; name: stri
         update: {},
         create: { roomId: input.id, userId, role: 'MEMBER' },
       })
+      await fanoutChatRoomActivity(input.id, userId)
     }
     return existing
   }
@@ -397,6 +462,7 @@ export async function joinRoom(userId: string, roomId: string) {
     update: {},
     create: { roomId, userId, role: 'MEMBER' },
   })
+  await fanoutChatRoomActivity(roomId, userId)
   return { joined: true }
 }
 
@@ -422,6 +488,7 @@ export async function joinRoomByInviteToken(userId: string, token: string) {
     update: {},
     create: { roomId: room.id, userId, role: 'MEMBER' },
   })
+  await fanoutChatRoomActivity(room.id, userId)
   return { roomId: room.id, joined: true as const }
 }
 
@@ -560,6 +627,7 @@ export async function inviteMember(userId: string, roomId: string, memberUserId:
     update: {},
     create: { roomId, userId: memberUserId, role: 'MEMBER' },
   })
+  await fanoutChatRoomActivity(roomId, userId)
   return { invited: true }
 }
 
@@ -571,6 +639,7 @@ export async function leaveRoom(viewerUserId: string, roomId: string) {
   await db.chatRoomMember.delete({
     where: { roomId_userId: { roomId, userId: viewerUserId } },
   })
+  await fanoutChatRoomActivity(roomId, viewerUserId)
   return { left: true as const }
 }
 
@@ -582,6 +651,7 @@ export async function deleteGroupRoom(viewerUserId: string, roomId: string) {
     throw new AppError('Direct chats cannot be deleted as a group.', 400, 'CHAT_DM_DELETE_GROUP_INVALID_400')
   }
   await assertRoomModerator(viewerUserId, roomId)
+  await fanoutChatRoomActivity(roomId, viewerUserId)
   await db.chatRoom.delete({ where: { id: roomId } })
   return { deleted: true as const }
 }

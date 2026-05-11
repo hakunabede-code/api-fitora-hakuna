@@ -7,6 +7,8 @@ import { profilePictureDocs } from './auth/userPayload.js'
 import { listFollowingIds } from './follows.service.js'
 import { normalizeIncomingPostImageUrl, resolvePostImageUrl } from './postImageUrl.service.js'
 import { toPostAuthorUser } from './feedSerialization.js'
+import { supabase } from '../config/supabase.js'
+import { REALTIME_EVENTS } from '../constants/realtime-events.js'
 
 const feedUserSelect = {
   userId: true,
@@ -15,6 +17,38 @@ const feedUserSelect = {
   type: true,
   documents: profilePictureDocs,
 } as const
+
+async function safeBroadcast(
+  channelName: string,
+  event: string,
+  payload: unknown,
+): Promise<void> {
+  try {
+    await supabase.channel(channelName).send({
+      type: 'broadcast',
+      event,
+      payload,
+    })
+  } catch {
+    // Realtime failures should not break primary write APIs.
+  }
+}
+
+async function broadcastPostEngagement(postId: string): Promise<void> {
+  const post = await db.post.findUnique({
+    where: { id: postId },
+    select: {
+      id: true,
+      _count: { select: { likes: true, comments: true } },
+    },
+  })
+  if (!post) return
+  await safeBroadcast(`post:${postId}`, REALTIME_EVENTS.POST_ENGAGEMENT_UPDATED, {
+    postId,
+    likes: post._count.likes,
+    comments: post._count.comments,
+  })
+}
 
 /** Feed / list views — no GPS `route`, no computed extras (detail endpoint loads full activity). */
 const feedActivitySelectList = {
@@ -584,6 +618,31 @@ export async function addComment(postId: string, userId: string, content: string
     },
   })
   await invalidateAllEntityReadCaches()
+  await safeBroadcast(`post:${postId}`, REALTIME_EVENTS.COMMENT_CREATED, {
+    id: row.id,
+    postId,
+    userId: row.userId,
+    content: row.content,
+    createdAt: row.createdAt.toISOString(),
+    user: toPostAuthorUser(row.user),
+  })
+  await broadcastPostEngagement(postId)
+
+  const postOwner = await db.post.findUnique({
+    where: { id: postId },
+    select: { userId: true },
+  })
+  if (postOwner?.userId && postOwner.userId !== userId) {
+    await safeBroadcast(`user-events:${postOwner.userId}`, REALTIME_EVENTS.NOTIF_COMMENT, {
+      postId,
+      commentId: row.id,
+      actorUserId: userId,
+      actorUsername: row.user.username,
+      actorName: row.user.name,
+      content: row.content,
+      createdAt: row.createdAt.toISOString(),
+    })
+  }
   return { ...row, user: toPostAuthorUser(row.user) }
 }
 
@@ -610,6 +669,15 @@ export async function updateComment(
     include: { user: { select: feedUserSelect } },
   })
   await invalidateAllEntityReadCaches()
+  await safeBroadcast(`post:${postId}`, REALTIME_EVENTS.COMMENT_UPDATED, {
+    id: updated.id,
+    postId,
+    userId: updated.userId,
+    content: updated.content,
+    createdAt: updated.createdAt.toISOString(),
+    user: toPostAuthorUser(updated.user),
+  })
+  await broadcastPostEngagement(postId)
   return { ...updated, user: toPostAuthorUser(updated.user) }
 }
 
@@ -633,6 +701,8 @@ export async function deleteComment(
   }
   await db.comment.delete({ where: { id: commentId } })
   await invalidateAllEntityReadCaches()
+  await safeBroadcast(`post:${postId}`, REALTIME_EVENTS.COMMENT_DELETED, { id: commentId, postId })
+  await broadcastPostEngagement(postId)
 }
 
 export async function reportPost(
@@ -670,16 +740,35 @@ export async function reportPost(
 
 export async function toggleLike(postId: string, userId: string) {
   await assertViewerCanAccessPost(postId, userId)
+  const postOwner = await db.post.findUnique({
+    where: { id: postId },
+    select: { userId: true },
+  })
   const existing = await db.postLike.findFirst({
     where: { postId, userId },
   })
   if (existing) {
     await db.postLike.delete({ where: { id: existing.id } })
     await invalidateAllEntityReadCaches()
+    await broadcastPostEngagement(postId)
     return { liked: false }
   }
   await db.postLike.create({ data: { postId, userId } })
   await invalidateAllEntityReadCaches()
+  await broadcastPostEngagement(postId)
+  if (postOwner?.userId && postOwner.userId !== userId) {
+    const actor = await db.user.findUnique({
+      where: { userId },
+      select: { username: true, name: true },
+    })
+    await safeBroadcast(`user-events:${postOwner.userId}`, REALTIME_EVENTS.NOTIF_LIKE, {
+      postId,
+      actorUserId: userId,
+      actorUsername: actor?.username ?? null,
+      actorName: actor?.name ?? null,
+      createdAt: new Date().toISOString(),
+    })
+  }
   return { liked: true }
 }
 

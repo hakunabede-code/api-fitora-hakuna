@@ -8,6 +8,8 @@ import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 import { profilePictureDocs } from './auth/userPayload.js'
 import { resolvePostImageUrl } from './postImageUrl.service.js'
 import { toPostAuthorUser } from './feedSerialization.js'
+import { supabase } from '../config/supabase.js'
+import { REALTIME_EVENTS } from '../constants/realtime-events.js'
 
 const publicUserSelect = {
   userId: true,
@@ -59,6 +61,24 @@ export async function followUser(followerId: string, targetUserId: string) {
     throw e
   }
   await invalidateAllEntityReadCaches()
+  const actor = await db.user.findUnique({
+    where: { userId: followerId },
+    select: { username: true, name: true },
+  })
+  try {
+    await supabase.channel(`user-events:${targetUserId}`).send({
+      type: 'broadcast',
+      event: REALTIME_EVENTS.NOTIF_FOLLOW,
+      payload: {
+        actorUserId: followerId,
+        actorUsername: actor?.username ?? null,
+        actorName: actor?.name ?? null,
+        createdAt: new Date().toISOString(),
+      },
+    })
+  } catch {
+    // Ignore realtime failures for follow action.
+  }
   return { status: 'created' as const }
 }
 
