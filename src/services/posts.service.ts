@@ -39,7 +39,7 @@ async function broadcastPostEngagement(postId: string): Promise<void> {
     where: { id: postId },
     select: {
       id: true,
-      _count: { select: { likes: true, comments: true } },
+      _count: { select: { likes: true, comments: true, saves: true } },
     },
   })
   if (!post) return
@@ -47,6 +47,7 @@ async function broadcastPostEngagement(postId: string): Promise<void> {
     postId,
     likes: post._count.likes,
     comments: post._count.comments,
+    reposts: post._count.saves,
   })
 }
 
@@ -783,6 +784,7 @@ export async function savePost(postId: string, userId: string) {
   }
   await db.postSave.create({ data: { postId, userId } })
   await invalidateAllEntityReadCaches()
+  await broadcastPostEngagement(postId)
   return { status: 'reposted' as const }
 }
 
@@ -790,5 +792,6 @@ export async function unsavePost(postId: string, userId: string) {
   await assertViewerCanAccessPost(postId, userId)
   const res = await db.postSave.deleteMany({ where: { postId, userId } })
   await invalidateAllEntityReadCaches()
+  await broadcastPostEngagement(postId)
   return { removed: res.count > 0 }
 }

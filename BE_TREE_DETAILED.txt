@@ -37,7 +37,7 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase) — tree snap
    │  ├─ posts.routes.ts
    │  ├─ weeklyStats.routes.ts
    │  ├─ messages.routes.ts           (POST /messages/rooms/direct — mutual-friend DM room ensure)
-   │  ├─ fitbot.routes.ts
+   │  ├─ torabot.routes.ts
    │  ├─ leaderboard.routes.ts
    │  └─ follows.routes.ts            (includes GET …/mutual-friend/:userId)
    │
@@ -48,7 +48,7 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase) — tree snap
    │  ├─ posts.controller.ts
    │  ├─ weeklyStats.controller.ts
    │  ├─ messages.controller.ts
-   │  ├─ fitbot.controller.ts
+   │  ├─ torabot.controller.ts
    │  ├─ leaderboard.controller.ts
    │  ├─ follows.controller.ts
    │  └─ utility.controller.ts
@@ -74,7 +74,7 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase) — tree snap
    │  ├─ weeklyStats.service.ts
    │  ├─ leaderboard.service.ts
    │  ├─ messages.service.ts          (rooms, messages, mutual-friend DM ensure, invite rules on private rooms)
-   │  ├─ fitbot.service.ts
+   │  ├─ torabot.service.ts
    │  ├─ follows.service.ts           (follow graph, public profile/posts, mutual-friend predicate)
    │  ├─ documents.service.ts
    │  ├─ stats.service.ts
@@ -109,7 +109,7 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase) — tree snap
    │  ├─ posts.validation.ts
    │  ├─ weeklyStats.validation.ts
    │  ├─ messages.validation.ts       (directRoomBodySchema, invite, rooms, …)
-   │  ├─ fitbot.validation.ts
+   │  ├─ torabot.validation.ts
    │  ├─ leaderboard.validation.ts
    │  ├─ documentValidation.ts
    │  ├─ follows.validation.ts

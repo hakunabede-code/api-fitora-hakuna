@@ -65,6 +65,9 @@ async function safeBroadcastUserEvent(
 }
 
 async function fanoutChatRoomActivity(roomId: string, actorUserId: string): Promise<void> {
+  // Skip community room — too many members, not worth the fanout cost
+  if (roomId === COMMUNITY_CHAT_ROOM_ID) return
+
   const members = await db.chatRoomMember.findMany({
     where: { roomId },
     select: { userId: true },

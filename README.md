@@ -1,6 +1,6 @@
 # FITORA — Backend API
 
-REST API for **FITORA**: fitness activities, social feed, chat, weekly stats, leaderboard, FitBot, and auth (email/password + OAuth via Supabase).
+REST API for **FITORA**: fitness activities, social feed, chat, weekly stats, leaderboard, Torabot (AI coach), and auth (email/password + OAuth via Supabase).
 
 ## Tech stack
 
@@ -214,11 +214,11 @@ Bearer + verified email.
 | GET | `/messages` | List |
 | POST | `/messages` | Create |
 
-### FitBot — `/fitbot`
+### Torabot (AI) — `/torabot`
 
 | Method | Path | Notes |
 |--------|------|--------|
-| POST | `/fitbot/chat` | Body per `fitbot.validation.ts` |
+| POST | `/torabot/chat` | Body per `torabot.validation.ts` |
 
 ### Leaderboard — `/leaderboard`
 
@@ -230,7 +230,7 @@ Bearer + verified email.
 
 ## Environment variables
 
-Copy **[`.env.example`](./.env.example)**. Server validates via **`src/config/env.ts`**: `PORT`, `APP_URL`, `FRONTEND_URL`, `DATABASE_URL`, `DIRECT_URL`, Supabase keys, Upstash, Resend, rate limits, optional **Gemini / FitBot** keys as listed in the example file.
+Copy **[`.env.example`](./.env.example)**. Server validates via **`src/config/env.ts`**: `PORT`, `APP_URL`, `FRONTEND_URL`, `DATABASE_URL`, `DIRECT_URL`, Supabase keys, Upstash, Resend, rate limits, optional **Gemini / Torabot** keys as listed in the example file.
 
 ---
 
@@ -255,7 +255,7 @@ api-ts-prisma/
 ├── prisma/
 ├── src/
 │   ├── app.ts, server.ts
-│   ├── routes/          # auth, me, activities, posts, weeklyStats, messages, fitbot, leaderboard
+│   ├── routes/          # auth, me, activities, posts, weeklyStats, messages, torabot, leaderboard
 │   ├── controllers/
 │   ├── services/
 │   ├── repositories/

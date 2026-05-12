@@ -2,7 +2,7 @@ import { GoogleGenAI, type Content } from '@google/genai'
 import { db } from '../repositories/base.repository.js'
 import logger from '../config/logger.js'
 
-const FITBOT_SYSTEM = `You are FitBot, the in-app fitness coach for FITORA. Be concise (aim under 180 words unless the user asks for detail). You help with running, cycling, strength, recovery, sleep, and everyday nutrition — not medical diagnosis. If asked your name or identity, say you are FitBot. If a question is off-topic, answer briefly and steer back to fitness.`
+const TORABOT_SYSTEM = `You are Torabot, the in-app fitness coach for FITORA. Be concise (aim under 180 words unless the user asks for detail). You help with running, cycling, strength, recovery, sleep, and everyday nutrition — not medical diagnosis. If asked your name or identity, say you are Torabot. If a question is off-topic, answer briefly and steer back to fitness.`
 
 /** `gemini-1.5-flash` (unversioned) returns 404 on current Gemini API — use 2.x. Override with GEMINI_MODEL. */
 const DEFAULT_MODEL = 'gemini-2.0-flash'
@@ -32,24 +32,24 @@ function isFreeTierQuotaZero(e: unknown): boolean {
   return /limit:\s*0/i.test(s) && /free_tier|free tier|GenerateContent.*FreeTier|FreeTier/i.test(s)
 }
 
-const FITBOT_ERR_LOG_MAX = 220
-const FITBOT_ZERO_QUOTA_LOG_COOLDOWN_MS = 45_000
-let lastFitbotZeroQuotaLogAt = 0
+const TORABOT_ERR_LOG_MAX = 220
+const TORABOT_ZERO_QUOTA_LOG_COOLDOWN_MS = 45_000
+let lastTorabotZeroQuotaLogAt = 0
 
-function logFitbotError(e: unknown): void {
+function logTorabotError(e: unknown): void {
   if (isFreeTierQuotaZero(e)) {
     const now = Date.now()
-    if (now - lastFitbotZeroQuotaLogAt >= FITBOT_ZERO_QUOTA_LOG_COOLDOWN_MS) {
-      lastFitbotZeroQuotaLogAt = now
+    if (now - lastTorabotZeroQuotaLogAt >= TORABOT_ZERO_QUOTA_LOG_COOLDOWN_MS) {
+      lastTorabotZeroQuotaLogAt = now
       logger.warn(
-        '[fitbot] Gemini: free-tier quota is 0 for this API key — enable billing / fix the Cloud project (https://ai.google.dev/gemini-api/docs/rate-limits)',
+        '[torabot] Gemini: free-tier quota is 0 for this API key — enable billing / fix the Cloud project (https://ai.google.dev/gemini-api/docs/rate-limits)',
       )
     }
     return
   }
   const msg = e instanceof Error ? e.message : String(e)
-  const short = msg.length > FITBOT_ERR_LOG_MAX ? `${msg.slice(0, FITBOT_ERR_LOG_MAX)}…` : msg
-  logger.error({ error: short }, '[fitbot] Gemini error')
+  const short = msg.length > TORABOT_ERR_LOG_MAX ? `${msg.slice(0, TORABOT_ERR_LOG_MAX)}…` : msg
+  logger.error({ error: short }, '[torabot] Gemini error')
 }
 
 /** Model id wrong or retired for this API version — try another id */
@@ -62,7 +62,7 @@ function userFacingGeminiError(e: unknown): string {
   const s = e instanceof Error ? e.message : String(e)
   if (isFreeTierQuotaZero(e)) {
     return (
-      "FitBot (offline): Gemini has no quota for this API key (Google shows limit 0). Fix it in Google AI Studio → API keys → linked Cloud project: enable billing and Gemini access. " +
+      "Torabot (offline): Gemini has no quota for this API key (Google shows limit 0). Fix it in Google AI Studio → API keys → linked Cloud project: enable billing and Gemini access. " +
       'Details: https://ai.google.dev/gemini-api/docs/rate-limits — Until AI works: ~150 min/week moderate movement, strength 2×/week, sleep 7–9h.'
     )
   }
@@ -70,12 +70,12 @@ function userFacingGeminiError(e: unknown): string {
     return 'Gemini rate limit. Wait a minute and try again, or set GEMINI_MODEL=gemini-2.0-flash-lite in the API .env, or enable billing in Google AI Studio.'
   }
   if (isModelNotFoundError(e)) {
-    return 'FitBot could not find that Gemini model for your API key. Set GEMINI_MODEL to a current id (e.g. gemini-2.0-flash) in the API .env — see Google AI Studio model list.'
+    return 'Torabot could not find that Gemini model for your API key. Set GEMINI_MODEL to a current id (e.g. gemini-2.0-flash) in the API .env — see Google AI Studio model list.'
   }
   if (/First content should be with role ['"]user['"]/i.test(s) || /got model/i.test(s)) {
-    return 'FitBot could not build the chat context. Try again; if it keeps happening, clear old FitBot messages or contact support.'
+    return 'Torabot could not build the chat context. Try again; if it keeps happening, clear old Torabot messages or contact support.'
   }
-  return 'FitBot could not generate a reply. Check GOOGLE_GENERATIVE_AI_API_KEY (or GEMINI_API_KEY) and GEMINI_MODEL on the API, then try again.'
+  return 'Torabot could not generate a reply. Check GOOGLE_GENERATIVE_AI_API_KEY (or GEMINI_API_KEY) and GEMINI_MODEL on the API, then try again.'
 }
 
 type GeminiTurn = { role: 'user' | 'model'; parts: { text: string }[] }
@@ -96,7 +96,7 @@ function normalizeGeminiHistory(history: GeminiTurn[]): GeminiTurn[] {
 }
 
 /**
- * FitBot: persists messages, calls Gemini when `GOOGLE_GENERATIVE_AI_API_KEY` or `GEMINI_API_KEY` is set.
+ * Torabot: persists messages, calls Gemini when `GOOGLE_GENERATIVE_AI_API_KEY` or `GEMINI_API_KEY` is set.
  */
 export async function chat(userId: string, userMessage: string) {
   await db.chatbotMessage.create({
@@ -108,12 +108,12 @@ export async function chat(userId: string, userMessage: string) {
 
   if (!apiKey) {
     assistantText =
-      "Hi! I'm FitBot (template mode). Set GOOGLE_GENERATIVE_AI_API_KEY (or GEMINI_API_KEY) on the API for AI replies. Try: \"How do I improve my 5K time?\""
+      "Hi! I'm Torabot (template mode). Set GOOGLE_GENERATIVE_AI_API_KEY (or GEMINI_API_KEY) on the API for AI replies. Try: \"How do I improve my 5K time?\""
   } else {
     try {
       assistantText = await generateWithGemini(userId, userMessage, apiKey)
     } catch (e) {
-      logFitbotError(e)
+      logTorabotError(e)
       assistantText = userFacingGeminiError(e)
     }
   }
@@ -166,7 +166,7 @@ async function generateWithGemini(userId: string, latestUserText: string, apiKey
         const detail = e instanceof Error ? e.message : String(e)
         logger.warn(
           { modelName, detail: detail.slice(0, 280) },
-          '[fitbot] model failed, trying fallback model',
+          '[torabot] model failed, trying fallback model',
         )
         continue
       }
@@ -200,7 +200,7 @@ async function callGeminiOnce(
     model: modelName,
     contents,
     config: {
-      systemInstruction: FITBOT_SYSTEM,
+      systemInstruction: TORABOT_SYSTEM,
       maxOutputTokens: 768,
       temperature: 0.65,
     },

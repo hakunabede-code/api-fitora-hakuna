@@ -323,6 +323,7 @@ model ChatRoomMember {
   @@map("chat_room_members")
 }
 
+/// Persisted turns for the Torabot AI assistant (user + assistant roles).
 model ChatbotMessage {
   id        String   @id @default(cuid()) @map("id")
   userId    String   @map("user_id") @db.Uuid

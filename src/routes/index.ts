@@ -14,7 +14,7 @@ import activities from './activities.routes.js'
 import posts from './posts.routes.js'
 import weeklyStats from './weeklyStats.routes.js'
 import messages from './messages.routes.js'
-import fitbot from './fitbot.routes.js'
+import torabot from './torabot.routes.js'
 import leaderboard from './leaderboard.routes.js'
 import follows from './follows.routes.js'
 
@@ -63,7 +63,7 @@ api.route('/activities', activities)
 api.route('/posts', posts)
 api.route('/weekly-stats', weeklyStats)
 api.route('/messages', messages)
-api.route('/fitbot', fitbot)
+api.route('/torabot', torabot)
 api.route('/leaderboard', leaderboard)
 api.route('/follows', follows)
 
