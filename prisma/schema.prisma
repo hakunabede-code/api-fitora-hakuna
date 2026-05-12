@@ -195,6 +195,8 @@ model Post {
   visibility PostVisibility @default(PUBLIC) @map("visibility")
   content    String         @db.Text
   imageUrl   String?        @map("image_url") @db.VarChar(500)
+  /** Reverse-geocoded label from composer (e.g. city, country). */
+  locationLabel String?        @map("location_label") @db.VarChar(280)
   createdAt  DateTime       @default(now()) @map("created_at")
   updatedAt  DateTime       @updatedAt @map("updated_at")
 

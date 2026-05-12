@@ -8,6 +8,7 @@ export const createPostBodySchema = z.object({
     { message: 'Must be a valid URL or documents:// reference' },
   ).optional().nullable(),
   visibility: z.enum(['public', 'friends', 'private']).optional().default('public'),
+  locationLabel: z.string().trim().max(280).optional().nullable(),
 })
 
 export const updatePostBodySchema = createPostBodySchema.partial()

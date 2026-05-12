@@ -33,6 +33,7 @@ export const createPost = async (c: Context<AppEnv>): Promise<Response> => {
     activityId?: string | null
     imageUrl?: string | null
     visibility?: 'public' | 'friends' | 'private'
+    locationLabel?: string | null
   }
   const row = await postsService.createPost(user.userId, user.type, body)
   return response(c, 201, 'Post created successfully', row)

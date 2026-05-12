@@ -416,6 +416,7 @@ export async function createPost(
     activityId?: string | null
     imageUrl?: string | null
     visibility?: 'public' | 'friends' | 'private'
+    locationLabel?: string | null
   },
 ) {
   if (userType !== 'ATHLETE' && userType !== 'ADMIN' && userType !== 'SUPER_ADMIN') {
@@ -428,6 +429,10 @@ export async function createPost(
         ? 'PRIVATE'
         : 'PUBLIC'
   const normalizedImageUrl = normalizeIncomingPostImageUrl(data.imageUrl)
+  const locationLabel =
+    typeof data.locationLabel === 'string' && data.locationLabel.trim()
+      ? data.locationLabel.trim().slice(0, 280)
+      : null
   let row
   try {
     row = await db.$transaction(async (tx) => {
@@ -449,6 +454,7 @@ export async function createPost(
           activityId: data.activityId ?? undefined,
           imageUrl: normalizedImageUrl,
           visibility: normalizedVisibility,
+          locationLabel,
         },
         include: {
           user: { select: feedUserSelect },
