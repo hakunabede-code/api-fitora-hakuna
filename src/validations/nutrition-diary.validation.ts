@@ -1,0 +1,41 @@
+import { z } from 'zod'
+
+const logDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'logDate must be YYYY-MM-DD')
+
+const mealSchema = z.enum(['breakfast', 'lunch', 'dinner', 'snack'])
+
+export const nutritionDiaryQuerySchema = z.object({
+  date: logDateSchema,
+})
+
+export const nutritionHistoryQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(90).optional().default(60),
+})
+
+export const createNutritionDiaryEntryBodySchema = z.object({
+  logDate: logDateSchema,
+  meal: mealSchema,
+  name: z.string().trim().min(1).max(200),
+  servingLabel: z.string().trim().min(1).max(120),
+  kcal: z.number().int().min(0).max(5000),
+  protein: z.number().int().min(0).max(500),
+  carbs: z.number().int().min(0).max(1000),
+  fat: z.number().int().min(0).max(500),
+  quantity: z.number().int().min(1).max(999).optional().default(1),
+})
+
+export const nutritionEntryIdParamsSchema = z.object({
+  entryId: z.string().min(1),
+})
+
+export const updateNutritionDiaryEntryBodySchema = z.object({
+  quantity: z.number().int().min(0).max(999),
+})
+
+export const patchNutritionDiaryDayBodySchema = z.object({
+  logDate: logDateSchema,
+  waterGlasses: z.number().int().min(0).max(24),
+})

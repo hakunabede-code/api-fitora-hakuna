@@ -3,6 +3,7 @@ import type { AppEnv } from '../types/context.js'
 import { response } from '../helpers/response.js'
 import { AppError } from '../errors/AppError.js'
 import * as documentsService from '../services/documents.service.js'
+import * as nutritionDiaryService from '../services/nutrition-diary.service.js'
 
 export const getMyDocuments = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
@@ -51,4 +52,50 @@ export const deleteMyDocument = async (c: Context<AppEnv>): Promise<Response> =>
   await documentsService.removeStoredFile(doc)
   await documentsService.softDeleteDocument(documentId)
   return c.body(null, 204)
+}
+
+export const getMyNutritionDiary = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { date } = c.get('validatedQuery') as { date: string }
+  const data = await nutritionDiaryService.getNutritionDiaryForDate(user.userId, date)
+  return response(c, 200, 'Nutrition diary retrieved successfully', data)
+}
+
+export const getMyNutritionHistory = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { limit } = c.get('validatedQuery') as { limit: number }
+  const data = await nutritionDiaryService.getNutritionDiaryHistorySummaries(user.userId, limit)
+  return response(c, 200, 'Nutrition history retrieved successfully', data)
+}
+
+export const postMyNutritionDiaryEntry = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const body = c.get('validatedBody') as Parameters<typeof nutritionDiaryService.createNutritionDiaryEntry>[1]
+  const entry = await nutritionDiaryService.createNutritionDiaryEntry(user.userId, body)
+  return response(c, 201, 'Food entry logged successfully', entry)
+}
+
+export const patchMyNutritionDiaryEntry = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { entryId } = c.get('validatedParams') as { entryId: string }
+  const { quantity } = c.get('validatedBody') as { quantity: number }
+  const result = await nutritionDiaryService.updateNutritionDiaryEntryQuantity(user.userId, entryId, quantity)
+  if (result.deleted) {
+    return c.body(null, 204)
+  }
+  return response(c, 200, 'Entry updated successfully', result.entry)
+}
+
+export const deleteMyNutritionDiaryEntry = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { entryId } = c.get('validatedParams') as { entryId: string }
+  await nutritionDiaryService.deleteNutritionDiaryEntry(user.userId, entryId)
+  return c.body(null, 204)
+}
+
+export const patchMyNutritionDiaryDay = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { logDate, waterGlasses } = c.get('validatedBody') as { logDate: string; waterGlasses: number }
+  const data = await nutritionDiaryService.patchNutritionDiaryDayWater(user.userId, logDate, waterGlasses)
+  return response(c, 200, 'Day updated successfully', data)
 }

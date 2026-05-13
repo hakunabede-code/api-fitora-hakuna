@@ -8,11 +8,47 @@ import {
   uploadCategorySchema,
   updateDocumentOriginalNameSchema,
 } from '../validations/documentValidation.js'
+import {
+  nutritionDiaryQuerySchema,
+  nutritionHistoryQuerySchema,
+  createNutritionDiaryEntryBodySchema,
+  nutritionEntryIdParamsSchema,
+  updateNutritionDiaryEntryBodySchema,
+  patchNutritionDiaryDayBodySchema,
+} from '../validations/nutrition-diary.validation.js'
 import { handleUpload } from '../middleware/upload.middleware.js'
 
 const me = new Hono<AppEnv>()
 
 me.use('*', authenticate, requireVerifiedEmail)
+
+me.get(
+  '/nutrition-diary/history',
+  validateZod(nutritionHistoryQuerySchema, 'query'),
+  meController.getMyNutritionHistory,
+)
+me.get('/nutrition-diary', validateZod(nutritionDiaryQuerySchema, 'query'), meController.getMyNutritionDiary)
+me.post(
+  '/nutrition-diary/entries',
+  validateZod(createNutritionDiaryEntryBodySchema, 'body'),
+  meController.postMyNutritionDiaryEntry,
+)
+me.patch(
+  '/nutrition-diary/entries/:entryId',
+  validateZod(nutritionEntryIdParamsSchema, 'params'),
+  validateZod(updateNutritionDiaryEntryBodySchema, 'body'),
+  meController.patchMyNutritionDiaryEntry,
+)
+me.delete(
+  '/nutrition-diary/entries/:entryId',
+  validateZod(nutritionEntryIdParamsSchema, 'params'),
+  meController.deleteMyNutritionDiaryEntry,
+)
+me.patch(
+  '/nutrition-diary/day',
+  validateZod(patchNutritionDiaryDayBodySchema, 'body'),
+  meController.patchMyNutritionDiaryDay,
+)
 
 me.get('/documents', meController.getMyDocuments)
 me.post('/documents', handleUpload(uploadCategorySchema), meController.uploadMyDocument)

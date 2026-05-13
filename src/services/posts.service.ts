@@ -6,7 +6,11 @@ import { encodePostCursor, decodePostCursor } from '../helpers/feedCursor.js'
 import { profilePictureDocs } from './auth/userPayload.js'
 import { listFollowingIds } from './follows.service.js'
 import { normalizeIncomingPostImageUrl, resolvePostImageUrl } from './postImageUrl.service.js'
-import { toPostAuthorUser } from './feedSerialization.js'
+import {
+  feedListActivitySelect,
+  serializeActivityForFeedList,
+  toPostAuthorUser,
+} from './feedSerialization.js'
 import { supabase } from '../config/supabase.js'
 import { REALTIME_EVENTS } from '../constants/realtime-events.js'
 
@@ -50,17 +54,6 @@ async function broadcastPostEngagement(postId: string): Promise<void> {
     reposts: post._count.saves,
   })
 }
-
-/** Feed / list views — no GPS `route`, no computed extras (detail endpoint loads full activity). */
-const feedActivitySelectList = {
-  id: true,
-  title: true,
-  type: true,
-  distance: true,
-  duration: true,
-  calories: true,
-  startedAt: true,
-} as const satisfies Prisma.ActivitySelect
 
 const feedActivitySelectDetail = {
   id: true,
@@ -199,7 +192,7 @@ export async function listPosts(
       include: {
         user: { select: feedUserSelect },
         activity: {
-          select: feedActivitySelectList,
+          select: feedListActivitySelect,
         },
         likes: {
           where: { userId: viewerUserId },
@@ -221,7 +214,7 @@ export async function listPosts(
       slice.map(async ({ likes, saves, ...row }) => ({
         ...row,
         user: toPostAuthorUser(row.user),
-        activity: row.activity,
+        activity: serializeActivityForFeedList(row.activity),
         imageUrl: await resolvePostImageUrl(row.imageUrl),
         likedByMe: likes.length > 0,
         repostedByMe: saves.length > 0,
@@ -249,7 +242,7 @@ export async function listPosts(
       include: {
         user: { select: feedUserSelect },
         activity: {
-          select: feedActivitySelectList,
+          select: feedListActivitySelect,
         },
         likes: {
           where: { userId: viewerUserId },
@@ -271,7 +264,7 @@ export async function listPosts(
     rows.map(async ({ likes, saves, ...row }) => ({
       ...row,
       user: toPostAuthorUser(row.user),
-      activity: row.activity,
+      activity: serializeActivityForFeedList(row.activity),
       imageUrl: await resolvePostImageUrl(row.imageUrl),
       likedByMe: likes.length > 0,
       repostedByMe: saves.length > 0,
@@ -313,7 +306,7 @@ export async function listSavedPosts(
           include: {
             user: { select: feedUserSelect },
             activity: {
-              select: feedActivitySelectList,
+              select: feedListActivitySelect,
             },
             likes: {
               where: { userId: viewerUserId },
@@ -338,7 +331,7 @@ export async function listSavedPosts(
     return {
       ...row,
       user: toPostAuthorUser(row.user),
-      activity: row.activity,
+      activity: serializeActivityForFeedList(row.activity),
       imageUrl: await resolvePostImageUrl(row.imageUrl),
       likedByMe: likes.length > 0,
       repostedByMe: true,
@@ -371,7 +364,7 @@ export async function listLikedPosts(
           include: {
             user: { select: feedUserSelect },
             activity: {
-              select: feedActivitySelectList,
+              select: feedListActivitySelect,
             },
             saves: {
               where: { userId: viewerUserId },
@@ -397,7 +390,7 @@ export async function listLikedPosts(
     return {
       ...row,
       user: toPostAuthorUser(row.user),
-      activity: row.activity,
+      activity: serializeActivityForFeedList(row.activity),
       imageUrl: await resolvePostImageUrl(row.imageUrl),
       likedByMe: true,
       repostedByMe: saves.length > 0,
@@ -459,7 +452,7 @@ export async function createPost(
         include: {
           user: { select: feedUserSelect },
           activity: {
-            select: feedActivitySelectList,
+            select: feedListActivitySelect,
           },
           _count: { select: { likes: true, comments: true } },
         },
@@ -479,7 +472,7 @@ export async function createPost(
   return {
     ...row,
     user: toPostAuthorUser(row.user),
-    activity: row.activity,
+    activity: serializeActivityForFeedList(row.activity),
     imageUrl: await resolvePostImageUrl(row.imageUrl),
   }
 }
@@ -576,7 +569,7 @@ export async function updatePost(
     include: {
       user: { select: feedUserSelect },
       activity: {
-        select: feedActivitySelectList,
+        select: feedListActivitySelect,
       },
       likes: {
         where: { userId: actorUserId },
@@ -596,7 +589,7 @@ export async function updatePost(
   return {
     ...rest,
     user: toPostAuthorUser(rest.user),
-    activity: rest.activity,
+    activity: serializeActivityForFeedList(rest.activity),
     imageUrl: await resolvePostImageUrl(row.imageUrl),
     likedByMe: likes.length > 0,
     repostedByMe: saves.length > 0,

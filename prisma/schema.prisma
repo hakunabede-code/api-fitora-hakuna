@@ -96,9 +96,11 @@ model User {
   messages         Message[]
   chatRoomsCreated ChatRoom[]       @relation("ChatRoomCreator")
   chatRoomMembers  ChatRoomMember[]
-  chatbotMessages  ChatbotMessage[]
-  weeklyStats      WeeklyStats[]
-  userGoal         UserGoal?
+  chatbotMessages       ChatbotMessage[]
+  weeklyStats           WeeklyStats[]
+  userGoal              UserGoal?
+  nutritionDiaryEntries NutritionDiaryEntry[]
+  nutritionDiaryDays    NutritionDiaryDay[]
   following        Follow[]         @relation("FollowingLink")
   followers        Follow[]         @relation("FollowerLink")
 
@@ -141,6 +143,42 @@ model UserGoal {
   user User @relation(fields: [userId], references: [userId], onDelete: Cascade)
 
   @@map("user_goals")
+}
+
+/** One row per user per calendar day (local YYYY-MM-DD) — water and future day-level fields. */
+model NutritionDiaryDay {
+  id           String   @id @default(cuid()) @map("id")
+  userId       String   @map("user_id") @db.Uuid
+  user         User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  logDate      String   @map("log_date") @db.VarChar(10)
+  waterGlasses Int      @default(0) @map("water_glasses")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, logDate])
+  @@index([userId, logDate])
+  @@map("nutrition_diary_days")
+}
+
+/** Logged food line item for a given calendar day. */
+model NutritionDiaryEntry {
+  id           String   @id @default(cuid()) @map("id")
+  userId       String   @map("user_id") @db.Uuid
+  user         User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  logDate      String   @map("log_date") @db.VarChar(10)
+  meal         String   @map("meal") @db.VarChar(16)
+  name         String   @map("name") @db.VarChar(200)
+  servingLabel String   @map("serving_label") @db.VarChar(120)
+  kcal         Int      @map("kcal")
+  protein      Int      @map("protein")
+  carbs        Int      @map("carbs")
+  fat          Int      @map("fat")
+  quantity     Int      @default(1) @map("quantity")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([userId, logDate])
+  @@map("nutrition_diary_entries")
 }
 
 model Follow {

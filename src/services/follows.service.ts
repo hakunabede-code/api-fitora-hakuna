@@ -7,7 +7,7 @@ import logger from '../config/logger.js'
 import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
 import { profilePictureDocs } from './auth/userPayload.js'
 import { resolvePostImageUrl } from './postImageUrl.service.js'
-import { toPostAuthorUser } from './feedSerialization.js'
+import { feedListActivitySelect, serializeActivityForFeedList, toPostAuthorUser } from './feedSerialization.js'
 import { supabase } from '../config/supabase.js'
 import { REALTIME_EVENTS } from '../constants/realtime-events.js'
 
@@ -313,14 +313,7 @@ export async function listPublicPostsByUsername(
         include: {
           user: { select: publicUserSelect },
           activity: {
-            select: {
-              id: true,
-              title: true,
-              type: true,
-              distance: true,
-              duration: true,
-              startedAt: true,
-            },
+            select: feedListActivitySelect,
           },
           likes: {
             where: { userId: viewerUserId },
@@ -359,6 +352,7 @@ export async function listPublicPostsByUsername(
         return {
           ...rest,
           user: toPostAuthorUser(rest.user),
+          activity: serializeActivityForFeedList(rest.activity),
           imageUrl: await resolvePostImageUrl(rest.imageUrl),
           likedByMe,
           repostedByMe,
@@ -411,14 +405,7 @@ export async function listPublicPostsByUsername(
       include: {
         user: { select: publicUserSelect },
         activity: {
-          select: {
-            id: true,
-            title: true,
-            type: true,
-            distance: true,
-            duration: true,
-            startedAt: true,
-          },
+          select: feedListActivitySelect,
         },
         ...(includeLikesAndSaves
           ? {
@@ -468,6 +455,7 @@ export async function listPublicPostsByUsername(
       return {
         ...rest,
         user: toPostAuthorUser(rest.user),
+        activity: serializeActivityForFeedList(rest.activity),
         imageUrl: await resolvePostImageUrl(rest.imageUrl),
         likedByMe,
         repostedByMe,
