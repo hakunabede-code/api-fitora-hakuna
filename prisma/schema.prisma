@@ -103,6 +103,7 @@ model User {
   nutritionDiaryDays    NutritionDiaryDay[]
   following        Follow[]         @relation("FollowingLink")
   followers        Follow[]         @relation("FollowerLink")
+  pushSubscriptions PushSubscription[]
 
   @@index([type])
   @@index([status])
@@ -392,6 +393,20 @@ model WeeklyStats {
   @@index([userId])
   @@index([weekStart, totalKm(sort: Desc)])
   @@map("weekly_stats")
+}
+
+/** Web Push Protocol subscription (per browser / device). */
+model PushSubscription {
+  id        String   @id @default(cuid()) @map("id")
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  endpoint  String   @unique @map("endpoint") @db.Text
+  p256dh    String   @map("p256dh") @db.Text
+  auth      String   @map("auth") @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }
 
 model Document {

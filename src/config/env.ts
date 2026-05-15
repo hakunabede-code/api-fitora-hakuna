@@ -51,6 +51,11 @@ const envSchema = z.object({
   RATE_LIMIT_LOGIN_HINT_WINDOW_MS: z.coerce.number().int().positive().default(900_000),
   RATE_LIMIT_API_MAX: z.coerce.number().int().positive().default(300),
   RATE_LIMIT_API_WINDOW_MS: z.coerce.number().int().positive().default(900_000),
+  /** Web Push (VAPID). Leave empty to disable subscribe/send on this instance. */
+  VAPID_PUBLIC_KEY: z.string().optional().default(''),
+  VAPID_PRIVATE_KEY: z.string().optional().default(''),
+  /** mailto: or https: URI (e.g. mailto:support@example.com) */
+  VAPID_SUBJECT: z.string().optional().default(''),
   /** HMAC-style pepper for email verification OTP hashes (falls back to SUPABASE_SERVICE_KEY if empty). */
   EMAIL_OTP_PEPPER: z.string().optional().default(''),
   EMAIL_OTP_TTL_SEC: z.coerce.number().int().positive().default(900),

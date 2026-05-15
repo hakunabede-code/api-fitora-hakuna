@@ -1,0 +1,100 @@
+import webpush from 'web-push'
+import { env } from '../../config/env.js'
+import prisma from '../../config/db.js'
+import logger from '../../config/logger.js'
+
+let vapidApplied = false
+
+function applyVapidIfNeeded(): boolean {
+  const pub = env.VAPID_PUBLIC_KEY?.trim()
+  const priv = env.VAPID_PRIVATE_KEY?.trim()
+  const sub = env.VAPID_SUBJECT?.trim()
+  if (!pub || !priv || !sub) return false
+  if (!vapidApplied) {
+    webpush.setVapidDetails(sub, pub, priv)
+    vapidApplied = true
+  }
+  return true
+}
+
+export function isWebPushConfigured(): boolean {
+  return applyVapidIfNeeded()
+}
+
+export async function savePushSubscription(
+  userId: string,
+  body: { endpoint: string; keys: { p256dh: string; auth: string } },
+) {
+  if (!applyVapidIfNeeded()) {
+    throw new Error('WEB_PUSH_NOT_CONFIGURED')
+  }
+
+  await prisma.pushSubscription.upsert({
+    where: { endpoint: body.endpoint },
+    create: {
+      userId,
+      endpoint: body.endpoint,
+      p256dh: body.keys.p256dh,
+      auth: body.keys.auth,
+    },
+    update: {
+      userId,
+      p256dh: body.keys.p256dh,
+      auth: body.keys.auth,
+    },
+  })
+}
+
+export async function removePushSubscription(userId: string, endpoint: string) {
+  await prisma.pushSubscription.deleteMany({
+    where: { userId, endpoint },
+  })
+}
+
+export type WebPushPayload = {
+  title: string
+  body: string
+  url?: string
+  icon?: string
+}
+
+/**
+ * Send a visible notification to every registered endpoint for the user.
+ * Invalid/expired subscriptions are removed.
+ */
+export async function sendWebPushToUser(userId: string, payload: WebPushPayload) {
+  if (!applyVapidIfNeeded()) {
+    logger.warn({ userId }, 'sendWebPushToUser skipped — VAPID not configured')
+    return { sent: 0, failed: 0 }
+  }
+
+  const rows = await prisma.pushSubscription.findMany({
+    where: { userId },
+  })
+
+  let sent = 0
+  let failed = 0
+  const body = JSON.stringify(payload)
+
+  for (const row of rows) {
+    const subscription = {
+      endpoint: row.endpoint,
+      keys: { p256dh: row.p256dh, auth: row.auth },
+    }
+    try {
+      await webpush.sendNotification(subscription, body)
+      sent += 1
+    } catch (err: unknown) {
+      failed += 1
+      const status = typeof err === 'object' && err !== null && 'statusCode' in err
+        ? (err as { statusCode?: number }).statusCode
+        : undefined
+      if (status === 404 || status === 410) {
+        await prisma.pushSubscription.delete({ where: { id: row.id } }).catch(() => {})
+      }
+      logger.warn({ err, userId, endpoint: row.endpoint }, 'web push send failed')
+    }
+  }
+
+  return { sent, failed }
+}

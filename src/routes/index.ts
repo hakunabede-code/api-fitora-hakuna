@@ -17,6 +17,7 @@ import messages from './messages.routes.js'
 import torabot from './torabot.routes.js'
 import leaderboard from './leaderboard.routes.js'
 import follows from './follows.routes.js'
+import push from './push.routes.js'
 
 const api = new Hono<AppEnv>()
 
@@ -66,6 +67,7 @@ api.route('/messages', messages)
 api.route('/torabot', torabot)
 api.route('/leaderboard', leaderboard)
 api.route('/follows', follows)
+api.route('/push', push)
 
 if (env.NODE_ENV === 'development') {
   api.get('/test-error', () => {

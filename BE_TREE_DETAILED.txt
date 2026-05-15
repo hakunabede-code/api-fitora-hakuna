@@ -1,5 +1,5 @@
-BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase) — tree snapshot refreshed 2026-05
-│  Root: package.json, pnpm-lock.yaml, tsconfig.json, prisma.config.ts, pm2.ecosystem.config.cjs, eslint.config.js, vitest.config.ts
+BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) — tree snapshot refreshed 2026-05
+│  Root: package.json (+ web-push), pnpm-lock.yaml, tsconfig.json, prisma.config.ts, pm2.ecosystem.config.cjs, eslint.config.js, vitest.config.ts
 │  HTTP API base path: /api/v1 (src/app.ts + src/routes/index.ts)
 │
 ├─ docs/                               (architecture-guardrails.md, PRODUCTION_READINESS_AUDIT.md, supabase-email-templates/)
@@ -7,10 +7,10 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase) — tree snap
 ├─ scripts/                            (e.g. migrate-imports.mjs)
 │
 ├─ prisma/
-│  ├─ schema.prisma
+│  ├─ schema.prisma                    (includes PushSubscription: endpoint, p256dh, auth, userId)
 │  ├─ seed.ts
 │  ├─ seed/                            (optional seed helpers if present)
-│  ├─ migrations/
+│  ├─ migrations/                     (e.g. …/push_subscriptions)
 │  ├─ clear-data.sql
 │  └─ nuke-public.sql
 │
@@ -25,21 +25,23 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase) — tree snap
    ├─ app.ts                       (middleware order, CORS + Access-Control-Max-Age, /api/v1 mount, static, 404)
    │
    ├─ config/
-   │  ├─ db.ts, env.ts, logger.ts, tracing.ts
+   │  ├─ db.ts, env.ts                 (optional VAPID_* for web push)
+   │  ├─ logger.ts, tracing.ts
    │  ├─ redis.ts, ratelimit.ts, supabase.ts, resend.ts
    │  └─ dns-prefer-ipv4.ts
    │
    ├─ routes/
    │  ├─ index.ts
    │  ├─ auth.routes.ts
-   │  ├─ me.routes.ts
+   │  ├─ me.routes.ts                  (documents, nutrition-diary CRUD)
    │  ├─ activities.routes.ts
    │  ├─ posts.routes.ts
    │  ├─ weeklyStats.routes.ts
    │  ├─ messages.routes.ts           (POST /messages/rooms/direct — mutual-friend DM room ensure)
    │  ├─ torabot.routes.ts
    │  ├─ leaderboard.routes.ts
-   │  └─ follows.routes.ts            (includes GET …/mutual-friend/:userId)
+   │  ├─ follows.routes.ts            (includes GET …/mutual-friend/:userId)
+   │  └─ push.routes.ts                (POST /push/subscribe, DELETE /push/unsubscribe — VAPID)
    │
    ├─ controllers/
    │  ├─ auth.controller.ts
@@ -51,6 +53,7 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase) — tree snap
    │  ├─ torabot.controller.ts
    │  ├─ leaderboard.controller.ts
    │  ├─ follows.controller.ts
+   │  ├─ push.controller.ts
    │  └─ utility.controller.ts
    │
    ├─ services/
@@ -76,6 +79,9 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase) — tree snap
    │  ├─ messages.service.ts          (rooms, messages, mutual-friend DM ensure, invite rules on private rooms)
    │  ├─ torabot.service.ts
    │  ├─ follows.service.ts           (follow graph, public profile/posts, mutual-friend predicate)
+   │  ├─ nutrition-diary.service.ts
+   │  ├─ push/
+   │  │  └─ push.service.ts           (save/remove subscription, sendWebPushToUser via web-push + VAPID)
    │  ├─ documents.service.ts
    │  ├─ stats.service.ts
    │  ├─ cacheInvalidation.service.ts
@@ -113,6 +119,8 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase) — tree snap
    │  ├─ leaderboard.validation.ts
    │  ├─ documentValidation.ts
    │  ├─ follows.validation.ts
+   │  ├─ nutrition-diary.validation.ts
+   │  ├─ push.validation.ts            (subscribe / unsubscribe body schemas)
    │  └─ shared/                      (id.validation, phone.validation)
    │
    ├─ helpers/                       (response, pagination, cache/resource access, cookies, healthCheck, origin/device)
