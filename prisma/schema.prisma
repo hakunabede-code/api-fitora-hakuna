@@ -103,7 +103,9 @@ model User {
   nutritionDiaryDays    NutritionDiaryDay[]
   following        Follow[]         @relation("FollowingLink")
   followers        Follow[]         @relation("FollowerLink")
-  pushSubscriptions PushSubscription[]
+  pushSubscriptions      PushSubscription[]
+  notificationsReceived Notification[]     @relation("NotificationRecipient")
+  notificationsActed    Notification[]     @relation("NotificationActor")
 
   @@index([type])
   @@index([status])
@@ -393,6 +395,34 @@ model WeeklyStats {
   @@index([userId])
   @@index([weekStart, totalKm(sort: Desc)])
   @@map("weekly_stats")
+}
+
+enum NotificationType {
+  LIKE
+  COMMENT
+  FOLLOW
+  MESSAGE
+}
+
+/** In-app notification inbox (likes, comments, follows, chat messages). */
+model Notification {
+  id          String           @id @default(cuid()) @map("id")
+  userId      String           @map("user_id") @db.Uuid
+  user        User             @relation("NotificationRecipient", fields: [userId], references: [userId], onDelete: Cascade)
+  actorUserId String?          @map("actor_user_id") @db.Uuid
+  actor       User?            @relation("NotificationActor", fields: [actorUserId], references: [userId], onDelete: SetNull)
+  type        NotificationType @map("type")
+  title       String           @map("title") @db.VarChar(200)
+  body        String           @map("body") @db.Text
+  read        Boolean          @default(false) @map("read")
+  postId      String?          @map("post_id") @db.VarChar(191)
+  commentId   String?          @map("comment_id") @db.VarChar(191)
+  roomId      String?          @map("room_id") @db.VarChar(191)
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, read])
+  @@map("notifications")
 }
 
 /** Web Push Protocol subscription (per browser / device). */

@@ -6,8 +6,13 @@ import { profilePictureDocs } from './auth/userPayload.js'
 import { areMutualFriends, listMutualFriendPeerIds } from './follows.service.js'
 import { uploadToStorage } from './storage/storage.service.js'
 import type { UploadedFile } from '../types/context.js'
-import { supabase } from '../config/supabase.js'
+import { supabase, supabaseAdmin } from '../config/supabase.js'
 import { REALTIME_EVENTS } from '../constants/realtime-events.js'
+import logger from '../config/logger.js'
+import {
+  actorDisplayLabel,
+  emitNotification,
+} from './notifications.service.js'
 
 export const COMMUNITY_CHAT_ROOM_ID = 'fitora-community'
 
@@ -32,9 +37,16 @@ const messageWithReplyInclude = {
   },
 } as const
 
+type ChatRoomBroadcastEvent =
+  | typeof REALTIME_EVENTS.CHAT_INSERT
+  | typeof REALTIME_EVENTS.CHAT_UPDATE
+  | typeof REALTIME_EVENTS.CHAT_DELETE
+  | typeof REALTIME_EVENTS.CHAT_READ_RECEIPT
+  | typeof REALTIME_EVENTS.CHAT_TYPING
+
 async function safeBroadcastToRoom(
   roomId: string,
-  event: typeof REALTIME_EVENTS.CHAT_INSERT | typeof REALTIME_EVENTS.CHAT_UPDATE | typeof REALTIME_EVENTS.CHAT_DELETE,
+  event: ChatRoomBroadcastEvent,
   payload: unknown,
 ): Promise<void> {
   try {
@@ -62,6 +74,72 @@ async function safeBroadcastUserEvent(
   } catch {
     // Ignore realtime failures for user-event fanout.
   }
+}
+
+function parseImageMessageContent(content: string): { type: 'image'; url: string } | null {
+  const trimmed = content.trim()
+  if (!trimmed.startsWith('{')) return null
+  try {
+    const parsed = JSON.parse(trimmed) as { type?: string; url?: string }
+    if (parsed.type === 'image' && typeof parsed.url === 'string' && parsed.url.trim()) {
+      return { type: 'image', url: parsed.url.trim() }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+function serializeImageMessageContent(url: string): string {
+  return JSON.stringify({ type: 'image', url })
+}
+
+function chatMessagePreview(content: string, maxLen = 120): string {
+  if (parseImageMessageContent(content)) return '[Image]'
+  const text = content.replace(/\s+/g, ' ').trim()
+  if (!text) return 'New message'
+  if (text.length <= maxLen) return text
+  return `${text.slice(0, maxLen - 1)}…`
+}
+
+/** In-app + web push for other room members (not community). */
+async function notifyChatMessageRecipients(
+  roomId: string,
+  actorUserId: string,
+  message: { content: string; user: { username?: string | null; name?: string | null } },
+): Promise<void> {
+  if (roomId === COMMUNITY_CHAT_ROOM_ID) return
+
+  const room = await db.chatRoom.findUnique({
+    where: { id: roomId },
+    select: {
+      name: true,
+      members: { select: { userId: true } },
+    },
+  })
+  if (!room) return
+
+  const recipients = room.members.map((m) => m.userId).filter((uid) => uid !== actorUserId)
+  if (recipients.length === 0) return
+
+  const sender = actorDisplayLabel(message.user)
+  const preview = chatMessagePreview(message.content)
+  const isDm = room.members.length <= 2
+  const title = isDm ? sender : room.name.trim() || sender
+  const body = isDm ? preview : `${sender}: ${preview}`
+
+  await Promise.all(
+    recipients.map((recipientUserId) =>
+      emitNotification({
+        recipientUserId,
+        actorUserId,
+        type: 'MESSAGE',
+        title,
+        body,
+        roomId,
+      }),
+    ),
+  )
 }
 
 async function fanoutChatRoomActivity(roomId: string, actorUserId: string): Promise<void> {
@@ -108,23 +186,50 @@ async function assertRoomModerator(userId: string, roomId: string): Promise<void
 }
 
 /** Updates viewer read cursor (send & open-thread flows). Uses SQL so it still works if Prisma Client is stale vs schema. */
-async function bumpMemberLastRead(roomId: string, userId: string): Promise<void> {
-  const now = new Date()
+async function bumpMemberLastRead(
+  roomId: string,
+  userId: string,
+  at: Date = new Date(),
+): Promise<Date> {
   await db.$executeRaw`
     UPDATE chat_room_members
-    SET last_read_at = ${now}
+    SET last_read_at = ${at}
     WHERE room_id = ${roomId}
       AND user_id = ${userId}
   `
+  return at
 }
 
 export async function markRoomRead(viewerUserId: string, roomId: string) {
   await assertRoomMember(viewerUserId, roomId)
-  await bumpMemberLastRead(roomId, viewerUserId)
+  const now = new Date()
+  await bumpMemberLastRead(roomId, viewerUserId, now)
+  await safeBroadcastToRoom(roomId, REALTIME_EVENTS.CHAT_READ_RECEIPT, {
+    userId: viewerUserId,
+    lastReadAt: now.toISOString(),
+  })
   return { ok: true as const }
 }
 
-export async function listMessages(userId: string, roomId: string, limit: number) {
+export async function getRoomReadStatus(viewerUserId: string, roomId: string) {
+  await assertRoomMember(viewerUserId, roomId)
+  const members = await db.chatRoomMember.findMany({
+    where: { roomId },
+    select: { userId: true, lastReadAt: true },
+  })
+  const out: Record<string, string | null> = {}
+  for (const m of members) {
+    out[m.userId] = m.lastReadAt?.toISOString() ?? null
+  }
+  return out
+}
+
+export async function listMessages(
+  userId: string,
+  roomId: string,
+  limit: number,
+  before?: string,
+) {
   const room = await db.chatRoom.findUnique({
     where: { id: roomId },
     select: { id: true },
@@ -132,25 +237,85 @@ export async function listMessages(userId: string, roomId: string, limit: number
   if (!room) throw new AppError('Chat room not found', 404, 'CHAT_ROOM_NOT_FOUND_404')
   await assertRoomMember(userId, roomId)
 
+  const take = Math.min(Math.max(limit, 1), 100)
+  let where: Prisma.MessageWhereInput = { roomId }
+
+  if (before?.trim()) {
+    const anchor = await db.message.findFirst({
+      where: { id: before.trim(), roomId },
+      select: { id: true, createdAt: true },
+    })
+    if (!anchor) {
+      throw new AppError('Message not found', 404, 'MESSAGE_NOT_FOUND_404')
+    }
+    where = {
+      roomId,
+      OR: [
+        { createdAt: { lt: anchor.createdAt } },
+        { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+      ],
+    }
+  }
+
   const rows = await db.message.findMany({
-    where: { roomId },
-    orderBy: { createdAt: 'desc' },
-    take: limit,
+    where,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take,
     include: messageWithReplyInclude,
   })
-  return rows.reverse()
+  const items = rows.reverse()
+  return { items, hasMore: rows.length === take }
+}
+
+export async function uploadChatImage(
+  userId: string,
+  roomId: string,
+  file: UploadedFile,
+): Promise<{ url: string }> {
+  await assertRoomMember(userId, roomId)
+  const sharp = (await import('sharp')).default
+  const webpBuffer = await sharp(file.buffer)
+    .rotate()
+    .resize({ width: 1280, height: 1280, fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: 80 })
+    .toBuffer()
+
+  const objectPath = `${roomId}/${randomUUID()}.webp`
+  const { error } = await supabaseAdmin.storage.from('chat-media').upload(objectPath, webpBuffer, {
+    contentType: 'image/webp',
+    upsert: false,
+  })
+  if (error) {
+    logger.warn({ message: error.message, roomId, objectPath }, 'chat-media upload failed')
+    throw new AppError('Image upload failed', 500, 'UPLOAD_FAILED_500')
+  }
+  const { data } = supabaseAdmin.storage.from('chat-media').getPublicUrl(objectPath)
+  if (!data.publicUrl) {
+    throw new AppError('Image upload failed', 500, 'UPLOAD_FAILED_500')
+  }
+  return { url: data.publicUrl }
 }
 
 export async function createMessage(
   userId: string,
   roomId: string,
-  content: string,
+  content: string | undefined,
   clientMessageId?: string,
   replyToMessageId?: string,
+  imageUrl?: string,
 ) {
   await assertRoomMember(userId, roomId)
   const normalizedClientMessageId = clientMessageId?.trim() || null
   const replyToId = replyToMessageId?.trim() || null
+  const text = content?.trim() ?? ''
+  const image = imageUrl?.trim() ?? ''
+  if (!text && !image) {
+    throw new AppError('Message must include text or an image', 400, 'INVALID_MESSAGE_400')
+  }
+  if (text && image) {
+    throw new AppError('Send text or an image, not both', 400, 'INVALID_MESSAGE_400')
+  }
+  const storedContent = image ? serializeImageMessageContent(image) : text
 
   if (replyToId) {
     const target = await db.message.findFirst({
@@ -181,7 +346,7 @@ export async function createMessage(
       data: {
         userId,
         roomId,
-        content,
+        content: storedContent,
         clientMessageId: normalizedClientMessageId,
         replyToId: replyToId || undefined,
       },
@@ -190,6 +355,9 @@ export async function createMessage(
     await bumpMemberLastRead(roomId, userId)
     await safeBroadcastToRoom(roomId, REALTIME_EVENTS.CHAT_INSERT, row)
     await fanoutChatRoomActivity(roomId, userId)
+    void notifyChatMessageRecipients(roomId, userId, row).catch((err) => {
+      logger.warn({ err, roomId }, 'chat message notifications failed')
+    })
     return row
   } catch (error) {
     if (

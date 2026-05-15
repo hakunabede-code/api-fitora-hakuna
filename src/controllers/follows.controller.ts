@@ -4,6 +4,7 @@ import { response } from '../helpers/response.js'
 import { buildPagination } from '../helpers/pagination.js'
 import * as followsService from '../services/follows.service.js'
 import * as messagesService from '../services/messages.service.js'
+import { setCacheHeader } from '../helpers/cacheHeader.js'
 
 export const followUser = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
@@ -52,7 +53,8 @@ export const listFollowing = async (c: Context<AppEnv>): Promise<Response> => {
 export const getSuggestions = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const q = c.get('validatedQuery') as { limit: number }
-  const items = await followsService.getSuggestions(user.userId, q.limit)
+  const { data: items, cache } = await followsService.getSuggestions(user.userId, q.limit)
+  setCacheHeader(c, cache)
   return response(c, 200, 'Suggestions retrieved successfully', items)
 }
 

@@ -3,11 +3,15 @@ import { Prisma } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import { env } from '../config/env.js'
-import { CACHE_PREFIX, getCached, setCached } from '../helpers/cache.js'
-import logger from '../config/logger.js'
-import { redis } from '../config/redis.js'
+import {
+  CACHE_PREFIX,
+  cacheDel,
+  cacheGet,
+  cacheSet,
+  type CachedResult,
+} from '../helpers/cache.js'
 
-function startOfWeekUTC(d: Date): Date {
+export function startOfWeekUTC(d: Date): Date {
   const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
   const day = x.getUTCDay()
   const diff = (day + 6) % 7
@@ -17,18 +21,20 @@ function startOfWeekUTC(d: Date): Date {
 
 type WeeklyStatsCachePayload = { row: WeeklyStats | null }
 
-export async function getMyWeeklyStats(userId: string, userType: UserType, weekStart?: string) {
+export async function getMyWeeklyStats(
+  userId: string,
+  userType: UserType,
+  weekStart?: string,
+): Promise<CachedResult<WeeklyStats | null>> {
   if (userType !== 'ATHLETE' && userType !== 'ADMIN' && userType !== 'SUPER_ADMIN') {
     throw new AppError('Forbidden', 403, 'FORBIDDEN_403')
   }
   const start = weekStart ? new Date(`${weekStart}T00:00:00.000Z`) : startOfWeekUTC(new Date())
   const weekKey = start.toISOString().slice(0, 10)
   const cacheKey = `${CACHE_PREFIX}weekly-stats:${userId}:${weekKey}`
-  try {
-    const hit = await getCached<WeeklyStatsCachePayload>(cacheKey)
-    if (hit != null && 'row' in hit) return hit.row
-  } catch (e) {
-    logger.warn({ err: (e as Error).message }, 'Redis weekly-stats cache get failed (fail-open)')
+  const hit = await cacheGet<WeeklyStatsCachePayload>(cacheKey)
+  if (hit != null && 'row' in hit) {
+    return { data: hit.row, cache: 'HIT' }
   }
 
   const row = await db.weeklyStats.findUnique({
@@ -36,12 +42,8 @@ export async function getMyWeeklyStats(userId: string, userType: UserType, weekS
       userId_weekStart: { userId, weekStart: start },
     },
   })
-  try {
-    await setCached(cacheKey, { row } satisfies WeeklyStatsCachePayload, env.CACHE_WEEKLY_STATS_TTL_SEC)
-  } catch (e) {
-    logger.warn({ err: (e as Error).message }, 'Redis weekly-stats cache set failed')
-  }
-  return row
+  await cacheSet(cacheKey, { row } satisfies WeeklyStatsCachePayload, env.CACHE_WEEKLY_STATS_TTL_SEC)
+  return { data: row, cache: 'MISS' }
 }
 
 export async function getWeeklyStatsHistory(userId: string, userType: UserType, weeks: number) {
@@ -165,10 +167,6 @@ export async function upsertWeeklyStatsFromActivities(userId: string, weekStart:
     },
   })
   const weekKey = weekStart.toISOString().slice(0, 10)
-  try {
-    await redis.del(`${CACHE_PREFIX}weekly-stats:${userId}:${weekKey}`)
-  } catch (e) {
-    logger.warn({ err: (e as Error).message }, 'Redis weekly-stats cache del failed')
-  }
+  await cacheDel(`${CACHE_PREFIX}weekly-stats:${userId}:${weekKey}`)
   return row
 }

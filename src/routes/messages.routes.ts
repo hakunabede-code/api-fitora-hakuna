@@ -26,6 +26,17 @@ messages.post(
   ctrl.joinRoomByInviteToken,
 )
 messages.get('/rooms/:roomId', validateZod(roomIdParamsSchema, 'params'), ctrl.getRoomDetail)
+messages.get(
+  '/rooms/:roomId/read-status',
+  validateZod(roomIdParamsSchema, 'params'),
+  ctrl.getRoomReadStatus,
+)
+messages.post(
+  '/upload/:roomId',
+  validateZod(roomIdParamsSchema, 'params'),
+  handleUpload(),
+  ctrl.uploadChatImage,
+)
 messages.post('/rooms/:roomId/join', validateZod(roomIdParamsSchema, 'params'), ctrl.joinRoom)
 messages.post('/rooms/:roomId/leave', validateZod(roomIdParamsSchema, 'params'), ctrl.leaveRoom)
 messages.post('/rooms/:roomId/delete', validateZod(roomIdParamsSchema, 'params'), ctrl.deleteGroupRoom)

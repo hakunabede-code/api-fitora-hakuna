@@ -5,15 +5,37 @@ const chatRoomIdSchema = z.string().trim().min(1).max(191).regex(/^[a-z0-9_-]+$/
 export const listMessagesQuerySchema = z.object({
   roomId: chatRoomIdSchema,
   limit: z.coerce.number().int().positive().max(100).optional().default(50),
+  /** Load messages older than this message id (keyset cursor). */
+  before: z.string().trim().min(1).max(36).optional(),
 })
 
-export const createMessageBodySchema = z.object({
-  roomId: chatRoomIdSchema,
-  clientMessageId: z.string().trim().min(1).max(64).optional(),
-  /** Reply-to message id (must belong to the same room). */
-  replyToMessageId: z.string().trim().min(1).max(36).optional(),
-  content: z.string().trim().min(1).max(4000),
-})
+export const createMessageBodySchema = z
+  .object({
+    roomId: chatRoomIdSchema,
+    clientMessageId: z.string().trim().min(1).max(64).optional(),
+    /** Reply-to message id (must belong to the same room). */
+    replyToMessageId: z.string().trim().min(1).max(36).optional(),
+    content: z.string().trim().max(4000).optional(),
+    imageUrl: z.string().trim().url().max(2048).optional(),
+  })
+  .superRefine((data, ctx) => {
+    const hasText = Boolean(data.content?.trim())
+    const hasImage = Boolean(data.imageUrl?.trim())
+    if (!hasText && !hasImage) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Message must include text or an image',
+        path: ['content'],
+      })
+    }
+    if (hasText && hasImage) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Send text or an image, not both',
+        path: ['content'],
+      })
+    }
+  })
 
 export const unsendMessageParamsSchema = z.object({
   messageId: z.string().trim().min(1).max(36),

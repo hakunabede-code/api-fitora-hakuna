@@ -1,5 +1,5 @@
 import { supabaseAdmin } from '../config/supabase.js'
-import { getCachedSignedUrl } from '../redis/signedUrlCache.js'
+import { batchGetCachedSignedUrls, getCachedSignedUrl } from '../redis/signedUrlCache.js'
 
 const POST_IMAGE_SIGNED_URL_TTL_SEC = 3600
 const DOCUMENTS_URI_PREFIX = 'documents://'
@@ -55,4 +55,54 @@ export async function resolvePostImageUrl(imageUrl?: string | null): Promise<str
     },
   )
   return signedUrl ?? ''
+}
+
+/** Avoid N+1: batch-resolve post image URLs (Redis mget + parallel Supabase sign for misses). */
+export async function batchResolvePostImageUrls(
+  imageUrls: (string | null | undefined)[],
+): Promise<(string | null)[]> {
+  const results: (string | null)[] = new Array(imageUrls.length).fill(null)
+  const pathsToSign: string[] = []
+  const indexByPath = new Map<string, number[]>()
+
+  for (let i = 0; i < imageUrls.length; i++) {
+    const raw = imageUrls[i]?.trim() ?? ''
+    if (!raw) {
+      results[i] = null
+      continue
+    }
+    const path = extractDocumentsPathFromUrl(raw)
+    if (!path) {
+      results[i] = raw
+      continue
+    }
+    pathsToSign.push(path)
+    const indices = indexByPath.get(path) ?? []
+    indices.push(i)
+    indexByPath.set(path, indices)
+  }
+
+  if (pathsToSign.length === 0) return results
+
+  const signedByPath = await batchGetCachedSignedUrls(
+    'documents',
+    pathsToSign,
+    POST_IMAGE_SIGNED_URL_TTL_SEC,
+    async (path) => {
+      const { data, error } = await supabaseAdmin.storage
+        .from('documents')
+        .createSignedUrl(path, POST_IMAGE_SIGNED_URL_TTL_SEC)
+      if (error || !data?.signedUrl) return null
+      return data.signedUrl
+    },
+  )
+
+  for (const [path, indices] of indexByPath) {
+    const signed = signedByPath.get(path) ?? ''
+    for (const idx of indices) {
+      results[idx] = signed
+    }
+  }
+
+  return results
 }

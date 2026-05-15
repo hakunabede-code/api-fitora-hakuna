@@ -1,0 +1,219 @@
+import type { NotificationType } from '@prisma/client'
+import { db } from '../repositories/base.repository.js'
+import { supabase } from '../config/supabase.js'
+import { REALTIME_EVENTS } from '../constants/realtime-events.js'
+import { resolvePublicWebBaseForEmailLinks } from '../helpers/frontendOrigin.js'
+import logger from '../config/logger.js'
+import { sendWebPushToUser } from './push/push.service.js'
+
+const actorSelect = { userId: true, username: true, name: true } as const
+
+export type NotificationDto = {
+  id: string
+  type: 'like' | 'comment' | 'follow' | 'message'
+  title: string
+  body: string
+  read: boolean
+  createdAt: string
+  postId: string | null
+  commentId: string | null
+  roomId: string | null
+  actorUserId: string | null
+  actorUsername: string | null
+  actorName: string | null
+}
+
+function mapTypeToClient(type: NotificationType): NotificationDto['type'] {
+  switch (type) {
+    case 'LIKE':
+      return 'like'
+    case 'COMMENT':
+      return 'comment'
+    case 'FOLLOW':
+      return 'follow'
+    case 'MESSAGE':
+      return 'message'
+    default:
+      return 'like'
+  }
+}
+
+function mapTypeToRealtimeEvent(type: NotificationType): string | null {
+  switch (type) {
+    case 'LIKE':
+      return REALTIME_EVENTS.NOTIF_LIKE
+    case 'COMMENT':
+      return REALTIME_EVENTS.NOTIF_COMMENT
+    case 'FOLLOW':
+      return REALTIME_EVENTS.NOTIF_FOLLOW
+    case 'MESSAGE':
+      return REALTIME_EVENTS.NOTIF_MESSAGE
+    default:
+      return null
+  }
+}
+
+export function actorDisplayLabel(user: {
+  username?: string | null
+  name?: string | null
+}): string {
+  const u = user.username?.trim()
+  if (u) return u
+  const n = user.name?.trim()
+  if (n) return n
+  return 'Someone'
+}
+
+function serializeNotification(row: {
+  id: string
+  type: NotificationType
+  title: string
+  body: string
+  read: boolean
+  createdAt: Date
+  postId: string | null
+  commentId: string | null
+  roomId: string | null
+  actorUserId: string | null
+  actor: { username: string | null; name: string | null } | null
+}): NotificationDto {
+  return {
+    id: row.id,
+    type: mapTypeToClient(row.type),
+    title: row.title,
+    body: row.body,
+    read: row.read,
+    createdAt: row.createdAt.toISOString(),
+    postId: row.postId,
+    commentId: row.commentId,
+    roomId: row.roomId,
+    actorUserId: row.actorUserId,
+    actorUsername: row.actor?.username ?? null,
+    actorName: row.actor?.name ?? null,
+  }
+}
+
+export function notificationTargetUrl(dto: NotificationDto): string {
+  const base = resolvePublicWebBaseForEmailLinks()
+  if (dto.roomId) return `${base}/chat/${encodeURIComponent(dto.roomId)}`
+  if (dto.postId) return `${base}/feed`
+  if (dto.type === 'follow' && dto.actorUsername?.trim()) {
+    return `${base}/profile/${encodeURIComponent(dto.actorUsername.trim())}`
+  }
+  return `${base}/notifications`
+}
+
+async function safeBroadcastUserEvent(
+  userId: string,
+  event: string,
+  payload: unknown,
+): Promise<void> {
+  try {
+    await supabase.channel(`user-events:${userId}`).send({
+      type: 'broadcast',
+      event,
+      payload,
+    })
+  } catch {
+    // Realtime failures must not break writes.
+  }
+}
+
+export type EmitNotificationInput = {
+  recipientUserId: string
+  actorUserId?: string | null
+  type: NotificationType
+  title: string
+  body: string
+  postId?: string | null
+  commentId?: string | null
+  roomId?: string | null
+  /** Default true — set false to skip web push (e.g. bulk/system). */
+  sendPush?: boolean
+}
+
+/**
+ * Persist notification, fan out realtime for open clients, optional web push.
+ */
+export async function emitNotification(input: EmitNotificationInput) {
+  const { recipientUserId, actorUserId, type, title, body, postId, commentId, roomId, sendPush } =
+    input
+
+  if (actorUserId && actorUserId === recipientUserId) return null
+
+  const row = await db.notification.create({
+    data: {
+      userId: recipientUserId,
+      actorUserId: actorUserId ?? null,
+      type,
+      title,
+      body,
+      postId: postId ?? null,
+      commentId: commentId ?? null,
+      roomId: roomId ?? null,
+    },
+    include: { actor: { select: actorSelect } },
+  })
+
+  const dto = serializeNotification(row)
+  const event = mapTypeToRealtimeEvent(type)
+  if (event) {
+    await safeBroadcastUserEvent(recipientUserId, event, dto)
+  }
+
+  if (sendPush !== false) {
+    void sendWebPushToUser(recipientUserId, {
+      title: dto.title,
+      body: dto.body,
+      url: notificationTargetUrl(dto),
+      icon: '/fitora-icon-nobg.png',
+    }).catch((err) => {
+      logger.warn({ err, recipientUserId, type }, 'notification web push failed')
+    })
+  }
+
+  return dto
+}
+
+export async function listNotifications(
+  userId: string,
+  opts: { unreadOnly?: boolean; limit?: number },
+) {
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100)
+  // Avoid N+1: single findMany with actor include (notifications list is not Redis-cached).
+  const rows = await db.notification.findMany({
+    where: {
+      userId,
+      ...(opts.unreadOnly ? { read: false } : {}),
+    },
+    orderBy: { createdAt: 'desc' },
+    take: limit,
+    include: { actor: { select: actorSelect } },
+  })
+  return rows.map(serializeNotification)
+}
+
+export async function markNotificationRead(userId: string, notificationId: string) {
+  const res = await db.notification.updateMany({
+    where: { id: notificationId, userId },
+    data: { read: true },
+  })
+  return res.count > 0
+}
+
+export async function markAllNotificationsRead(userId: string) {
+  const res = await db.notification.updateMany({
+    where: { userId, read: false },
+    data: { read: true },
+  })
+  return res.count
+}
+
+export async function clearAllNotifications(userId: string) {
+  const res = await db.notification.deleteMany({ where: { userId } })
+  return res.count
+}
+
+export async function countUnreadNotifications(userId: string) {
+  return db.notification.count({ where: { userId, read: false } })
+}

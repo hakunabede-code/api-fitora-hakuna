@@ -3,8 +3,7 @@ import { Prisma } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import { env } from '../config/env.js'
-import { CACHE_PREFIX, getCached, setCached } from '../helpers/cache.js'
-import logger from '../config/logger.js'
+import { CACHE_PREFIX, cacheGet, cacheSet, type CachedResult } from '../helpers/cache.js'
 
 export type LeaderboardPeriod = 'week' | 'month' | 'all'
 export type LeaderboardMetric = 'distance' | 'calories'
@@ -53,27 +52,21 @@ export async function getLeaderboard(
   limit: number,
   viewerUserId: string,
   viewerType: UserType,
-) {
+): Promise<CachedResult<Awaited<ReturnType<typeof getLeaderboardUncached>>>> {
   if (viewerType !== 'ATHLETE' && viewerType !== 'ADMIN' && viewerType !== 'SUPER_ADMIN') {
     throw new AppError('Forbidden', 403, 'FORBIDDEN_403')
   }
 
   const { start, end } = rangeForPeriod(period)
   const cacheKey = `${CACHE_PREFIX}leaderboard:${period}:${metric}:${limit}:${viewerUserId}:${start.toISOString()}`
-  try {
-    const hit = await getCached<Awaited<ReturnType<typeof getLeaderboardUncached>>>(cacheKey)
-    if (hit != null) return hit
-  } catch (e) {
-    logger.warn({ err: (e as Error).message }, 'Redis leaderboard cache get failed (fail-open)')
+  const hit = await cacheGet<Awaited<ReturnType<typeof getLeaderboardUncached>>>(cacheKey)
+  if (hit != null) {
+    return { data: hit, cache: 'HIT' }
   }
 
   const data = await getLeaderboardUncached(period, metric, limit, viewerUserId, start, end)
-  try {
-    await setCached(cacheKey, data, env.CACHE_LEADERBOARD_TTL_SEC)
-  } catch (e) {
-    logger.warn({ err: (e as Error).message }, 'Redis leaderboard cache set failed')
-  }
-  return data
+  await cacheSet(cacheKey, data, env.CACHE_LEADERBOARD_TTL_SEC)
+  return { data, cache: 'MISS' }
 }
 
 async function getLeaderboardUncached(

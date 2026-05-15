@@ -3,6 +3,7 @@ import type { AppEnv } from '../types/context.js'
 import { response } from '../helpers/response.js'
 import { buildPagination } from '../helpers/pagination.js'
 import * as postsService from '../services/posts.service.js'
+import { setCacheHeader } from '../helpers/cacheHeader.js'
 
 export const listPosts = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
@@ -12,7 +13,8 @@ export const listPosts = async (c: Context<AppEnv>): Promise<Response> => {
     feed: 'all' | 'following'
     cursor?: string
   }
-  const { items, total, hasNext, nextCursor } = await postsService.listPosts(q, user.userId)
+  const { items, total, hasNext, nextCursor, cache } = await postsService.listPosts(q, user.userId)
+  setCacheHeader(c, cache)
   if (q.cursor?.trim()) {
     return response(c, 200, 'Posts retrieved successfully', items, null, [], {
       limit: q.limit,

@@ -1,11 +1,26 @@
 import { Prisma, type UserType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
-import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
+import {
+  invalidateAllEntityReadCaches,
+  invalidateFeedAfterPostWrite,
+} from './cacheInvalidation.service.js'
+import {
+  CACHE_PREFIX,
+  cacheGet,
+  cacheSet,
+  stableHash,
+  type CacheStatus,
+} from '../helpers/cache.js'
+import { env } from '../config/env.js'
 import { encodePostCursor, decodePostCursor } from '../helpers/feedCursor.js'
 import { profilePictureDocs } from './auth/userPayload.js'
 import { listFollowingIds } from './follows.service.js'
-import { normalizeIncomingPostImageUrl, resolvePostImageUrl } from './postImageUrl.service.js'
+import {
+  batchResolvePostImageUrls,
+  normalizeIncomingPostImageUrl,
+  resolvePostImageUrl,
+} from './postImageUrl.service.js'
 import {
   feedListActivitySelect,
   serializeActivityForFeedList,
@@ -13,6 +28,7 @@ import {
 } from './feedSerialization.js'
 import { supabase } from '../config/supabase.js'
 import { REALTIME_EVENTS } from '../constants/realtime-events.js'
+import { actorDisplayLabel, emitNotification } from './notifications.service.js'
 
 const feedUserSelect = {
   userId: true,
@@ -129,12 +145,77 @@ function buildPostVisibilityWhere(viewerUserId: string): Prisma.PostWhereInput {
   }
 }
 
+type FeedPostRow = {
+  likes: { id: string }[]
+  saves: { id: string }[]
+  imageUrl: string | null
+  userId: string
+  user: Parameters<typeof toPostAuthorUser>[0]
+  activity: Parameters<typeof serializeActivityForFeedList>[0]
+} & Record<string, unknown>
+
+type FeedListPayload = {
+  items: Awaited<ReturnType<typeof mapFeedPostRows>>
+  total: number
+  hasNext: boolean
+  nextCursor: string | null
+}
+
+function buildFeedCacheKey(
+  viewerUserId: string,
+  feed: 'all' | 'following',
+  query: { page: number; limit: number; cursor?: string },
+  limit: number,
+): string {
+  const trimmedCursor = query.cursor?.trim()
+  if (trimmedCursor) {
+    return `${CACHE_PREFIX}feed:${viewerUserId}:${feed}:cursor:${stableHash(trimmedCursor)}:limit:${limit}`
+  }
+  return `${CACHE_PREFIX}feed:${viewerUserId}:${feed}:page:${query.page}:limit:${limit}`
+}
+
+// Avoid N+1: batch-resolve signed image URLs for feed rows.
+async function mapFeedPostRows(
+  rows: FeedPostRow[],
+  viewerUserId: string,
+  followingSet: Set<string>,
+) {
+  const imageUrls = await batchResolvePostImageUrls(rows.map((r) => r.imageUrl))
+  return rows.map(({ likes, saves, ...row }, idx) => ({
+    ...row,
+    user: toPostAuthorUser(row.user),
+    activity: serializeActivityForFeedList(row.activity),
+    imageUrl: imageUrls[idx] ?? null,
+    likedByMe: likes.length > 0,
+    repostedByMe: saves.length > 0,
+    viewerFollowsAuthor:
+      row.userId !== viewerUserId && followingSet.has(row.userId),
+  }))
+}
+
 export async function listPosts(
   query: { page: number; limit: number; feed?: 'all' | 'following'; cursor?: string },
   viewerUserId: string,
-) {
+): Promise<FeedListPayload & { cache: CacheStatus }> {
   const limit = Math.min(Math.max(query.limit, 1), 50)
   const feed = query.feed ?? 'all'
+  const cacheKey = buildFeedCacheKey(viewerUserId, feed, query, limit)
+  const hit = await cacheGet<FeedListPayload>(cacheKey)
+  if (hit != null) {
+    return { ...hit, cache: 'HIT' }
+  }
+
+  const result = await listPostsUncached(query, viewerUserId, limit, feed)
+  await cacheSet(cacheKey, result, env.CACHE_FEED_TTL_SEC)
+  return { ...result, cache: 'MISS' }
+}
+
+async function listPostsUncached(
+  query: { page: number; limit: number; feed?: 'all' | 'following'; cursor?: string },
+  viewerUserId: string,
+  limit: number,
+  feed: 'all' | 'following',
+): Promise<FeedListPayload> {
   const followingIds = await listFollowingIds(viewerUserId)
   const followingSet = new Set(followingIds)
   const visibilityWhere = buildPostVisibilityWhere(viewerUserId)
@@ -209,24 +290,13 @@ export async function listPosts(
     })
 
     const hasNext = rows.length > limit
-    const slice = rows.slice(0, limit)
-    const items = await Promise.all(
-      slice.map(async ({ likes, saves, ...row }) => ({
-        ...row,
-        user: toPostAuthorUser(row.user),
-        activity: serializeActivityForFeedList(row.activity),
-        imageUrl: await resolvePostImageUrl(row.imageUrl),
-        likedByMe: likes.length > 0,
-        repostedByMe: saves.length > 0,
-        viewerFollowsAuthor:
-          row.userId !== viewerUserId && followingSet.has(row.userId),
-      })),
-    )
+    const slice = rows.slice(0, limit) as FeedPostRow[]
+    const items = await mapFeedPostRows(slice, viewerUserId, followingSet)
 
     const tail = slice[slice.length - 1]
     const nextCursor =
       hasNext && tail
-        ? encodePostCursor({ createdAt: tail.createdAt, id: tail.id })
+        ? encodePostCursor({ createdAt: tail.createdAt as Date, id: tail.id as string })
         : null
 
     return { items, total: 0, hasNext, nextCursor }
@@ -260,18 +330,7 @@ export async function listPosts(
     db.post.count({ where }),
   ])
 
-  const items = await Promise.all(
-    rows.map(async ({ likes, saves, ...row }) => ({
-      ...row,
-      user: toPostAuthorUser(row.user),
-      activity: serializeActivityForFeedList(row.activity),
-      imageUrl: await resolvePostImageUrl(row.imageUrl),
-      likedByMe: likes.length > 0,
-      repostedByMe: saves.length > 0,
-      viewerFollowsAuthor:
-        row.userId !== viewerUserId && followingSet.has(row.userId),
-    })),
-  )
+  const items = await mapFeedPostRows(rows as FeedPostRow[], viewerUserId, followingSet)
 
   const tail = rows[rows.length - 1]
   const hasAnotherPage = skip + rows.length < total
@@ -326,19 +385,21 @@ export async function listSavedPosts(
     }),
   ])
 
-  const items = await Promise.all(rows.map(async ({ post }) => {
+  const posts = rows.map(({ post }) => post)
+  const imageUrls = await batchResolvePostImageUrls(posts.map((p) => p.imageUrl))
+  const items = posts.map((post, idx) => {
     const { likes, ...row } = post
     return {
       ...row,
       user: toPostAuthorUser(row.user),
       activity: serializeActivityForFeedList(row.activity),
-      imageUrl: await resolvePostImageUrl(row.imageUrl),
+      imageUrl: imageUrls[idx] ?? null,
       likedByMe: likes.length > 0,
       repostedByMe: true,
       viewerFollowsAuthor:
         row.userId !== viewerUserId && followingSet.has(row.userId),
     }
-  }))
+  })
   return { items, total }
 }
 
@@ -385,19 +446,21 @@ export async function listLikedPosts(
   ])
 
   const followingSet = new Set(followingIds)
-  const items = await Promise.all(rows.map(async ({ post }) => {
+  const posts = rows.map(({ post }) => post)
+  const imageUrls = await batchResolvePostImageUrls(posts.map((p) => p.imageUrl))
+  const items = posts.map((post, idx) => {
     const { saves, ...row } = post
     return {
       ...row,
       user: toPostAuthorUser(row.user),
       activity: serializeActivityForFeedList(row.activity),
-      imageUrl: await resolvePostImageUrl(row.imageUrl),
+      imageUrl: imageUrls[idx] ?? null,
       likedByMe: true,
       repostedByMe: saves.length > 0,
       viewerFollowsAuthor:
         row.userId !== viewerUserId && followingSet.has(row.userId),
     }
-  }))
+  })
   return { items, total }
 }
 
@@ -468,7 +531,7 @@ export async function createPost(
     }
     throw error
   }
-  await invalidateAllEntityReadCaches()
+  await invalidateFeedAfterPostWrite(userId, row.visibility)
   return {
     ...row,
     user: toPostAuthorUser(row.user),
@@ -584,7 +647,7 @@ export async function updatePost(
       _count: { select: { likes: true, comments: true, saves: true } },
     },
   })
-  await invalidateAllEntityReadCaches()
+  await invalidateFeedAfterPostWrite(existing.userId, row.visibility)
   const { likes, saves, ...rest } = row
   return {
     ...rest,
@@ -606,7 +669,7 @@ export async function deletePost(id: string, actorUserId: string, actorType: Use
     throw new AppError('Forbidden', 403, 'FORBIDDEN_403')
   }
   await db.post.delete({ where: { id } })
-  await invalidateAllEntityReadCaches()
+  await invalidateFeedAfterPostWrite(existing.userId, existing.visibility)
 }
 
 export async function addComment(postId: string, userId: string, content: string) {
@@ -633,14 +696,16 @@ export async function addComment(postId: string, userId: string, content: string
     select: { userId: true },
   })
   if (postOwner?.userId && postOwner.userId !== userId) {
-    await safeBroadcast(`user-events:${postOwner.userId}`, REALTIME_EVENTS.NOTIF_COMMENT, {
+    const actor = actorDisplayLabel(row.user)
+    const preview = row.content.replace(/\s+/g, ' ').trim()
+    void emitNotification({
+      recipientUserId: postOwner.userId,
+      actorUserId: userId,
+      type: 'COMMENT',
+      title: `${actor} commented on your post`,
+      body: preview.length > 120 ? `${preview.slice(0, 119)}…` : preview || 'New comment on your post.',
       postId,
       commentId: row.id,
-      actorUserId: userId,
-      actorUsername: row.user.username,
-      actorName: row.user.name,
-      content: row.content,
-      createdAt: row.createdAt.toISOString(),
     })
   }
   return { ...row, user: toPostAuthorUser(row.user) }
@@ -757,16 +822,18 @@ export async function toggleLike(postId: string, userId: string) {
   await invalidateAllEntityReadCaches()
   await broadcastPostEngagement(postId)
   if (postOwner?.userId && postOwner.userId !== userId) {
-    const actor = await db.user.findUnique({
+    const actorRow = await db.user.findUnique({
       where: { userId },
       select: { username: true, name: true },
     })
-    await safeBroadcast(`user-events:${postOwner.userId}`, REALTIME_EVENTS.NOTIF_LIKE, {
-      postId,
+    const actor = actorDisplayLabel(actorRow ?? {})
+    void emitNotification({
+      recipientUserId: postOwner.userId,
       actorUserId: userId,
-      actorUsername: actor?.username ?? null,
-      actorName: actor?.name ?? null,
-      createdAt: new Date().toISOString(),
+      type: 'LIKE',
+      title: `${actor} liked your post`,
+      body: 'New activity on your feed post.',
+      postId,
     })
   }
   return { liked: true }

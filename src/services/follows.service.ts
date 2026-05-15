@@ -2,14 +2,16 @@ import { Prisma } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import { env } from '../config/env.js'
-import { CACHE_PREFIX, getCached, setCached } from '../helpers/cache.js'
+import { CACHE_PREFIX, cacheGet, cacheSet, type CachedResult } from '../helpers/cache.js'
 import logger from '../config/logger.js'
-import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
+import {
+  invalidateFeedCachesForUsers,
+  invalidateFollowDiscoveryCaches,
+} from './cacheInvalidation.service.js'
 import { profilePictureDocs } from './auth/userPayload.js'
-import { resolvePostImageUrl } from './postImageUrl.service.js'
+import { batchResolvePostImageUrls } from './postImageUrl.service.js'
 import { feedListActivitySelect, serializeActivityForFeedList, toPostAuthorUser } from './feedSerialization.js'
-import { supabase } from '../config/supabase.js'
-import { REALTIME_EVENTS } from '../constants/realtime-events.js'
+import { actorDisplayLabel, emitNotification } from './notifications.service.js'
 
 const publicUserSelect = {
   userId: true,
@@ -60,25 +62,23 @@ export async function followUser(followerId: string, targetUserId: string) {
     }
     throw e
   }
-  await invalidateAllEntityReadCaches()
-  const actor = await db.user.findUnique({
+  await Promise.allSettled([
+    invalidateFollowDiscoveryCaches(followerId),
+    invalidateFollowDiscoveryCaches(targetUserId),
+    invalidateFeedCachesForUsers([followerId, targetUserId]),
+  ])
+  const actorRow = await db.user.findUnique({
     where: { userId: followerId },
     select: { username: true, name: true },
   })
-  try {
-    await supabase.channel(`user-events:${targetUserId}`).send({
-      type: 'broadcast',
-      event: REALTIME_EVENTS.NOTIF_FOLLOW,
-      payload: {
-        actorUserId: followerId,
-        actorUsername: actor?.username ?? null,
-        actorName: actor?.name ?? null,
-        createdAt: new Date().toISOString(),
-      },
-    })
-  } catch {
-    // Ignore realtime failures for follow action.
-  }
+  const actor = actorDisplayLabel(actorRow ?? {})
+  void emitNotification({
+    recipientUserId: targetUserId,
+    actorUserId: followerId,
+    type: 'FOLLOW',
+    title: `${actor} started following you`,
+    body: 'Say hi and swap routines.',
+  })
   return { status: 'created' as const }
 }
 
@@ -86,7 +86,11 @@ export async function unfollowUser(followerId: string, targetUserId: string) {
   const res = await db.follow.deleteMany({
     where: { followerId, followingId: targetUserId },
   })
-  await invalidateAllEntityReadCaches()
+  await Promise.allSettled([
+    invalidateFollowDiscoveryCaches(followerId),
+    invalidateFollowDiscoveryCaches(targetUserId),
+    invalidateFeedCachesForUsers([followerId, targetUserId]),
+  ])
   return { removed: res.count > 0 }
 }
 
@@ -176,24 +180,22 @@ export async function listFollowing(
   return { items: rows.map((r) => r.following), total }
 }
 
-export async function getSuggestions(viewerId: string, limit: number) {
+export async function getSuggestions(
+  viewerId: string,
+  limit: number,
+): Promise<CachedResult<Awaited<ReturnType<typeof getSuggestionsUncached>>>> {
   const cacheKey = `${CACHE_PREFIX}follow-suggestions:${viewerId}:${limit}`
-  try {
-    const hit = await getCached<Awaited<ReturnType<typeof getSuggestionsUncached>>>(cacheKey)
-    if (hit != null) return hit
-  } catch (e) {
-    logger.warn({ err: (e as Error).message }, 'Redis follow-suggestions cache get failed (fail-open)')
+  const hit = await cacheGet<Awaited<ReturnType<typeof getSuggestionsUncached>>>(cacheKey)
+  if (hit != null) {
+    return { data: hit, cache: 'HIT' }
   }
 
   const users = await getSuggestionsUncached(viewerId, limit)
-  try {
-    await setCached(cacheKey, users, env.CACHE_FOLLOW_SUGGESTIONS_TTL_SEC)
-  } catch (e) {
-    logger.warn({ err: (e as Error).message }, 'Redis follow-suggestions cache set failed')
-  }
-  return users
+  await cacheSet(cacheKey, users, env.CACHE_FOLLOW_SUGGESTIONS_TTL_SEC)
+  return { data: users, cache: 'MISS' }
 }
 
+/** Avoid N+1: one exclude list + one user findMany (not per-candidate queries). */
 async function getSuggestionsUncached(viewerId: string, limit: number) {
   const existing = await db.follow.findMany({
     where: { followerId: viewerId },
@@ -221,7 +223,7 @@ export async function listExplorePeople(
 ) {
   const cacheKey = `${CACHE_PREFIX}explore-people:${viewerId}:${query.page}:${query.limit}`
   try {
-    const hit = await getCached<Awaited<ReturnType<typeof listExplorePeopleUncached>>>(cacheKey)
+    const hit = await cacheGet<Awaited<ReturnType<typeof listExplorePeopleUncached>>>(cacheKey)
     if (hit != null) return hit
   } catch (e) {
     logger.warn({ err: (e as Error).message }, 'Redis explore-people cache get failed (fail-open)')
@@ -229,7 +231,7 @@ export async function listExplorePeople(
 
   const data = await listExplorePeopleUncached(viewerId, query)
   try {
-    await setCached(cacheKey, data, env.CACHE_EXPLORE_PEOPLE_TTL_SEC)
+    await cacheSet(cacheKey, data, env.CACHE_EXPLORE_PEOPLE_TTL_SEC)
   } catch (e) {
     logger.warn({ err: (e as Error).message }, 'Redis explore-people cache set failed')
   }
@@ -335,31 +337,30 @@ export async function listPublicPostsByUsername(
         },
       }),
     ])
-    const items = await Promise.all(
-      rows.map(async (row) => {
-        const likedByMe = Array.isArray((row as { likes?: { id: string }[] }).likes)
-          ? (((row as { likes?: { id: string }[] }).likes?.length ?? 0) > 0)
-          : false
-        const repostedByMe = Array.isArray((row as { saves?: { id: string }[] }).saves)
-          ? (((row as { saves?: { id: string }[] }).saves?.length ?? 0) > 0)
-          : false
-        const { likes: _likes, saves: _saves, ...rest } = row as typeof row & {
-          likes?: { id: string }[]
-          saves?: { id: string }[]
-        }
-        void _likes
-        void _saves
-        return {
-          ...rest,
-          user: toPostAuthorUser(rest.user),
-          activity: serializeActivityForFeedList(rest.activity),
-          imageUrl: await resolvePostImageUrl(rest.imageUrl),
-          likedByMe,
-          repostedByMe,
-          viewerFollowsAuthor: false,
-        }
-      }),
-    )
+    const imageUrls = await batchResolvePostImageUrls(rows.map((row) => row.imageUrl))
+    const items = rows.map((row, idx) => {
+      const likedByMe = Array.isArray((row as { likes?: { id: string }[] }).likes)
+        ? (((row as { likes?: { id: string }[] }).likes?.length ?? 0) > 0)
+        : false
+      const repostedByMe = Array.isArray((row as { saves?: { id: string }[] }).saves)
+        ? (((row as { saves?: { id: string }[] }).saves?.length ?? 0) > 0)
+        : false
+      const { likes: _likes, saves: _saves, ...rest } = row as typeof row & {
+        likes?: { id: string }[]
+        saves?: { id: string }[]
+      }
+      void _likes
+      void _saves
+      return {
+        ...rest,
+        user: toPostAuthorUser(rest.user),
+        activity: serializeActivityForFeedList(rest.activity),
+        imageUrl: imageUrls[idx] ?? null,
+        likedByMe,
+        repostedByMe,
+        viewerFollowsAuthor: false,
+      }
+    })
     return { items, total }
   }
 
@@ -438,30 +439,29 @@ export async function listPublicPostsByUsername(
       },
     }),
   ])
-  const items = await Promise.all(
-    rows.map(async (row) => {
-      const likedByMe = includeLikesAndSaves && Array.isArray((row as { likes?: { id: string }[] }).likes)
-        ? (((row as { likes?: { id: string }[] }).likes?.length ?? 0) > 0)
-        : false
-      const repostedByMe = includeLikesAndSaves && Array.isArray((row as { saves?: { id: string }[] }).saves)
-        ? (((row as { saves?: { id: string }[] }).saves?.length ?? 0) > 0)
-        : false
-      const { likes: _likes, saves: _saves, ...rest } = row as typeof row & {
-        likes?: { id: string }[]
-        saves?: { id: string }[]
-      }
-      void _likes
-      void _saves
-      return {
-        ...rest,
-        user: toPostAuthorUser(rest.user),
-        activity: serializeActivityForFeedList(rest.activity),
-        imageUrl: await resolvePostImageUrl(rest.imageUrl),
-        likedByMe,
-        repostedByMe,
-        viewerFollowsAuthor: false,
-      }
-    }),
-  )
+  const imageUrls = await batchResolvePostImageUrls(rows.map((row) => row.imageUrl))
+  const items = rows.map((row, idx) => {
+    const likedByMe = includeLikesAndSaves && Array.isArray((row as { likes?: { id: string }[] }).likes)
+      ? (((row as { likes?: { id: string }[] }).likes?.length ?? 0) > 0)
+      : false
+    const repostedByMe = includeLikesAndSaves && Array.isArray((row as { saves?: { id: string }[] }).saves)
+      ? (((row as { saves?: { id: string }[] }).saves?.length ?? 0) > 0)
+      : false
+    const { likes: _likes, saves: _saves, ...rest } = row as typeof row & {
+      likes?: { id: string }[]
+      saves?: { id: string }[]
+    }
+    void _likes
+    void _saves
+    return {
+      ...rest,
+      user: toPostAuthorUser(rest.user),
+      activity: serializeActivityForFeedList(rest.activity),
+      imageUrl: imageUrls[idx] ?? null,
+      likedByMe,
+      repostedByMe,
+      viewerFollowsAuthor: false,
+    }
+  })
   return { items, total }
 }

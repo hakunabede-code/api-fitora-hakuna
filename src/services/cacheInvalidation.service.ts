@@ -1,15 +1,70 @@
-import { CACHE_PREFIX, invalidatePattern } from '../helpers/cache.js'
+import { CACHE_PREFIX, cacheDelPattern } from '../helpers/cache.js'
+import { db } from '../repositories/base.repository.js'
+import logger from '../config/logger.js'
 
-/** After CUD that affects dashboard stats, leaderboard, weekly aggregates, or other cached reads. */
-export async function invalidateStatsCaches(): Promise<void> {
+export async function invalidateLeaderboardCaches(): Promise<void> {
+  await cacheDelPattern(`${CACHE_PREFIX}leaderboard:*`)
+}
+
+export async function invalidateWeeklyStatsCaches(userId?: string): Promise<void> {
+  if (userId) {
+    await cacheDelPattern(`${CACHE_PREFIX}weekly-stats:${userId}:*`)
+    return
+  }
+  await cacheDelPattern(`${CACHE_PREFIX}weekly-stats:*`)
+}
+
+export async function invalidateFeedCachesForUsers(userIds: string[]): Promise<void> {
+  const unique = [...new Set(userIds.filter(Boolean))]
+  if (unique.length === 0) return
+  await Promise.allSettled(
+    unique.map((uid) => cacheDelPattern(`${CACHE_PREFIX}feed:${uid}:*`)),
+  )
+}
+
+/** Invalidate all users' public feed timeline caches (`feed:all`). */
+export async function invalidatePublicFeedCaches(): Promise<void> {
+  await cacheDelPattern(`${CACHE_PREFIX}feed:*:all:*`)
+}
+
+export async function invalidateFollowDiscoveryCaches(userId: string): Promise<void> {
   await Promise.allSettled([
-    invalidatePattern(`${CACHE_PREFIX}stats:*`),
-    invalidatePattern(`${CACHE_PREFIX}leaderboard:*`),
-    invalidatePattern(`${CACHE_PREFIX}weekly-stats:*`),
-    invalidatePattern(`${CACHE_PREFIX}follow-suggestions:*`),
-    invalidatePattern(`${CACHE_PREFIX}explore-people:*`),
+    cacheDelPattern(`${CACHE_PREFIX}follow-suggestions:${userId}:*`),
+    cacheDelPattern(`${CACHE_PREFIX}explore-people:${userId}:*`),
   ])
 }
 
-/** @deprecated Use `invalidateStatsCaches` — kept as alias for existing call sites. */
-export const invalidateAllEntityReadCaches = invalidateStatsCaches
+export async function invalidateFeedAfterPostWrite(
+  authorUserId: string,
+  visibility: 'PUBLIC' | 'FRIENDS' | 'PRIVATE',
+): Promise<void> {
+  try {
+    const followerRows = await db.follow.findMany({
+      where: { followingId: authorUserId },
+      select: { followerId: true },
+    })
+    const userIds = [authorUserId, ...followerRows.map((r) => r.followerId)]
+    await invalidateFeedCachesForUsers(userIds)
+    if (visibility === 'PUBLIC') {
+      await invalidatePublicFeedCaches()
+    }
+  } catch (e) {
+    logger.warn({ err: (e as Error).message, authorUserId }, 'Feed cache invalidation failed (fail-open)')
+  }
+}
+
+export async function invalidateStatsCaches(): Promise<void> {
+  await Promise.allSettled([
+    cacheDelPattern(`${CACHE_PREFIX}stats:*`),
+    invalidateLeaderboardCaches(),
+    invalidateWeeklyStatsCaches(),
+    cacheDelPattern(`${CACHE_PREFIX}follow-suggestions:*`),
+    cacheDelPattern(`${CACHE_PREFIX}explore-people:*`),
+    cacheDelPattern(`${CACHE_PREFIX}feed:*`),
+  ])
+}
+
+/** Broad invalidation for post engagement, documents, etc. */
+export async function invalidateAllEntityReadCaches(): Promise<void> {
+  await invalidateStatsCaches()
+}

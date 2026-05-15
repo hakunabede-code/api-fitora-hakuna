@@ -5,16 +5,22 @@ import * as messagesService from '../services/messages.service.js'
 
 export const listMessages = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
-  const q = c.get('validatedQuery') as { roomId: string; limit: number }
-  const items = await messagesService.listMessages(user.userId, q.roomId, q.limit)
-  return response(c, 200, 'Messages retrieved successfully', items)
+  const q = c.get('validatedQuery') as { roomId: string; limit: number; before?: string }
+  const { items, hasMore } = await messagesService.listMessages(
+    user.userId,
+    q.roomId,
+    q.limit,
+    q.before,
+  )
+  return response(c, 200, 'Messages retrieved successfully', { items, hasMore })
 }
 
 export const createMessage = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const body = c.get('validatedBody') as {
     roomId: string
-    content: string
+    content?: string
+    imageUrl?: string
     clientMessageId?: string
     replyToMessageId?: string
   }
@@ -24,8 +30,24 @@ export const createMessage = async (c: Context<AppEnv>): Promise<Response> => {
     body.content,
     body.clientMessageId,
     body.replyToMessageId,
+    body.imageUrl,
   )
   return response(c, 201, 'Message sent', row)
+}
+
+export const uploadChatImage = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const params = c.get('validatedParams') as { roomId: string }
+  const file = c.get('uploadedFile')
+  const row = await messagesService.uploadChatImage(user.userId, params.roomId, file)
+  return response(c, 200, 'Image uploaded', row)
+}
+
+export const getRoomReadStatus = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const params = c.get('validatedParams') as { roomId: string }
+  const row = await messagesService.getRoomReadStatus(user.userId, params.roomId)
+  return response(c, 200, 'Read status retrieved', row)
 }
 
 export const unsendMessage = async (c: Context<AppEnv>): Promise<Response> => {

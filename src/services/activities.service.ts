@@ -2,10 +2,31 @@ import { Prisma } from '@prisma/client'
 import type { UserType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
-import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
+import {
+  invalidateLeaderboardCaches,
+  invalidateWeeklyStatsCaches,
+} from './cacheInvalidation.service.js'
+import { startOfWeekUTC, upsertWeeklyStatsFromActivities } from './weeklyStats.service.js'
+import logger from '../config/logger.js'
 
 function canManageAll(userType: UserType) {
   return userType === 'ADMIN' || userType === 'SUPER_ADMIN'
+}
+
+async function syncActivityDerivedStats(userId: string, startedAt: Date): Promise<void> {
+  const weekStart = startOfWeekUTC(startedAt)
+  try {
+    await upsertWeeklyStatsFromActivities(userId, weekStart)
+  } catch (e) {
+    logger.warn({ err: (e as Error).message, userId }, 'Weekly stats upsert from activity failed')
+  }
+}
+
+async function invalidateActivityReadCaches(userId: string): Promise<void> {
+  await Promise.allSettled([
+    invalidateLeaderboardCaches(),
+    invalidateWeeklyStatsCaches(userId),
+  ])
 }
 
 function activityListSelect(withUser: boolean): Prisma.ActivitySelect {
@@ -115,7 +136,8 @@ export async function createActivity(
       user: { select: { userId: true, name: true, type: true } },
     },
   })
-  await invalidateAllEntityReadCaches()
+  await invalidateActivityReadCaches(userId)
+  await syncActivityDerivedStats(userId, data.startedAt)
   return row
 }
 
@@ -180,7 +202,8 @@ export async function updateActivity(
       user: { select: { userId: true, name: true, type: true } },
     },
   })
-  await invalidateAllEntityReadCaches()
+  await invalidateActivityReadCaches(existing.userId)
+  await syncActivityDerivedStats(existing.userId, row.startedAt)
   return row
 }
 
@@ -193,5 +216,6 @@ export async function deleteActivity(id: string, actorUserId: string, actorType:
     throw new AppError('You do not have permission to delete this activity', 403, 'FORBIDDEN_403')
   }
   await db.activity.delete({ where: { id } })
-  await invalidateAllEntityReadCaches()
+  await invalidateActivityReadCaches(existing.userId)
+  await syncActivityDerivedStats(existing.userId, existing.startedAt)
 }
