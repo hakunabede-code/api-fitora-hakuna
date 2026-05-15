@@ -133,12 +133,13 @@ model Profile {
 }
 
 model UserGoal {
-  id               String   @id @default(cuid()) @map("id")
-  userId           String   @unique @map("user_id") @db.Uuid
-  weeklyDistanceKm Float?   @map("weekly_distance_km")
-  dailyCalorieGoal Int?     @map("daily_calorie_goal")
-  createdAt        DateTime @default(now()) @map("created_at")
-  updatedAt        DateTime @updatedAt @map("updated_at")
+  id                    String   @id @default(cuid()) @map("id")
+  userId                String   @unique @map("user_id") @db.Uuid
+  weeklyDistanceKm      Float?   @map("weekly_distance_km")
+  dailyCalorieGoal      Int?     @map("daily_calorie_goal")
+  weeklyActivitiesGoal  Int?     @map("weekly_activities_goal")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [userId], onDelete: Cascade)
 

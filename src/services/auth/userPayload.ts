@@ -106,6 +106,7 @@ export function formatUserResponse(user: AuthUser) {
   const ug = user.userGoal as {
     weeklyDistanceKm: number | null
     dailyCalorieGoal: number | null
+    weeklyActivitiesGoal: number | null
   } | null
   return {
     userId: user.userId,
@@ -131,6 +132,7 @@ export function formatUserResponse(user: AuthUser) {
       ? {
           weeklyDistanceKm: ug.weeklyDistanceKm,
           dailyCalorieGoal: ug.dailyCalorieGoal,
+          weeklyActivitiesGoal: ug.weeklyActivitiesGoal,
         }
       : null,
   }

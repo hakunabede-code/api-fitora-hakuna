@@ -33,6 +33,7 @@ import {
   formatUserResponse,
   userInclude,
 } from './userPayload.js'
+import { REALTIME_EVENTS } from '../../constants/realtime-events.js'
 import { db } from '../../repositories/base.repository.js'
 import { deriveUsernameFromIdentity } from './username.js'
 
@@ -143,7 +144,23 @@ export const updateMe = async (
       throw err
     }
   }
-  return getMe(userId)
+  const fresh = await getMe(userId)
+  if (Object.keys(nextData).length > 0) {
+    try {
+      await supabase.channel(`user-events:${userId}`).send({
+        type: 'broadcast',
+        event: REALTIME_EVENTS.USER_IDENTITY_UPDATED,
+        payload: {
+          username: fresh.username ?? null,
+          name: fresh.name ?? null,
+          profilePictureUrl: fresh.profilePictureUrl ?? null,
+        },
+      })
+    } catch {
+      // Same pattern as follows / posts: realtime must not break profile writes.
+    }
+  }
+  return fresh
 }
 
 export const updateProfile = async (
@@ -163,6 +180,7 @@ export const updateProfile = async (
     bodyWeightKg?: number | string | null
     weeklyDistanceKmGoal?: number | null
     dailyCalorieGoal?: number | null
+    weeklyActivitiesGoal?: number | null
   },
 ) => {
   const bioVal = data.bio === undefined ? undefined : data.bio
@@ -204,19 +222,27 @@ export const updateProfile = async (
     },
   })
 
-  if (data.weeklyDistanceKmGoal !== undefined || data.dailyCalorieGoal !== undefined) {
+  if (
+    data.weeklyDistanceKmGoal !== undefined ||
+    data.dailyCalorieGoal !== undefined ||
+    data.weeklyActivitiesGoal !== undefined
+  ) {
     await db.userGoal.upsert({
       where: { userId },
       create: {
         userId,
         weeklyDistanceKm: data.weeklyDistanceKmGoal ?? null,
         dailyCalorieGoal: data.dailyCalorieGoal ?? null,
+        weeklyActivitiesGoal: data.weeklyActivitiesGoal ?? null,
       },
       update: {
         ...(data.weeklyDistanceKmGoal !== undefined
           ? { weeklyDistanceKm: data.weeklyDistanceKmGoal }
           : {}),
         ...(data.dailyCalorieGoal !== undefined ? { dailyCalorieGoal: data.dailyCalorieGoal } : {}),
+        ...(data.weeklyActivitiesGoal !== undefined
+          ? { weeklyActivitiesGoal: data.weeklyActivitiesGoal }
+          : {}),
       },
     })
   }

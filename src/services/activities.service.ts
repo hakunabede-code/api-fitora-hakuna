@@ -17,6 +17,8 @@ function activityListSelect(withUser: boolean): Prisma.ActivitySelect {
     distance: true,
     duration: true,
     calories: true,
+    /** Needed for history / feed thumbnails (map polyline). */
+    route: true,
     isPublic: true,
     startedAt: true,
     endedAt: true,
