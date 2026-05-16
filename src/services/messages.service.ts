@@ -532,6 +532,7 @@ export async function listMyRooms(
   ]
 
   const peerPictureByRoomId = new Map<string, string | null>()
+  const peerUsernameByRoomId = new Map<string, string>()
   if (dmRoomIds.length > 0) {
     const peerMemberships = await db.chatRoomMember.findMany({
       where: {
@@ -542,6 +543,8 @@ export async function listMyRooms(
         roomId: true,
         user: {
           select: {
+            username: true,
+            name: true,
             documents: profilePictureDocs,
           },
         },
@@ -550,6 +553,7 @@ export async function listMyRooms(
     for (const pm of peerMemberships) {
       const url = pm.user.documents[0]?.fileUrl?.trim() ?? null
       peerPictureByRoomId.set(pm.roomId, url)
+      peerUsernameByRoomId.set(pm.roomId, actorDisplayLabel(pm.user))
     }
   }
 
@@ -614,6 +618,7 @@ export async function listMyRooms(
   const items = pageMemberships.map((m) => {
     const isDm = m.room.id.startsWith('dm-')
     const peerProfilePictureUrl = isDm ? peerPictureByRoomId.get(m.room.id) ?? null : null
+    const peerUsername = isDm ? peerUsernameByRoomId.get(m.room.id) ?? null : null
     const lastMessage = lastMessageByRoomId.get(m.room.id) ?? null
     const readThrough = readThroughByRoomId.get(m.room.id) ?? m.joinedAt
     const hasUnread = Boolean(
@@ -621,7 +626,7 @@ export async function listMyRooms(
         lastMessage.senderUserId !== userId &&
         new Date(lastMessage.createdAt).getTime() > readThrough.getTime(),
     )
-    return { ...m, peerProfilePictureUrl, lastMessage, hasUnread }
+    return { ...m, peerProfilePictureUrl, peerUsername, lastMessage, hasUnread }
   })
 
   const tail = pageMemberships[pageMemberships.length - 1]
@@ -994,11 +999,18 @@ export async function getRoomDetail(viewerUserId: string, roomId: string) {
   const isCommunity = roomId === COMMUNITY_CHAT_ROOM_ID
   const inviteTokenOut =
     !isDm && !isCommunity && room.inviteToken ? room.inviteToken : null
+  const peerMember = isDm
+    ? memberList.find((m) => m.userId !== viewerUserId)
+    : undefined
 
   return {
     room: {
       id: room.id,
       name: room.name,
+      peerUsername: peerMember
+        ? peerMember.username?.trim() || peerMember.name?.trim() || null
+        : null,
+      peerProfilePictureUrl: peerMember?.profilePictureUrl ?? null,
       pictureUrl: room.pictureUrl?.trim() ?? null,
       inviteToken: inviteTokenOut,
       isPublic: room.isPublic,
