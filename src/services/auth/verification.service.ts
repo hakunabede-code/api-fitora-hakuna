@@ -9,6 +9,7 @@ import { storeEmailVerifyOtp, verifyAndConsumeEmailOtp } from '../../redis/email
 import { findAuthUserByEmail } from './authUserLookup.js'
 import { sendEmailVerifyOtpEmail } from '../email/emailVerifyOtp.email.js'
 import { userRepository } from '../../repositories/user.repository.js'
+import { scheduleBackground } from '../../helpers/scheduleBackground.js'
 
 async function supabaseResendSignup(emailNorm: string): Promise<boolean> {
   const { error } = await supabase.auth.resend({ type: 'signup', email: emailNorm })
@@ -45,17 +46,19 @@ export const resendVerification = async (email: string): Promise<{ delivered: bo
         select: { name: true },
       })
       const to = authUser.email ?? emailNorm
-      const sent = await sendEmailVerifyOtpEmail({
-        to,
-        recipientName: dbUser?.name ?? null,
-        code,
-        teamName: env.EMAIL_OTP_BRAND_NAME,
+      const recipientName = dbUser?.name ?? null
+      scheduleBackground('verify-otp-email', async () => {
+        const sent = await sendEmailVerifyOtpEmail({
+          to,
+          recipientName,
+          code,
+          teamName: env.EMAIL_OTP_BRAND_NAME,
+        })
+        if (!sent) {
+          await supabaseResendSignup(emailNorm)
+        }
       })
-      if (sent) {
-        return { delivered: true }
-      }
-      const delivered = await supabaseResendSignup(emailNorm)
-      return { delivered }
+      return { delivered: true }
     }
   }
 

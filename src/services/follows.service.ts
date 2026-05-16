@@ -33,12 +33,18 @@ const publicUserSelect = {
   },
 } as const
 
-export async function listFollowingIds(followerId: string): Promise<string[]> {
+/** Batch: which of `authorIds` does `viewerId` follow? (feed page-scoped, avoids loading all follows.) */
+export async function loadViewerFollowsAuthors(
+  viewerId: string,
+  authorIds: string[],
+): Promise<Set<string>> {
+  const unique = [...new Set(authorIds.filter((id) => id && id !== viewerId))]
+  if (unique.length === 0) return new Set()
   const rows = await db.follow.findMany({
-    where: { followerId },
+    where: { followerId: viewerId, followingId: { in: unique } },
     select: { followingId: true },
   })
-  return rows.map((r) => r.followingId)
+  return new Set(rows.map((r) => r.followingId))
 }
 
 export async function followUser(followerId: string, targetUserId: string) {
@@ -121,27 +127,17 @@ export async function areMutualFriends(userIdA: string, userIdB: string) {
 
 /** Peer user ids that mutually follow `userId` (friend list for chat auto-DM sync). */
 export async function listMutualFriendPeerIds(userId: string): Promise<string[]> {
-  const [followingRows, followerRows] = await Promise.all([
-    db.follow.findMany({
-      where: { followerId: userId },
-      select: { followingId: true },
-    }),
-    db.follow.findMany({
-      where: { followingId: userId },
-      select: { followerId: true },
-    }),
-  ])
-  const following = new Set(followingRows.map((r) => r.followingId))
-  const out: string[] = []
-  const seen = new Set<string>()
-  for (const r of followerRows) {
-    const id = r.followerId
-    if (following.has(id) && !seen.has(id)) {
-      seen.add(id)
-      out.push(id)
-    }
-  }
-  return out
+  type MutualRow = { peer_id: string }
+  const rows = await db.$queryRaw<MutualRow[]>(Prisma.sql`
+    SELECT f1.following_id AS peer_id
+    FROM public.follows f1
+    INNER JOIN public.follows f2
+      ON f2.follower_id = f1.following_id
+      AND f2.following_id = f1.follower_id
+    WHERE f1.follower_id = ${userId}::uuid
+    LIMIT 500
+  `)
+  return rows.map((r) => r.peer_id)
 }
 
 export async function listFollowers(
@@ -195,25 +191,31 @@ export async function getSuggestions(
   return { data: users, cache: 'MISS' }
 }
 
-/** Avoid N+1: one exclude list + one user findMany (not per-candidate queries). */
+/** Athletes the viewer does not follow (NOT EXISTS — avoids huge `notIn` arrays). */
 async function getSuggestionsUncached(viewerId: string, limit: number) {
-  const existing = await db.follow.findMany({
-    where: { followerId: viewerId },
-    select: { followingId: true },
-  })
-  const exclude = new Set(existing.map((e) => e.followingId))
-  exclude.add(viewerId)
-
-  return db.user.findMany({
-    where: {
-      deletedAt: null,
-      type: 'ATHLETE',
-      userId: { notIn: [...exclude] },
-    },
-    take: limit,
-    orderBy: { createdAt: 'desc' },
+  type SuggestionRow = { user_id: string }
+  const rows = await db.$queryRaw<SuggestionRow[]>(Prisma.sql`
+    SELECT u.user_id
+    FROM public.users u
+    WHERE u.deleted_at IS NULL
+      AND u.type = 'ATHLETE'
+      AND u.user_id <> ${viewerId}::uuid
+      AND NOT EXISTS (
+        SELECT 1 FROM public.follows f
+        WHERE f.follower_id = ${viewerId}::uuid
+          AND f.following_id = u.user_id
+      )
+    ORDER BY u.created_at DESC
+    LIMIT ${limit}
+  `)
+  const userIds = rows.map((r) => r.user_id)
+  if (userIds.length === 0) return []
+  const users = await db.user.findMany({
+    where: { userId: { in: userIds } },
     select: publicUserSelect,
   })
+  const byId = new Map(users.map((u) => [u.userId, u]))
+  return userIds.map((id) => byId.get(id)).filter((u): u is NonNullable<typeof u> => u != null)
 }
 
 /** Paginated athletes the viewer does not follow — Explore People tab (not the suggestions shortcut). */
@@ -239,31 +241,62 @@ export async function listExplorePeople(
 }
 
 async function listExplorePeopleUncached(viewerId: string, query: { page: number; limit: number }) {
-  const existing = await db.follow.findMany({
-    where: { followerId: viewerId },
-    select: { followingId: true },
-  })
-  const exclude = new Set(existing.map((e) => e.followingId))
-  exclude.add(viewerId)
-  const excludeIds = [...exclude]
-
-  const where = {
-    deletedAt: null,
-    type: 'ATHLETE' as const,
-    userId: { notIn: excludeIds },
-  }
   const skip = (query.page - 1) * query.limit
-  const [items, total] = await Promise.all([
-    db.user.findMany({
-      where,
-      skip,
-      take: query.limit,
-      orderBy: { createdAt: 'desc' },
-      select: publicUserSelect,
-    }),
-    db.user.count({ where }),
+  const limit = query.limit
+
+  type ExploreRow = {
+    user_id: string
+    username: string
+    name: string | null
+    type: string
+    created_at: Date
+  }
+
+  const [itemsRaw, countRows] = await Promise.all([
+    db.$queryRaw<ExploreRow[]>(Prisma.sql`
+      SELECT u.user_id, u.username, u.name, u.type::text, u.created_at
+      FROM public.users u
+      WHERE u.deleted_at IS NULL
+        AND u.type = 'ATHLETE'
+        AND u.user_id <> ${viewerId}::uuid
+        AND NOT EXISTS (
+          SELECT 1 FROM public.follows f
+          WHERE f.follower_id = ${viewerId}::uuid
+            AND f.following_id = u.user_id
+        )
+      ORDER BY u.created_at DESC
+      LIMIT ${limit}
+      OFFSET ${skip}
+    `),
+    db.$queryRaw<{ count: bigint }[]>(Prisma.sql`
+      SELECT COUNT(*)::bigint AS count
+      FROM public.users u
+      WHERE u.deleted_at IS NULL
+        AND u.type = 'ATHLETE'
+        AND u.user_id <> ${viewerId}::uuid
+        AND NOT EXISTS (
+          SELECT 1 FROM public.follows f
+          WHERE f.follower_id = ${viewerId}::uuid
+            AND f.following_id = u.user_id
+        )
+    `),
   ])
-  return { items, total }
+
+  const userIds = itemsRaw.map((r) => r.user_id)
+  if (userIds.length === 0) {
+    return { items: [], total: Number(countRows[0]?.count ?? 0) }
+  }
+
+  const items = await db.user.findMany({
+    where: { userId: { in: userIds } },
+    select: publicUserSelect,
+  })
+  const byId = new Map(items.map((u) => [u.userId, u]))
+  const ordered = userIds
+    .map((id) => byId.get(id))
+    .filter((u): u is NonNullable<typeof u> => u != null)
+
+  return { items: ordered, total: Number(countRows[0]?.count ?? 0) }
 }
 
 export async function getPublicProfileByUsername(username: string) {

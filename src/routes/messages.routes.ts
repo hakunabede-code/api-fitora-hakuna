@@ -11,13 +11,14 @@ import {
   inviteToRoomBodySchema,
   joinInviteTokenBodySchema,
   listMessagesQuerySchema,
+  listMyRoomsQuerySchema,
   roomIdParamsSchema,
   unsendMessageParamsSchema,
 } from '../validations/messages.validation.js'
 
 const messages = new Hono<AppEnv>()
 messages.use('*', authenticate, requireVerifiedEmail)
-messages.get('/rooms', ctrl.listMyRooms)
+messages.get('/rooms', validateZod(listMyRoomsQuerySchema, 'query'), ctrl.listMyRooms)
 messages.post('/rooms/direct', validateZod(directRoomBodySchema, 'body'), ctrl.ensureDirectRoom)
 messages.post('/rooms', validateZod(createChatRoomBodySchema, 'body'), ctrl.createRoom)
 messages.post(

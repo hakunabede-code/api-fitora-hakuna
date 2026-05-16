@@ -46,42 +46,60 @@ type RankedRow = {
   activities: number
 }
 
-export async function getLeaderboard(
-  period: LeaderboardPeriod,
-  metric: LeaderboardMetric,
-  limit: number,
-  viewerUserId: string,
-  viewerType: UserType,
-): Promise<CachedResult<Awaited<ReturnType<typeof getLeaderboardUncached>>>> {
-  if (viewerType !== 'ATHLETE' && viewerType !== 'ADMIN' && viewerType !== 'SUPER_ADMIN') {
-    throw new AppError('Forbidden', 403, 'FORBIDDEN_403')
-  }
-
-  const { start, end } = rangeForPeriod(period)
-  const cacheKey = `${CACHE_PREFIX}leaderboard:${period}:${metric}:${limit}:${viewerUserId}:${start.toISOString()}`
-  const hit = await cacheGet<Awaited<ReturnType<typeof getLeaderboardUncached>>>(cacheKey)
-  if (hit != null) {
-    return { data: hit, cache: 'HIT' }
-  }
-
-  const data = await getLeaderboardUncached(period, metric, limit, viewerUserId, start, end)
-  await cacheSet(cacheKey, data, env.CACHE_LEADERBOARD_TTL_SEC)
-  return { data, cache: 'MISS' }
+type LeaderboardTopPayload = {
+  period: LeaderboardPeriod
+  metric: LeaderboardMetric
+  rangeStart: string
+  rangeEnd: string
+  top: {
+    rank: number
+    userId: string
+    username: string | null
+    name: string | null
+    profilePictureUrl: string | null
+    totalKm: number
+    totalCal: number
+    activities: number
+  }[]
 }
 
-async function getLeaderboardUncached(
-  period: LeaderboardPeriod,
+type LeaderboardViewerPayload = {
+  rank: number | null
+  userId: string
+  username: string | null
+  name: string | null
+  profilePictureUrl: string | null
+  totalKm: number
+  totalCal: number
+  activities: number
+}
+
+function mapTopRows(topRows: RankedRow[]) {
+  return topRows.map((r) => ({
+    rank: Number(r.rank),
+    userId: r.userId,
+    username: r.username ?? null,
+    name: r.name ?? null,
+    profilePictureUrl: r.profilePictureUrl?.trim() || null,
+    totalKm: r.totalKm ?? 0,
+    totalCal: r.totalCal ?? 0,
+    activities: r.activities ?? 0,
+  }))
+}
+
+function scoreSql(metric: LeaderboardMetric) {
+  return metric === 'calories'
+    ? Prisma.sql`COALESCE(a.total_cal, 0)`
+    : Prisma.sql`COALESCE(a.total_km, 0)`
+}
+
+async function queryLeaderboardTop(
   metric: LeaderboardMetric,
   limit: number,
-  viewerUserId: string,
   start: Date,
   end: Date,
-) {
-  const scoreExpr =
-    metric === 'calories'
-      ? Prisma.sql`COALESCE(a.total_cal, 0)`
-      : Prisma.sql`COALESCE(a.total_km, 0)`
-
+): Promise<ReturnType<typeof mapTopRows>> {
+  const scoreExpr = scoreSql(metric)
   const topRows = await db.$queryRaw<RankedRow[]>(Prisma.sql`
     WITH aggregated AS (
       SELECT
@@ -128,18 +146,16 @@ async function getLeaderboardUncached(
     ORDER BY r.rank ASC
     LIMIT ${limit};
   `)
+  return mapTopRows(topRows)
+}
 
-  const topOut = topRows.map((r) => ({
-    rank: Number(r.rank),
-    userId: r.userId,
-    username: r.username ?? null,
-    name: r.name ?? null,
-    profilePictureUrl: r.profilePictureUrl?.trim() || null,
-    totalKm: r.totalKm ?? 0,
-    totalCal: r.totalCal ?? 0,
-    activities: r.activities ?? 0,
-  }))
-
+async function queryLeaderboardViewer(
+  metric: LeaderboardMetric,
+  viewerUserId: string,
+  start: Date,
+  end: Date,
+): Promise<LeaderboardViewerPayload> {
+  const scoreExpr = scoreSql(metric)
   const viewerRows = await db.$queryRaw<RankedRow[]>(Prisma.sql`
     WITH aggregated AS (
       SELECT
@@ -188,8 +204,7 @@ async function getLeaderboardUncached(
   `)
 
   const vr = viewerRows[0]
-
-  const viewerEntry = vr
+  return vr
     ? {
         rank: vr.rank != null ? Number(vr.rank) : null,
         userId: viewerUserId,
@@ -201,7 +216,7 @@ async function getLeaderboardUncached(
         activities: vr.activities ?? 0,
       }
     : {
-        rank: null as number | null,
+        rank: null,
         userId: viewerUserId,
         username: null,
         name: null,
@@ -210,13 +225,62 @@ async function getLeaderboardUncached(
         totalCal: 0,
         activities: 0,
       }
+}
+
+export async function getLeaderboard(
+  period: LeaderboardPeriod,
+  metric: LeaderboardMetric,
+  limit: number,
+  viewerUserId: string,
+  viewerType: UserType,
+): Promise<CachedResult<LeaderboardTopPayload & { viewer: LeaderboardViewerPayload }>> {
+  if (viewerType !== 'ATHLETE' && viewerType !== 'ADMIN' && viewerType !== 'SUPER_ADMIN') {
+    throw new AppError('Forbidden', 403, 'FORBIDDEN_403')
+  }
+
+  const { start, end } = rangeForPeriod(period)
+  const rangeKey = start.toISOString()
+
+  const topCacheKey = `${CACHE_PREFIX}leaderboard:top:${period}:${metric}:${limit}:${rangeKey}`
+  const viewerCacheKey = `${CACHE_PREFIX}leaderboard:viewer:${period}:${metric}:${viewerUserId}:${rangeKey}`
+
+  const [topHit, viewerHit] = await Promise.all([
+    cacheGet<LeaderboardTopPayload>(topCacheKey),
+    cacheGet<LeaderboardViewerPayload>(viewerCacheKey),
+  ])
+
+  let topPayload = topHit
+  let viewerPayload = viewerHit
+  let cache: 'HIT' | 'MISS' = topHit != null && viewerHit != null ? 'HIT' : 'MISS'
+
+  if (topPayload == null) {
+    const top = await queryLeaderboardTop(metric, limit, start, end)
+    topPayload = {
+      period,
+      metric,
+      rangeStart: start.toISOString(),
+      rangeEnd: end.toISOString(),
+      top,
+    }
+    await cacheSet(topCacheKey, topPayload, env.CACHE_LEADERBOARD_TTL_SEC)
+    cache = 'MISS'
+  }
+
+  if (viewerPayload == null) {
+    viewerPayload = await queryLeaderboardViewer(metric, viewerUserId, start, end)
+    await cacheSet(viewerCacheKey, viewerPayload, env.CACHE_LEADERBOARD_TTL_SEC)
+    cache = 'MISS'
+  }
 
   return {
-    period,
-    metric,
-    rangeStart: start.toISOString(),
-    rangeEnd: end.toISOString(),
-    top: topOut,
-    viewer: viewerEntry,
+    data: {
+      period: topPayload.period,
+      metric: topPayload.metric,
+      rangeStart: topPayload.rangeStart,
+      rangeEnd: topPayload.rangeEnd,
+      top: topPayload.top,
+      viewer: viewerPayload,
+    },
+    cache,
   }
 }

@@ -11,12 +11,18 @@ import {
 export async function listNotifications(c: Context<AppEnv>) {
   const user = c.get('user')
   const query = c.get('validatedQuery') as z.infer<typeof listNotificationsQuerySchema>
-  const items = await notificationsService.listNotifications(user.userId, {
+  const listed = await notificationsService.listNotifications(user.userId, {
     unreadOnly: query.unreadOnly,
     limit: query.limit,
+    before: query.before,
   })
   const unreadCount = await notificationsService.countUnreadNotifications(user.userId)
-  return response(c, 200, 'Notifications', { items, unreadCount })
+  return response(c, 200, 'Notifications', {
+    items: listed.items,
+    unreadCount,
+    hasMore: listed.hasMore,
+    nextCursor: listed.nextCursor,
+  })
 }
 
 export async function markRead(c: Context<AppEnv>) {

@@ -2,6 +2,11 @@ import { z } from 'zod'
 
 const chatRoomIdSchema = z.string().trim().min(1).max(191).regex(/^[a-z0-9_-]+$/, 'Room id may only include lowercase letters, numbers, underscore, and hyphen')
 
+export const listMyRoomsQuerySchema = z.object({
+  limit: z.coerce.number().int().positive().max(100).optional().default(50),
+  cursor: z.string().trim().min(1).optional(),
+})
+
 export const listMessagesQuerySchema = z.object({
   roomId: chatRoomIdSchema,
   limit: z.coerce.number().int().positive().max(100).optional().default(50),

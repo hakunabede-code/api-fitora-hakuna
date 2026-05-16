@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
 import { redis } from '../config/redis.js'
+import { env } from '../config/env.js'
 import logger from '../config/logger.js'
 
-/** Prefix for API response cache keys (distinct from idempotency, OTP, etc.). */
-export const CACHE_PREFIX = 'cache:api:'
+/** Prefix for API response cache keys (distinct from idempotency, OTP, etc.). Bump `CACHE_API_VERSION` to bust stale entries without SCAN. */
+export const CACHE_PREFIX = `cache:api:v${env.CACHE_API_VERSION}:`
 
 export type CacheStatus = 'HIT' | 'MISS' | 'BYPASS'
 
@@ -21,11 +22,28 @@ export function stableHash(input: string): string {
   return createHash('sha256').update(input).digest('hex').slice(0, 40)
 }
 
+/**
+ * Upstash `@upstash/redis` may return already-parsed JSON objects on GET, not strings.
+ * Support both shapes so cache hits work after SET with `stringifyCacheValue`.
+ */
+export function deserializeRedisJsonValue<T>(raw: unknown): T | null {
+  if (raw == null) return null
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return null
+    return JSON.parse(trimmed) as T
+  }
+  if (typeof raw === 'object') {
+    return raw as T
+  }
+  return null
+}
+
 export async function cacheGet<T>(key: string): Promise<T | null> {
   try {
-    const raw = await redis.get<string>(key)
+    const raw = await redis.get(key)
     if (raw == null) return null
-    return JSON.parse(raw) as T
+    return deserializeRedisJsonValue<T>(raw)
   } catch (e) {
     logger.warn({ err: (e as Error).message, key }, 'Redis cache get failed (fail-open)')
     return null

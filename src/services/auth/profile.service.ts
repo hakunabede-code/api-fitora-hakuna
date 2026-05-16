@@ -26,6 +26,8 @@ import {
 import { tryLinkEmailIdentityWithClientUpdatePassword } from './supabaseEmailIdentityRepair.js'
 import { describeUserAgent } from '../../helpers/clientDevice.js'
 import { sendPasswordChangeSecurityEmail } from '../../services/email/passwordChange.email.js'
+import { resend } from '../../config/resend.js'
+import { scheduleBackground } from '../../helpers/scheduleBackground.js'
 import type { UserType, Gender, Race, State } from '@prisma/client'
 import {
   type AuthUser,
@@ -36,10 +38,28 @@ import {
 import { REALTIME_EVENTS } from '../../constants/realtime-events.js'
 import { db } from '../../repositories/base.repository.js'
 import { deriveUsernameFromIdentity } from './username.js'
+import {
+  CACHE_PREFIX,
+  cacheDel,
+  cacheGet,
+  cacheSet,
+  stableHash,
+} from '../../helpers/cache.js'
 
 const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-export const getMe = async (userId: string, opts?: { accessToken?: string }) => {
+export async function invalidateProfileMeCache(userId: string): Promise<void> {
+  await cacheDel(`${CACHE_PREFIX}profile:me:${userId}`)
+}
+
+function profileMeCacheKey(userId: string, opts?: { accessToken?: string }) {
+  if (opts?.accessToken) {
+    return `${CACHE_PREFIX}profile:me:${userId}:tok:${stableHash(opts.accessToken)}`
+  }
+  return `${CACHE_PREFIX}profile:me:${userId}`
+}
+
+const loadMeFromSources = async (userId: string, opts?: { accessToken?: string }) => {
   let dbUser = await userRepository.findUnique({
     where: { userId },
     include: userInclude,
@@ -114,6 +134,15 @@ export const getMe = async (userId: string, opts?: { accessToken?: string }) => 
   return formatUserResponse(authUserFormatted)
 }
 
+export const getMe = async (userId: string, opts?: { accessToken?: string }) => {
+  const cacheKey = profileMeCacheKey(userId, opts)
+  const hit = await cacheGet<Awaited<ReturnType<typeof loadMeFromSources>>>(cacheKey)
+  if (hit != null) return hit
+  const data = await loadMeFromSources(userId, opts)
+  await cacheSet(cacheKey, data, env.CACHE_PROFILE_TTL_SEC)
+  return data
+}
+
 export const updateMe = async (
   userId: string,
   data: { username?: string; name?: string | null },
@@ -143,6 +172,7 @@ export const updateMe = async (
       }
       throw err
     }
+    await invalidateProfileMeCache(userId)
   }
   const fresh = await getMe(userId)
   if (Object.keys(nextData).length > 0) {
@@ -247,6 +277,7 @@ export const updateProfile = async (
     })
   }
 
+  await invalidateProfileMeCache(userId)
   return getMe(userId)
 }
 
@@ -404,24 +435,29 @@ async function applyPasswordUpdateWithNewSession(params: {
     logger.warn({ userId }, 'Could not generate reset token for security email — falling back to /forgot-password')
   }
 
-  const emailResult = await sendPasswordChangeSecurityEmail({
-    to: authUser.email!,
-    recipientName: dbUserRow?.name ?? null,
-    wasExistingPassword: accountHadPassword,
-    when: now,
-    deviceLabel: describeUserAgent(meta?.userAgent),
-    locationHint,
-    resetUrl,
-    supportEmail: support,
-    teamName: env.EMAIL_SECURITY_TEAM_NAME,
-  })
+  const from = env.FROM_EMAIL?.trim()
+  const willSendSecurityEmail = Boolean(resend && from)
+  if (willSendSecurityEmail) {
+    scheduleBackground('password-change-security-email', async () => {
+      await sendPasswordChangeSecurityEmail({
+        to: authUser.email!,
+        recipientName: dbUserRow?.name ?? null,
+        wasExistingPassword: accountHadPassword,
+        when: now,
+        deviceLabel: describeUserAgent(meta?.userAgent),
+        locationHint,
+        resetUrl,
+        supportEmail: support,
+        teamName: env.EMAIL_SECURITY_TEAM_NAME,
+      })
+    })
+  }
 
   return {
     accessToken: newAccessToken,
     refreshToken: newRefreshToken,
     othersSignedOut,
-    securityEmailSent: emailResult.sent,
-    ...(emailResult.sent ? {} : { securityEmailFailureReason: emailResult.failureReason }),
+    securityEmailSent: willSendSecurityEmail,
   }
 }
 
@@ -751,5 +787,6 @@ export async function unlinkGoogleIdentity(
     })
   }
 
+  await invalidateProfileMeCache(userId)
   return getMe(userId, opts)
 }

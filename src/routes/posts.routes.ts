@@ -12,6 +12,7 @@ import {
   listSavedPostsQuerySchema,
   createCommentBodySchema,
   reportPostBodySchema,
+  getPostQuerySchema,
 } from '../validations/posts.validation.js'
 
 const posts = new Hono<AppEnv>()
@@ -22,7 +23,12 @@ posts.get('/', validateZod(listPostsQuerySchema, 'query'), ctrl.listPosts)
 posts.get('/saved', validateZod(listSavedPostsQuerySchema, 'query'), ctrl.listSavedPosts)
 posts.get('/liked', validateZod(listSavedPostsQuerySchema, 'query'), ctrl.listLikedPosts)
 posts.post('/', validateZod(createPostBodySchema, 'body'), ctrl.createPost)
-posts.get('/:id', validateZod(postIdParamsSchema, 'params'), ctrl.getPost)
+posts.get(
+  '/:id',
+  validateZod(postIdParamsSchema, 'params'),
+  validateZod(getPostQuerySchema, 'query'),
+  ctrl.getPost,
+)
 posts.patch(
   '/:id',
   validateZod(postIdParamsSchema, 'params'),

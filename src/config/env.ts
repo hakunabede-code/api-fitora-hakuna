@@ -90,6 +90,13 @@ const envSchema = z.object({
   CACHE_FEED_TTL_SEC: z.coerce.number().int().positive().default(60),
   CACHE_FOLLOW_SUGGESTIONS_TTL_SEC: z.coerce.number().int().positive().default(600),
   CACHE_EXPLORE_PEOPLE_TTL_SEC: z.coerce.number().int().positive().default(120),
+  CACHE_PROFILE_TTL_SEC: z.coerce.number().int().positive().default(120),
+  /** Short TTL cache for Supabase `getUser` per access token (cuts parallel auth storms). */
+  AUTH_TOKEN_CACHE_TTL_SEC: z.coerce.number().int().positive().default(90),
+  /** Increment to bust all `cache:api:v*` response keys without SCAN (deploy hook). */
+  CACHE_API_VERSION: z.coerce.number().int().positive().default(1),
+  /** Node `pg` pool max connections (align with Supabase pooler `connection_limit`). */
+  PG_POOL_MAX: z.coerce.number().int().positive().optional(),
   /** Set OTEL_ENABLED=true and OTEL_EXPORTER_OTLP_ENDPOINT to export traces (e.g. Grafana Cloud, Jaeger). */
   OTEL_ENABLED: z.preprocess(
     (v) => v === 'true' || v === '1',

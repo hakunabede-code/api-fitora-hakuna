@@ -59,8 +59,12 @@ export const unsendMessage = async (c: Context<AppEnv>): Promise<Response> => {
 
 export const listMyRooms = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
-  const rows = await messagesService.listMyRooms(user.userId)
-  return response(c, 200, 'Chat rooms retrieved successfully', rows)
+  const q = c.get('validatedQuery') as { limit: number; cursor?: string }
+  const result = await messagesService.listMyRooms(user.userId, {
+    limit: q.limit,
+    cursor: q.cursor,
+  })
+  return response(c, 200, 'Chat rooms retrieved successfully', result)
 }
 
 export const createRoom = async (c: Context<AppEnv>): Promise<Response> => {

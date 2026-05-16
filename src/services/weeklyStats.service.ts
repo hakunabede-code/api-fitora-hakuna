@@ -136,16 +136,23 @@ export async function upsertWeeklyStatsFromActivities(userId: string, weekStart:
   const weekEnd = new Date(weekStart)
   weekEnd.setUTCDate(weekEnd.getUTCDate() + 7)
 
-  const acts = await db.activity.findMany({
+  const agg = await db.activity.aggregate({
     where: {
       userId,
       startedAt: { gte: weekStart, lt: weekEnd },
     },
+    _sum: {
+      distance: true,
+      calories: true,
+      duration: true,
+    },
+    _count: true,
   })
 
-  const totalKm = acts.reduce((s, a) => s + a.distance, 0)
-  const totalCal = acts.reduce((s, a) => s + a.calories, 0)
-  const totalTime = acts.reduce((s, a) => s + a.duration, 0)
+  const totalKm = agg._sum.distance ?? 0
+  const totalCal = agg._sum.calories ?? 0
+  const totalTime = agg._sum.duration ?? 0
+  const activities = agg._count
 
   const row = await db.weeklyStats.upsert({
     where: {
@@ -157,13 +164,13 @@ export async function upsertWeeklyStatsFromActivities(userId: string, weekStart:
       totalKm,
       totalCal,
       totalTime,
-      activities: acts.length,
+      activities,
     },
     update: {
       totalKm,
       totalCal,
       totalTime,
-      activities: acts.length,
+      activities,
     },
   })
   const weekKey = weekStart.toISOString().slice(0, 10)

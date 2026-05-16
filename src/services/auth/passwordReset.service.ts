@@ -17,6 +17,7 @@ import { findAuthUserByEmail } from './authUserLookup.js'
 import { sendPasswordResetLinkEmail } from '../email/passwordReset.email.js'
 import { userRepository } from '../../repositories/user.repository.js'
 import { describeUserAgent } from '../../helpers/clientDevice.js'
+import { scheduleBackground } from '../../helpers/scheduleBackground.js'
 import { buildGeneratedUsername } from './username.js'
 
 /**
@@ -88,18 +89,23 @@ export const forgotPassword = async (
     })
     const base = resolvePublicWebBaseForEmailLinks({ requestOrigin: opts?.requestOrigin })
     const resetUrl = `${base}/reset-password?token=${raw}`
-    const sent = await sendPasswordResetLinkEmail({
-      to: authUser.email ?? emailNorm,
-      recipientName: dbUser?.name ?? null,
-      resetUrl,
-      teamName: env.EMAIL_SECURITY_TEAM_NAME,
-      when: new Date(),
-      deviceLabel: describeUserAgent(opts?.userAgent),
+    const when = new Date()
+    const deviceLabel = describeUserAgent(opts?.userAgent)
+    const to = authUser.email ?? emailNorm
+    const recipientName = dbUser?.name ?? null
+    scheduleBackground('password-reset-email', async () => {
+      const sent = await sendPasswordResetLinkEmail({
+        to,
+        recipientName,
+        resetUrl,
+        teamName: env.EMAIL_SECURITY_TEAM_NAME,
+        when,
+        deviceLabel,
+      })
+      if (!sent) {
+        await forgotPasswordViaSupabase(emailNorm, opts)
+      }
     })
-    if (!sent) {
-      await forgotPasswordViaSupabase(emailNorm, opts)
-      return
-    }
     return
   }
 

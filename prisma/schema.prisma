@@ -110,6 +110,7 @@ model User {
   @@index([type])
   @@index([status])
   @@index([type, status])
+  @@index([deletedAt, type, createdAt(sort: Desc)])
   @@map("users")
 }
 
@@ -225,6 +226,7 @@ model Activity {
   @@index([userId, startedAt(sort: Desc)])
   @@index([userId])
   @@index([startedAt, userId])
+  @@index([isPublic, startedAt(sort: Desc)])
   @@map("activities")
 }
 
@@ -364,6 +366,7 @@ model ChatRoomMember {
 
   @@id([roomId, userId])
   @@index([userId])
+  @@index([userId, joinedAt(sort: Desc), roomId])
   @@map("chat_room_members")
 }
 
@@ -455,6 +458,7 @@ model Document {
   deletedAt    DateTime?    @map("deleted_at")
 
   @@index([userId, category])
+  @@index([userId, category, createdAt(sort: Desc)])
   @@index([category])
   @@map("documents")
 }

@@ -98,6 +98,10 @@ function normalizeGeminiHistory(history: GeminiTurn[]): GeminiTurn[] {
 /**
  * Torabot: persists messages, calls Gemini when `GOOGLE_GENERATIVE_AI_API_KEY` or `GEMINI_API_KEY` is set.
  */
+/**
+ * Torabot chat is intentionally synchronous (await Gemini) so the client gets the full reply in one response.
+ * Streaming or a background job would improve perceived latency but requires product/UX changes.
+ */
 export async function chat(userId: string, userMessage: string) {
   await db.chatbotMessage.create({
     data: { userId, role: 'user', content: userMessage },

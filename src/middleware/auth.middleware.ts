@@ -1,8 +1,8 @@
 import { createMiddleware } from 'hono/factory'
 import type { UserType } from '@prisma/client'
 import { AppError } from '../errors/AppError.js'
-import { supabase } from '../config/supabase.js'
 import { isAccessTokenBlacklisted } from '../redis/accessTokenBlacklist.js'
+import { resolveAuthUserForToken } from '../redis/authTokenCache.js'
 import { ensureDbUser } from '../services/auth/bootstrap.js'
 import { deriveUsernameFromIdentity } from '../services/auth/username.js'
 import type { AppEnv } from '../types/context.js'
@@ -19,8 +19,8 @@ export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
     throw new AppError('Unauthorized', 401, 'UNAUTHORIZED_401')
   }
 
-  const { data: { user: authUser }, error } = await supabase.auth.getUser(token)
-  if (error || !authUser) {
+  const authUser = await resolveAuthUserForToken(token)
+  if (!authUser) {
     throw new AppError('Unauthorized', 401, 'UNAUTHORIZED_401')
   }
 
@@ -50,7 +50,7 @@ export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
     name: fullName,
     type: dbUser.type as UserType,
     status: dbUser.status,
-    isEmailVerified: !!authUser.email_confirmed_at,
+    isEmailVerified: Boolean(authUser.email_confirmed_at),
   })
 
   await next()

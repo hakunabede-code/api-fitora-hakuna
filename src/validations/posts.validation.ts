@@ -17,6 +17,11 @@ export const postIdParamsSchema = z.object({
   id: z.string().min(1),
 })
 
+export const getPostQuerySchema = z.object({
+  commentsLimit: z.coerce.number().int().positive().max(50).optional(),
+  commentsBefore: z.string().trim().min(1).max(36).optional(),
+})
+
 export const listPostsQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(50).optional().default(10),

@@ -68,3 +68,17 @@ export async function invalidateStatsCaches(): Promise<void> {
 export async function invalidateAllEntityReadCaches(): Promise<void> {
   await invalidateStatsCaches()
 }
+
+/** Narrow invalidation for likes/comments/saves — feed only, not leaderboard. */
+export async function invalidateFeedCachesForPostEngagement(postId: string): Promise<void> {
+  try {
+    const post = await db.post.findUnique({
+      where: { id: postId },
+      select: { userId: true, visibility: true },
+    })
+    if (!post) return
+    await invalidateFeedAfterPostWrite(post.userId, post.visibility)
+  } catch (e) {
+    logger.warn({ err: (e as Error).message, postId }, 'Post engagement feed cache invalidation failed')
+  }
+}

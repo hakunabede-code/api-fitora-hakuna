@@ -2,8 +2,8 @@ import { Prisma, type UserType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import {
-  invalidateAllEntityReadCaches,
   invalidateFeedAfterPostWrite,
+  invalidateFeedCachesForPostEngagement,
 } from './cacheInvalidation.service.js'
 import {
   CACHE_PREFIX,
@@ -13,9 +13,15 @@ import {
   type CacheStatus,
 } from '../helpers/cache.js'
 import { env } from '../config/env.js'
+import logger from '../config/logger.js'
+
+function logFeedPerf(label: string, ms: number, extra?: Record<string, unknown>) {
+  if (process.env.NODE_ENV === 'production') return
+  logger.info({ msg: label, ms, ...extra })
+}
 import { encodePostCursor, decodePostCursor } from '../helpers/feedCursor.js'
 import { profilePictureDocs } from './auth/userPayload.js'
-import { listFollowingIds } from './follows.service.js'
+import { loadViewerFollowsAuthors } from './follows.service.js'
 import {
   batchResolvePostImageUrls,
   normalizeIncomingPostImageUrl,
@@ -90,8 +96,25 @@ const feedActivitySelectDetail = {
   createdAt: true,
 } as const satisfies Prisma.ActivitySelect
 
+const POST_COMMENTS_PAGE_SIZE = 20
+
 function canManageAll(userType: UserType) {
   return userType === 'ADMIN' || userType === 'SUPER_ADMIN'
+}
+
+function buildFollowingFeedWhere(viewerUserId: string): Prisma.PostWhereInput {
+  return {
+    OR: [
+      { userId: viewerUserId },
+      {
+        user: {
+          followers: {
+            some: { followerId: viewerUserId },
+          },
+        },
+      },
+    ],
+  }
 }
 
 async function canViewerAccessPostVisibility(
@@ -205,7 +228,9 @@ export async function listPosts(
     return { ...hit, cache: 'HIT' }
   }
 
+  const t0 = Date.now()
   const result = await listPostsUncached(query, viewerUserId, limit, feed)
+  logFeedPerf('posts.list.uncached', Date.now() - t0, { feed, limit })
   await cacheSet(cacheKey, result, env.CACHE_FEED_TTL_SEC)
   return { ...result, cache: 'MISS' }
 }
@@ -216,8 +241,6 @@ async function listPostsUncached(
   limit: number,
   feed: 'all' | 'following',
 ): Promise<FeedListPayload> {
-  const followingIds = await listFollowingIds(viewerUserId)
-  const followingSet = new Set(followingIds)
   const visibilityWhere = buildPostVisibilityWhere(viewerUserId)
   const excludeOwnPrivateFromFeed: Prisma.PostWhereInput = {
     NOT: {
@@ -228,11 +251,7 @@ async function listPostsUncached(
   const baseWhere: Prisma.PostWhereInput =
     feed === 'following'
       ? {
-          AND: [
-            { userId: { in: [...new Set([viewerUserId, ...followingIds])] } },
-            visibilityWhere,
-            excludeOwnPrivateFromFeed,
-          ],
+          AND: [buildFollowingFeedWhere(viewerUserId), visibilityWhere, excludeOwnPrivateFromFeed],
         }
       : {
           AND: [{ visibility: 'PUBLIC' }, excludeOwnPrivateFromFeed],
@@ -291,6 +310,10 @@ async function listPostsUncached(
 
     const hasNext = rows.length > limit
     const slice = rows.slice(0, limit) as FeedPostRow[]
+    const followingSet = await loadViewerFollowsAuthors(
+      viewerUserId,
+      slice.map((r) => r.userId),
+    )
     const items = await mapFeedPostRows(slice, viewerUserId, followingSet)
 
     const tail = slice[slice.length - 1]
@@ -330,6 +353,10 @@ async function listPostsUncached(
     db.post.count({ where }),
   ])
 
+  const followingSet = await loadViewerFollowsAuthors(
+    viewerUserId,
+    (rows as FeedPostRow[]).map((r) => r.userId),
+  )
   const items = await mapFeedPostRows(rows as FeedPostRow[], viewerUserId, followingSet)
 
   const tail = rows[rows.length - 1]
@@ -347,8 +374,6 @@ export async function listSavedPosts(
   viewerUserId: string,
 ) {
   const skip = (query.page - 1) * query.limit
-  const followingIds = await listFollowingIds(viewerUserId)
-  const followingSet = new Set(followingIds)
   const visibilityWhere = buildPostVisibilityWhere(viewerUserId)
 
   const [rows, total] = await Promise.all([
@@ -386,6 +411,10 @@ export async function listSavedPosts(
   ])
 
   const posts = rows.map(({ post }) => post)
+  const followingSet = await loadViewerFollowsAuthors(
+    viewerUserId,
+    posts.map((p) => p.userId),
+  )
   const imageUrls = await batchResolvePostImageUrls(posts.map((p) => p.imageUrl))
   const items = posts.map((post, idx) => {
     const { likes, ...row } = post
@@ -410,8 +439,7 @@ export async function listLikedPosts(
   const skip = (query.page - 1) * query.limit
   const visibilityWhere = buildPostVisibilityWhere(viewerUserId)
 
-  const [followingIds, rows, total] = await Promise.all([
-    listFollowingIds(viewerUserId),
+  const [rows, total] = await Promise.all([
     db.postLike.findMany({
       where: {
         userId: viewerUserId,
@@ -445,8 +473,11 @@ export async function listLikedPosts(
     }),
   ])
 
-  const followingSet = new Set(followingIds)
   const posts = rows.map(({ post }) => post)
+  const followingSet = await loadViewerFollowsAuthors(
+    viewerUserId,
+    posts.map((p) => p.userId),
+  )
   const imageUrls = await batchResolvePostImageUrls(posts.map((p) => p.imageUrl))
   const items = posts.map((post, idx) => {
     const { saves, ...row } = post
@@ -540,7 +571,14 @@ export async function createPost(
   }
 }
 
-export async function getPost(id: string, viewerUserId: string) {
+export async function getPost(
+  id: string,
+  viewerUserId: string,
+  opts?: { commentsLimit?: number; commentsBefore?: string },
+) {
+  const commentsLimit = Math.min(Math.max(opts?.commentsLimit ?? POST_COMMENTS_PAGE_SIZE, 1), 50)
+  const commentsBefore = opts?.commentsBefore?.trim()
+
   const row = await db.post.findUnique({
     where: { id },
     include: {
@@ -548,13 +586,11 @@ export async function getPost(id: string, viewerUserId: string) {
       activity: {
         select: feedActivitySelectDetail,
       },
-      comments: {
-        orderBy: { createdAt: 'desc' },
-        include: {
-          user: { select: feedUserSelect },
-        },
+      likes: {
+        where: { userId: viewerUserId },
+        select: { id: true },
+        take: 1,
       },
-      likes: { select: { userId: true } },
       _count: { select: { likes: true, comments: true } },
     },
   })
@@ -583,13 +619,50 @@ export async function getPost(id: string, viewerUserId: string) {
       throw new AppError('Post not found', 404, 'POST_NOT_FOUND_404')
     }
   }
+
+  let commentWhere: Prisma.CommentWhereInput = { postId: id }
+  if (commentsBefore) {
+    const cursor = await db.comment.findFirst({
+      where: { id: commentsBefore, postId: id },
+      select: { id: true, createdAt: true },
+    })
+    if (cursor) {
+      commentWhere = {
+        postId: id,
+        OR: [
+          { createdAt: { lt: cursor.createdAt } },
+          {
+            AND: [{ createdAt: cursor.createdAt }, { id: { lt: cursor.id } }],
+          },
+        ],
+      }
+    }
+  }
+
+  const commentRows = await db.comment.findMany({
+    where: commentWhere,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: commentsLimit + 1,
+    include: { user: { select: feedUserSelect } },
+  })
+  const hasMoreComments = commentRows.length > commentsLimit
+  const commentSlice = hasMoreComments ? commentRows.slice(0, commentsLimit) : commentRows
+  const commentsNextCursor =
+    hasMoreComments && commentSlice.length > 0
+      ? commentSlice[commentSlice.length - 1]!.id
+      : null
+
+  const { likes, ...rest } = row
   return {
-    ...row,
-    user: toPostAuthorUser(row.user),
-    imageUrl: await resolvePostImageUrl(row.imageUrl),
-    comments: [...row.comments]
+    ...rest,
+    user: toPostAuthorUser(rest.user),
+    imageUrl: await resolvePostImageUrl(rest.imageUrl),
+    likedByMe: likes.length > 0,
+    comments: [...commentSlice]
       .reverse()
       .map((c) => ({ ...c, user: toPostAuthorUser(c.user) })),
+    commentsHasMore: hasMoreComments,
+    commentsNextCursor,
   }
 }
 
@@ -680,7 +753,7 @@ export async function addComment(postId: string, userId: string, content: string
       user: { select: feedUserSelect },
     },
   })
-  await invalidateAllEntityReadCaches()
+  await invalidateFeedCachesForPostEngagement(postId)
   await safeBroadcast(`post:${postId}`, REALTIME_EVENTS.COMMENT_CREATED, {
     id: row.id,
     postId,
@@ -733,7 +806,7 @@ export async function updateComment(
     data: { content },
     include: { user: { select: feedUserSelect } },
   })
-  await invalidateAllEntityReadCaches()
+  await invalidateFeedCachesForPostEngagement(postId)
   await safeBroadcast(`post:${postId}`, REALTIME_EVENTS.COMMENT_UPDATED, {
     id: updated.id,
     postId,
@@ -765,7 +838,7 @@ export async function deleteComment(
     throw new AppError('Forbidden', 403, 'FORBIDDEN_403')
   }
   await db.comment.delete({ where: { id: commentId } })
-  await invalidateAllEntityReadCaches()
+  await invalidateFeedCachesForPostEngagement(postId)
   await safeBroadcast(`post:${postId}`, REALTIME_EVENTS.COMMENT_DELETED, { id: commentId, postId })
   await broadcastPostEngagement(postId)
 }
@@ -814,12 +887,12 @@ export async function toggleLike(postId: string, userId: string) {
   })
   if (existing) {
     await db.postLike.delete({ where: { id: existing.id } })
-    await invalidateAllEntityReadCaches()
+    await invalidateFeedCachesForPostEngagement(postId)
     await broadcastPostEngagement(postId)
     return { liked: false }
   }
   await db.postLike.create({ data: { postId, userId } })
-  await invalidateAllEntityReadCaches()
+  await invalidateFeedCachesForPostEngagement(postId)
   await broadcastPostEngagement(postId)
   if (postOwner?.userId && postOwner.userId !== userId) {
     const actorRow = await db.user.findUnique({
@@ -849,7 +922,7 @@ export async function savePost(postId: string, userId: string) {
     return { status: 'already' as const }
   }
   await db.postSave.create({ data: { postId, userId } })
-  await invalidateAllEntityReadCaches()
+  await invalidateFeedCachesForPostEngagement(postId)
   await broadcastPostEngagement(postId)
   return { status: 'reposted' as const }
 }
@@ -857,7 +930,7 @@ export async function savePost(postId: string, userId: string) {
 export async function unsavePost(postId: string, userId: string) {
   await assertViewerCanAccessPost(postId, userId)
   const res = await db.postSave.deleteMany({ where: { postId, userId } })
-  await invalidateAllEntityReadCaches()
+  await invalidateFeedCachesForPostEngagement(postId)
   await broadcastPostEngagement(postId)
   return { removed: res.count > 0 }
 }

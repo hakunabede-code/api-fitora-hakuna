@@ -8,25 +8,26 @@ import {
 } from './cacheInvalidation.service.js'
 import { startOfWeekUTC, upsertWeeklyStatsFromActivities } from './weeklyStats.service.js'
 import logger from '../config/logger.js'
+import { serializeActivityForFeedList } from './feedSerialization.js'
 
 function canManageAll(userType: UserType) {
   return userType === 'ADMIN' || userType === 'SUPER_ADMIN'
 }
 
-async function syncActivityDerivedStats(userId: string, startedAt: Date): Promise<void> {
+function scheduleActivityDerivedStats(userId: string, startedAt: Date): void {
   const weekStart = startOfWeekUTC(startedAt)
-  try {
-    await upsertWeeklyStatsFromActivities(userId, weekStart)
-  } catch (e) {
+  void upsertWeeklyStatsFromActivities(userId, weekStart).catch((e) => {
     logger.warn({ err: (e as Error).message, userId }, 'Weekly stats upsert from activity failed')
-  }
+  })
 }
 
-async function invalidateActivityReadCaches(userId: string): Promise<void> {
-  await Promise.allSettled([
+function scheduleActivityReadCacheInvalidation(userId: string): void {
+  void Promise.allSettled([
     invalidateLeaderboardCaches(),
     invalidateWeeklyStatsCaches(userId),
-  ])
+  ]).catch((e) => {
+    logger.warn({ err: (e as Error).message, userId }, 'Activity cache invalidation failed')
+  })
 }
 
 function activityListSelect(withUser: boolean): Prisma.ActivitySelect {
@@ -70,7 +71,10 @@ export async function listActivities(
       }),
       db.activity.count({ where: { isPublic: true } }),
     ])
-    return { items: rows, total }
+    return {
+      items: rows.map((row) => serializeActivityForFeedList(row)),
+      total,
+    }
   }
 
   const targetUserId =
@@ -89,7 +93,10 @@ export async function listActivities(
     db.activity.count({ where: { userId: targetUserId } }),
   ])
 
-  return { items: rows, total }
+  return {
+    items: rows.map((row) => serializeActivityForFeedList(row)),
+    total,
+  }
 }
 
 export async function createActivity(
@@ -136,8 +143,8 @@ export async function createActivity(
       user: { select: { userId: true, name: true, type: true } },
     },
   })
-  await invalidateActivityReadCaches(userId)
-  await syncActivityDerivedStats(userId, data.startedAt)
+  scheduleActivityReadCacheInvalidation(userId)
+  scheduleActivityDerivedStats(userId, data.startedAt)
   return row
 }
 
@@ -181,7 +188,10 @@ export async function updateActivity(
     endedAt: Date
   }>,
 ) {
-  const existing = await db.activity.findUnique({ where: { id } })
+  const existing = await db.activity.findUnique({
+    where: { id },
+    select: { userId: true, startedAt: true },
+  })
   if (!existing) {
     throw new AppError('Activity not found', 404, 'ACTIVITY_NOT_FOUND_404')
   }
@@ -202,13 +212,16 @@ export async function updateActivity(
       user: { select: { userId: true, name: true, type: true } },
     },
   })
-  await invalidateActivityReadCaches(existing.userId)
-  await syncActivityDerivedStats(existing.userId, row.startedAt)
+  scheduleActivityReadCacheInvalidation(existing.userId)
+  scheduleActivityDerivedStats(existing.userId, row.startedAt)
   return row
 }
 
 export async function deleteActivity(id: string, actorUserId: string, actorType: UserType) {
-  const existing = await db.activity.findUnique({ where: { id } })
+  const existing = await db.activity.findUnique({
+    where: { id },
+    select: { userId: true, startedAt: true },
+  })
   if (!existing) {
     throw new AppError('Activity not found', 404, 'ACTIVITY_NOT_FOUND_404')
   }
@@ -216,6 +229,6 @@ export async function deleteActivity(id: string, actorUserId: string, actorType:
     throw new AppError('You do not have permission to delete this activity', 403, 'FORBIDDEN_403')
   }
   await db.activity.delete({ where: { id } })
-  await invalidateActivityReadCaches(existing.userId)
-  await syncActivityDerivedStats(existing.userId, existing.startedAt)
+  scheduleActivityReadCacheInvalidation(existing.userId)
+  scheduleActivityDerivedStats(existing.userId, existing.startedAt)
 }

@@ -1,4 +1,4 @@
-import type { NotificationType } from '@prisma/client'
+import { Prisma, type NotificationType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { supabase } from '../config/supabase.js'
 import { REALTIME_EVENTS } from '../constants/realtime-events.js'
@@ -177,20 +177,56 @@ export async function emitNotification(input: EmitNotificationInput) {
 
 export async function listNotifications(
   userId: string,
-  opts: { unreadOnly?: boolean; limit?: number },
+  opts: { unreadOnly?: boolean; limit?: number; before?: string },
 ) {
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100)
+  const before = opts.before?.trim()
+
+  let where: Prisma.NotificationWhereInput = {
+    userId,
+    ...(opts.unreadOnly ? { read: false } : {}),
+  }
+
+  if (before) {
+    const cursor = await db.notification.findFirst({
+      where: { id: before, userId },
+      select: { id: true, createdAt: true },
+    })
+    if (cursor) {
+      where = {
+        AND: [
+          where,
+          {
+            OR: [
+              { createdAt: { lt: cursor.createdAt } },
+              {
+                AND: [{ createdAt: cursor.createdAt }, { id: { lt: cursor.id } }],
+              },
+            ],
+          },
+        ],
+      }
+    }
+  }
+
   // Avoid N+1: single findMany with actor include (notifications list is not Redis-cached).
   const rows = await db.notification.findMany({
-    where: {
-      userId,
-      ...(opts.unreadOnly ? { read: false } : {}),
-    },
-    orderBy: { createdAt: 'desc' },
-    take: limit,
+    where,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: limit + 1,
     include: { actor: { select: actorSelect } },
   })
-  return rows.map(serializeNotification)
+
+  const hasMore = rows.length > limit
+  const slice = hasMore ? rows.slice(0, limit) : rows
+  const nextCursor =
+    hasMore && slice.length > 0 ? slice[slice.length - 1]!.id : null
+
+  return {
+    items: slice.map(serializeNotification),
+    hasMore,
+    nextCursor,
+  }
 }
 
 export async function markNotificationRead(userId: string, notificationId: string) {

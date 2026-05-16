@@ -60,7 +60,14 @@ export const listLikedPosts = async (c: Context<AppEnv>): Promise<Response> => {
 export const getPost = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const { id } = c.get('validatedParams') as { id: string }
-  const row = await postsService.getPost(id, user.userId)
+  const q = c.get('validatedQuery') as {
+    commentsLimit?: number
+    commentsBefore?: string
+  }
+  const row = await postsService.getPost(id, user.userId, {
+    commentsLimit: q.commentsLimit,
+    commentsBefore: q.commentsBefore,
+  })
   return response(c, 200, 'Post retrieved successfully', row)
 }
 

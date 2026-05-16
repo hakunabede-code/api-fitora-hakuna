@@ -1,6 +1,7 @@
 import { createMiddleware } from 'hono/factory'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { redis } from '../config/redis.js'
+import { deserializeRedisJsonValue } from '../helpers/cache.js'
 import type { AppEnv } from '../types/context.js'
 
 const IDEMPOTENCY_TTL_SEC = 86_400
@@ -33,18 +34,16 @@ export const idempotency = createMiddleware<AppEnv>(async (c, next) => {
   const userId = c.var?.user?.userId ?? 'anon'
   const cacheKey = `idempotency:${userId}:${key}`
 
-  const existing = await redis.get<string>(cacheKey)
+  const existing = await redis.get(cacheKey)
   if (existing) {
     if (existing === IN_FLIGHT_MARKER) {
       return c.json({ success: false, message: 'Duplicate request in progress' }, 409)
     }
-    try {
-      const parsed = JSON.parse(existing) as { status: number; body: unknown }
+    const parsed = deserializeRedisJsonValue<{ status: number; body: unknown }>(existing)
+    if (parsed) {
       return c.json(parsed.body as never, parsed.status as ContentfulStatusCode, {
         'X-Idempotent-Replayed': 'true',
       })
-    } catch {
-      // fall through — treat as miss
     }
   }
 
@@ -53,15 +52,13 @@ export const idempotency = createMiddleware<AppEnv>(async (c, next) => {
     nx: true,
   })
   if (!acquired) {
-    const again = await redis.get<string>(cacheKey)
+    const again = await redis.get(cacheKey)
     if (again && again !== IN_FLIGHT_MARKER) {
-      try {
-        const parsed = JSON.parse(again) as { status: number; body: unknown }
+      const parsed = deserializeRedisJsonValue<{ status: number; body: unknown }>(again)
+      if (parsed) {
         return c.json(parsed.body as never, parsed.status as ContentfulStatusCode, {
           'X-Idempotent-Replayed': 'true',
         })
-      } catch {
-        /* empty */
       }
     }
     return c.json({ success: false, message: 'Duplicate request in progress' }, 409)

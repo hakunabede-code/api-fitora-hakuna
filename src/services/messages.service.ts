@@ -4,17 +4,62 @@ import { db } from '../repositories/base.repository.js'
 import { Prisma } from '@prisma/client'
 import { profilePictureDocs } from './auth/userPayload.js'
 import { areMutualFriends, listMutualFriendPeerIds } from './follows.service.js'
+import { fileTypeFromBuffer } from 'file-type'
 import { uploadToStorage } from './storage/storage.service.js'
+import { supabaseFailureDetail } from '../errors/supabaseAuthErrorMap.js'
 import type { UploadedFile } from '../types/context.js'
 import { supabase, supabaseAdmin } from '../config/supabase.js'
 import { REALTIME_EVENTS } from '../constants/realtime-events.js'
 import logger from '../config/logger.js'
+import { redis } from '../config/redis.js'
+import { CACHE_PREFIX } from '../helpers/cache.js'
 import {
   actorDisplayLabel,
   emitNotification,
 } from './notifications.service.js'
 
 export const COMMUNITY_CHAT_ROOM_ID = 'fitora-community'
+
+const DM_SYNC_COOLDOWN_SEC = 86_400
+const DEFAULT_ROOMS_PAGE_SIZE = 50
+
+function encodeRoomListCursor(joinedAt: Date, roomId: string): string {
+  return Buffer.from(JSON.stringify({ joinedAt: joinedAt.toISOString(), roomId }), 'utf8').toString(
+    'base64url',
+  )
+}
+
+function decodeRoomListCursor(
+  raw: string,
+): { joinedAt: Date; roomId: string } | null {
+  try {
+    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as {
+      joinedAt?: string
+      roomId?: string
+    }
+    if (!parsed.joinedAt || !parsed.roomId) return null
+    const joinedAt = new Date(parsed.joinedAt)
+    if (Number.isNaN(joinedAt.getTime())) return null
+    return { joinedAt, roomId: parsed.roomId }
+  } catch {
+    return null
+  }
+}
+
+/** Debounced background DM room creation for mutual friends (not on list hot path). */
+export function scheduleMutualFriendDmRoomSync(viewerId: string): void {
+  void (async () => {
+    const lockKey = `${CACHE_PREFIX}dm-sync:${viewerId}`
+    try {
+      const locked = await redis.get(lockKey)
+      if (locked) return
+      await redis.set(lockKey, '1', { ex: DM_SYNC_COOLDOWN_SEC })
+    } catch {
+      // fail-open: proceed without lock
+    }
+    await syncMutualFriendDmRoomsIfNeeded(viewerId).catch(() => undefined)
+  })()
+}
 
 const messageUserSelect = {
   userId: true,
@@ -267,29 +312,56 @@ export async function listMessages(
   return { items, hasMore: rows.length === take }
 }
 
+/** Public bucket used for profile avatars — chat images live under `chat/`. */
+const CHAT_IMAGE_BUCKET = 'profiles'
+
 export async function uploadChatImage(
   userId: string,
   roomId: string,
   file: UploadedFile,
 ): Promise<{ url: string }> {
   await assertRoomMember(userId, roomId)
-  const sharp = (await import('sharp')).default
-  const webpBuffer = await sharp(file.buffer)
-    .rotate()
-    .resize({ width: 1280, height: 1280, fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 80 })
-    .toBuffer()
 
-  const objectPath = `${roomId}/${randomUUID()}.webp`
-  const { error } = await supabaseAdmin.storage.from('chat-media').upload(objectPath, webpBuffer, {
+  const detected = await fileTypeFromBuffer(file.buffer)
+  const allowed = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'])
+  if (!detected || !allowed.has(detected.mime)) {
+    throw new AppError(
+      'Image must be JPEG, PNG, WebP, or HEIC',
+      400,
+      'INVALID_FILE_TYPE_400',
+    )
+  }
+
+  const sharp = (await import('sharp')).default
+  let webpBuffer: Buffer
+  try {
+    webpBuffer = await sharp(file.buffer)
+      .rotate()
+      .resize({ width: 1280, height: 1280, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toBuffer()
+  } catch (err) {
+    logger.warn({ err, roomId }, 'chat image processing failed')
+    throw new AppError('Could not process image', 400, 'INVALID_FILE_TYPE_400')
+  }
+
+  const objectPath = `chat/${roomId}/${randomUUID()}.webp`
+  const { error } = await supabaseAdmin.storage.from(CHAT_IMAGE_BUCKET).upload(objectPath, webpBuffer, {
     contentType: 'image/webp',
     upsert: false,
   })
   if (error) {
-    logger.warn({ message: error.message, roomId, objectPath }, 'chat-media upload failed')
-    throw new AppError('Image upload failed', 500, 'UPLOAD_FAILED_500')
+    logger.warn(
+      { message: error.message, roomId, objectPath, bucket: CHAT_IMAGE_BUCKET },
+      'chat image storage upload failed',
+    )
+    throw new AppError(
+      supabaseFailureDetail('Image upload failed', error.message),
+      500,
+      'UPLOAD_FAILED_500',
+    )
   }
-  const { data } = supabaseAdmin.storage.from('chat-media').getPublicUrl(objectPath)
+  const { data } = supabaseAdmin.storage.from(CHAT_IMAGE_BUCKET).getPublicUrl(objectPath)
   if (!data.publicUrl) {
     throw new AppError('Image upload failed', 500, 'UPLOAD_FAILED_500')
   }
@@ -407,12 +479,37 @@ export async function unsendMessage(viewerUserId: string, messageId: string) {
   return updated
 }
 
-export async function listMyRooms(userId: string) {
-  await syncMutualFriendDmRoomsIfNeeded(userId)
+export async function listMyRooms(
+  userId: string,
+  query: { limit?: number; cursor?: string } = {},
+) {
+  scheduleMutualFriendDmRoomSync(userId)
+
+  const limit = Math.min(Math.max(query.limit ?? DEFAULT_ROOMS_PAGE_SIZE, 1), 100)
+  const cursorRaw = query.cursor?.trim()
+  const cursorDecoded = cursorRaw ? decodeRoomListCursor(cursorRaw) : null
+  if (cursorRaw && !cursorDecoded) {
+    throw new AppError('Invalid cursor', 400, 'INVALID_CURSOR_400')
+  }
+
+  const cursorWhere: Prisma.ChatRoomMemberWhereInput = cursorDecoded
+    ? {
+        OR: [
+          { joinedAt: { lt: cursorDecoded.joinedAt } },
+          {
+            AND: [
+              { joinedAt: cursorDecoded.joinedAt },
+              { roomId: { lt: cursorDecoded.roomId } },
+            ],
+          },
+        ],
+      }
+    : {}
 
   const memberships = await db.chatRoomMember.findMany({
-    where: { userId },
-    orderBy: { joinedAt: 'asc' },
+    where: { userId, ...cursorWhere },
+    orderBy: [{ joinedAt: 'desc' }, { roomId: 'desc' }],
+    take: limit + 1,
     include: {
       room: {
         select: {
@@ -511,7 +608,10 @@ export async function listMyRooms(userId: string) {
     }
   }
 
-  return memberships.map((m) => {
+  const hasMore = memberships.length > limit
+  const pageMemberships = hasMore ? memberships.slice(0, limit) : memberships
+
+  const items = pageMemberships.map((m) => {
     const isDm = m.room.id.startsWith('dm-')
     const peerProfilePictureUrl = isDm ? peerPictureByRoomId.get(m.room.id) ?? null : null
     const lastMessage = lastMessageByRoomId.get(m.room.id) ?? null
@@ -523,6 +623,12 @@ export async function listMyRooms(userId: string) {
     )
     return { ...m, peerProfilePictureUrl, lastMessage, hasUnread }
   })
+
+  const tail = pageMemberships[pageMemberships.length - 1]
+  const nextCursor =
+    hasMore && tail ? encodeRoomListCursor(tail.joinedAt, tail.room.id) : null
+
+  return { items, hasMore, nextCursor }
 }
 
 export async function createRoom(userId: string, input: { id: string; name: string; isPublic: boolean }) {
@@ -762,12 +868,15 @@ async function syncMutualFriendDmRoomsIfNeeded(viewerId: string): Promise<void> 
     select: { roomId: true },
   })
   const existingIds = new Set(existingDmRows.map((r) => r.roomId))
-  for (const peerId of mutualPeerIds) {
+  const toCreate = mutualPeerIds.filter((peerId) => {
     const rid = directRoomIdFor(viewerId, peerId)
-    if (existingIds.has(rid)) continue
-    await ensureFriendDirectRoom(viewerId, peerId).catch(() => undefined)
-    existingIds.add(rid)
-  }
+    return !existingIds.has(rid)
+  })
+  await Promise.all(
+    toCreate.map((peerId) =>
+      ensureFriendDirectRoom(viewerId, peerId).catch(() => undefined),
+    ),
+  )
 }
 
 export async function inviteMember(userId: string, roomId: string, memberUserId: string) {

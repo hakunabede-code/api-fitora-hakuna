@@ -1,6 +1,11 @@
 import type { Document, FileCategory } from '@prisma/client'
 import { documentRepository } from '../repositories/document.repository.js'
-import { invalidateAllEntityReadCaches } from './cacheInvalidation.service.js'
+import { invalidateProfileMeCache } from './auth/profile.service.js'
+import {
+  invalidateFeedCachesForUsers,
+  invalidateFollowDiscoveryCaches,
+  invalidateLeaderboardCaches,
+} from './cacheInvalidation.service.js'
 import { supabaseAdmin } from '../config/supabase.js'
 import { AppError } from '../errors/AppError.js'
 import { uploadToStorage, deleteFromStorage } from '../services/storage/storage.service.js'
@@ -9,6 +14,20 @@ import { getCachedSignedUrl } from '../redis/signedUrlCache.js'
 import type { UploadedFile } from '../types/context.js'
 
 const SIGNED_URL_TTL_SEC = 3600
+
+async function invalidateCachesAfterDocumentChange(
+  userId: string,
+  category: FileCategory,
+): Promise<void> {
+  if (category === 'PROFILE_PICTURE') {
+    await Promise.allSettled([
+      invalidateProfileMeCache(userId),
+      invalidateLeaderboardCaches(),
+      invalidateFeedCachesForUsers([userId]),
+      invalidateFollowDiscoveryCaches(userId),
+    ])
+  }
+}
 
 /** BigInt fileSize → number for JSON */
 function plainFileSize(doc: { fileSize?: bigint; [k: string]: unknown }) {
@@ -73,10 +92,12 @@ export const createDocument = async (
         deletedAt: null,
       },
     })
-    for (const d of existing) {
-      await removeStoredFile(d)
-      await softDeleteDocument(d.documentId, { skipInvalidate: true })
-    }
+    await Promise.all(
+      existing.map(async (d) => {
+        await removeStoredFile(d)
+        await softDeleteDocument(d.documentId, { skipInvalidate: true })
+      }),
+    )
   }
 
   const { path: storagePath, publicUrl, mimeType } = await uploadToStorage(buffer, category)
@@ -95,14 +116,17 @@ export const createDocument = async (
       category,
     },
   })
-  await invalidateAllEntityReadCaches()
+  await invalidateCachesAfterDocumentChange(opts.userId, category)
   return doc
 }
+
+const MY_DOCUMENTS_LIST_MAX = 200
 
 export const getDocumentsByUserId = async (userId: string) => {
   return documentRepository.findMany({
     where: { userId, deletedAt: null },
     orderBy: { createdAt: 'desc' },
+    take: MY_DOCUMENTS_LIST_MAX,
   })
 }
 
@@ -127,7 +151,7 @@ export const updateDocumentOriginalName = async (
     where: { documentId },
     data: { originalName },
   })
-  await invalidateAllEntityReadCaches()
+  await invalidateCachesAfterDocumentChange(ownerUserId, doc.category)
   return updated
 }
 
@@ -140,7 +164,7 @@ export const softDeleteDocument = async (
     data: { deletedAt: new Date() },
   })
   if (!options?.skipInvalidate) {
-    await invalidateAllEntityReadCaches()
+    await invalidateCachesAfterDocumentChange(row.userId, row.category)
   }
   return row
 }
