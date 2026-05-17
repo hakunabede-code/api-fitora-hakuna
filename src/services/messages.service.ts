@@ -600,8 +600,7 @@ export async function listMyRooms(
       ORDER BY m.room_id, m.created_at DESC
     `
     for (const lm of lastRows) {
-      const raw = lm.content.trim().replace(/\s+/g, ' ')
-      const text = raw.length > 500 ? `${raw.slice(0, 497)}…` : raw
+      const text = chatMessagePreview(lm.content, 500)
       const senderUsername = lm.username?.trim() || lm.name?.trim() || 'Someone'
       lastMessageByRoomId.set(lm.roomId, {
         text,

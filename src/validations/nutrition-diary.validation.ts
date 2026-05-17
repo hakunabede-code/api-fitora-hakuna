@@ -18,12 +18,12 @@ export const nutritionHistoryQuerySchema = z.object({
 export const createNutritionDiaryEntryBodySchema = z.object({
   logDate: logDateSchema,
   meal: mealSchema,
-  name: z.string().trim().min(1).max(200),
-  servingLabel: z.string().trim().min(1).max(120),
-  kcal: z.number().int().min(0).max(5000),
-  protein: z.number().int().min(0).max(500),
-  carbs: z.number().int().min(0).max(1000),
-  fat: z.number().int().min(0).max(500),
+  name: z.string().trim().min(1).max(100),
+  servingLabel: z.string().trim().max(50).optional(),
+  kcal: z.number().int().min(0).max(9999),
+  protein: z.number().int().min(0).max(999).optional().default(0),
+  carbs: z.number().int().min(0).max(999).optional().default(0),
+  fat: z.number().int().min(0).max(999).optional().default(0),
   quantity: z.number().int().min(1).max(999).optional().default(1),
 })
 

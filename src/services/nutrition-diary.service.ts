@@ -96,11 +96,11 @@ export async function createNutritionDiaryEntry(
     logDate: string
     meal: string
     name: string
-    servingLabel: string
+    servingLabel?: string
     kcal: number
-    protein: number
-    carbs: number
-    fat: number
+    protein?: number
+    carbs?: number
+    fat?: number
     quantity?: number
   },
 ) {
@@ -110,17 +110,20 @@ export async function createNutritionDiaryEntry(
     throw new AppError('Quantity must be between 1 and 999', 400, 'INVALID_QUANTITY_400')
   }
 
+  const serving =
+    (data.servingLabel ?? '').trim().slice(0, 50) || '1 serving'
+
   const entry = await prisma.nutritionDiaryEntry.create({
     data: {
       userId,
       logDate: data.logDate,
       meal: data.meal,
-      name: data.name.trim().slice(0, 200),
-      servingLabel: data.servingLabel.trim().slice(0, 120),
+      name: data.name.trim().slice(0, 100),
+      servingLabel: serving,
       kcal: data.kcal,
-      protein: data.protein,
-      carbs: data.carbs,
-      fat: data.fat,
+      protein: data.protein ?? 0,
+      carbs: data.carbs ?? 0,
+      fat: data.fat ?? 0,
       quantity: qty,
     },
   })
