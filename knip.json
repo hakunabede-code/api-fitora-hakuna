@@ -1,7 +1,5 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/server.ts"],
-  "ignoreBinaries": ["lint-staged"],
   "ignoreDependencies": ["lint-staged", "pino-pretty"],
-  "ignore": [".husky/pre-commit", "pm2.ecosystem.config.cjs", "scripts/**", "docs/**", "**/*.test.ts", "BE_TREE_DETAILED.txt"]
+  "ignore": [".husky/pre-commit", "pm2.ecosystem.config.cjs", "scripts/**"]
 }
