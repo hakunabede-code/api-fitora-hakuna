@@ -27,6 +27,14 @@ export const listPosts = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 200, 'Posts retrieved successfully', items, null, [], metaOut, links)
 }
 
+export const listExploreRoutePosts = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const q = c.get('validatedQuery') as { page: number; limit: number }
+  const { items, total, cache } = await postsService.listExploreRoutePosts(q, user.userId)
+  setCacheHeader(c, cache)
+  const { meta, links } = buildPagination(c, q.page, q.limit, total)
+  return response(c, 200, 'Posts retrieved successfully', items, null, [], meta, links)
+}
 
 export const createPost = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')

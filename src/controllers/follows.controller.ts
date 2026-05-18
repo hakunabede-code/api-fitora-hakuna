@@ -72,6 +72,14 @@ export const getPublicProfile = async (c: Context<AppEnv>): Promise<Response> =>
   return response(c, 200, 'Public profile retrieved successfully', item)
 }
 
+export const listPublicTrainerReviews = async (c: Context<AppEnv>): Promise<Response> => {
+  const { username } = c.get('validatedParams') as { username: string }
+  const q = c.get('validatedQuery') as { page: number; limit: number }
+  const { items, total } = await followsService.listPublicTrainerReviews(username, q)
+  const { meta, links } = buildPagination(c, q.page, q.limit, total)
+  return response(c, 200, 'Trainer reviews retrieved successfully', items, null, [], meta, links)
+}
+
 export const listPublicPosts = async (c: Context<AppEnv>): Promise<Response> => {
   const { username } = c.get('validatedParams') as { username: string }
   const q = c.get('validatedQuery') as { page: number; limit: number }

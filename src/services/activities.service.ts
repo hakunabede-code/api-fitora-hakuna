@@ -2,18 +2,13 @@ import { Prisma } from '@prisma/client'
 import type { UserType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
-import { env } from '../config/env.js'
-import { CACHE_PREFIX, cacheGet, cacheSet } from '../helpers/cache.js'
 import {
   invalidateLeaderboardCaches,
   invalidateWeeklyStatsCaches,
 } from './cacheInvalidation.service.js'
 import { startOfWeekUTC, upsertWeeklyStatsFromActivities } from './weeklyStats.service.js'
 import logger from '../config/logger.js'
-import {
-  serializeActivityForFeedList,
-  thinActivityRouteForFeedJson,
-} from './feedSerialization.js'
+import { serializeActivityForFeedList } from './feedSerialization.js'
 
 function canManageAll(userType: UserType) {
   return userType === 'ADMIN' || userType === 'SUPER_ADMIN'
@@ -57,103 +52,6 @@ function activityListSelect(withUser: boolean): Prisma.ActivitySelect {
     ...base,
     user: { select: { userId: true, name: true, type: true } },
   }
-}
-
-export type ExploreRouteItem = {
-  id: string
-  title: string
-  distance: number
-  elevGain: number
-  route: Prisma.JsonValue | null
-  username: string
-  likes: number
-  postId: string | null
-}
-
-export async function listExploreRoutes(
-  viewerId: string,
-  query: { page: number; limit: number },
-) {
-  const cacheKey = `${CACHE_PREFIX}explore-routes:${viewerId}:${query.page}:${query.limit}`
-  try {
-    const hit = await cacheGet<Awaited<ReturnType<typeof listExploreRoutesUncached>>>(cacheKey)
-    if (hit != null) return hit
-  } catch (e) {
-    logger.warn({ err: (e as Error).message }, 'Redis explore-routes cache get failed (fail-open)')
-  }
-
-  const data = await listExploreRoutesUncached(query)
-  try {
-    await cacheSet(cacheKey, data, env.CACHE_EXPLORE_PEOPLE_TTL_SEC)
-  } catch (e) {
-    logger.warn({ err: (e as Error).message }, 'Redis explore-routes cache set failed')
-  }
-  return data
-}
-
-async function listExploreRoutesUncached(query: { page: number; limit: number }) {
-  const skip = (query.page - 1) * query.limit
-  const limit = query.limit
-
-  type ExploreRouteRow = {
-    id: string
-    title: string
-    distance: number
-    elev_gain: number
-    route: Prisma.JsonValue
-    username: string
-    post_id: string | null
-    likes: number
-  }
-
-  const [itemsRaw, countRows] = await Promise.all([
-    db.$queryRaw<ExploreRouteRow[]>(Prisma.sql`
-      SELECT
-        a.id,
-        a.title,
-        a.distance_km AS distance,
-        a.elev_gain_m AS elev_gain,
-        a.route,
-        u.username,
-        p.id AS post_id,
-        COALESCE(lc.like_count, 0)::int AS likes
-      FROM public.activities a
-      INNER JOIN public.users u ON u.user_id = a.user_id
-      LEFT JOIN public.posts p
-        ON p.activity_id = a.id AND p.visibility = 'PUBLIC'::"PostVisibility"
-      LEFT JOIN (
-        SELECT l.post_id, COUNT(*)::int AS like_count
-        FROM public.likes l
-        GROUP BY l.post_id
-      ) lc ON lc.post_id = p.id
-      WHERE a.is_public = true
-        AND u.deleted_at IS NULL
-      ORDER BY COALESCE(lc.like_count, 0) DESC, a.started_at DESC
-      LIMIT ${limit}
-      OFFSET ${skip}
-    `),
-    db.$queryRaw<{ count: bigint }[]>(Prisma.sql`
-      SELECT COUNT(*)::bigint AS count
-      FROM public.activities a
-      INNER JOIN public.users u ON u.user_id = a.user_id
-      WHERE a.is_public = true
-        AND u.deleted_at IS NULL
-    `),
-  ])
-
-  const total = Number(countRows[0]?.count ?? 0)
-  const items: ExploreRouteItem[] = itemsRaw.map((row) => ({
-    id: row.id,
-    title: row.title,
-    distance: row.distance,
-    elevGain: row.elev_gain,
-    route: thinActivityRouteForFeedJson(row.route),
-    username: row.username,
-    likes: row.likes,
-    postId: row.post_id,
-  }))
-
-  return { items, total }
 }
 
 export async function listActivities(
@@ -220,8 +118,8 @@ export async function createActivity(
     endedAt: Date
   },
 ) {
-  if (userType !== 'ATHLETE') {
-    throw new AppError('Only athletes can log activities', 403, 'FORBIDDEN_403')
+  if (userType !== 'ATHLETE' && userType !== 'TRAINER') {
+    throw new AppError('Only athletes and trainers can log activities', 403, 'FORBIDDEN_403')
   }
 
   const row = await db.activity.create({

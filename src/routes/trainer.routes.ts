@@ -9,6 +9,7 @@ const trainer = new Hono<AppEnv>()
 trainer.use('*', authenticate, requireVerifiedEmail)
 
 trainer.post('/apply', validateZod(applyTrainerSchema), ctrl.apply)
+trainer.patch('/me/application', validateZod(applyTrainerSchema), ctrl.updateApplication)
 trainer.get('/me', ctrl.getMe)
 trainer.post('/me/payment', ctrl.payment)
 

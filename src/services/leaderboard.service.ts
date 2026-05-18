@@ -234,7 +234,7 @@ export async function getLeaderboard(
   viewerUserId: string,
   viewerType: UserType,
 ): Promise<CachedResult<LeaderboardTopPayload & { viewer: LeaderboardViewerPayload }>> {
-  if (viewerType !== 'ATHLETE' && viewerType !== 'ADMIN' && viewerType !== 'SUPER_ADMIN') {
+  if (viewerType !== 'ATHLETE' && viewerType !== 'TRAINER' && viewerType !== 'ADMIN' && viewerType !== 'SUPER_ADMIN') {
     throw new AppError('Forbidden', 403, 'FORBIDDEN_403')
   }
 

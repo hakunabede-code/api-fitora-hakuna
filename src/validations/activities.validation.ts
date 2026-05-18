@@ -31,8 +31,3 @@ export const listActivitiesQuerySchema = z.object({
   userId: z.string().uuid().optional(),
   publicOnly: z.coerce.boolean().optional(),
 })
-
-export const exploreRoutesQuerySchema = z.object({
-  page: z.coerce.number().int().positive().optional().default(1),
-  limit: z.coerce.number().int().positive().max(50).optional().default(20),
-})

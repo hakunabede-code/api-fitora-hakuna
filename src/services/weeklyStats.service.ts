@@ -26,7 +26,7 @@ export async function getMyWeeklyStats(
   userType: UserType,
   weekStart?: string,
 ): Promise<CachedResult<WeeklyStats | null>> {
-  if (userType !== 'ATHLETE' && userType !== 'ADMIN' && userType !== 'SUPER_ADMIN') {
+  if (userType !== 'ATHLETE' && userType !== 'TRAINER' && userType !== 'ADMIN' && userType !== 'SUPER_ADMIN') {
     throw new AppError('Forbidden', 403, 'FORBIDDEN_403')
   }
   const start = weekStart ? new Date(`${weekStart}T00:00:00.000Z`) : startOfWeekUTC(new Date())
@@ -47,7 +47,7 @@ export async function getMyWeeklyStats(
 }
 
 export async function getWeeklyStatsHistory(userId: string, userType: UserType, weeks: number) {
-  if (userType !== 'ATHLETE' && userType !== 'ADMIN' && userType !== 'SUPER_ADMIN') {
+  if (userType !== 'ATHLETE' && userType !== 'TRAINER' && userType !== 'ADMIN' && userType !== 'SUPER_ADMIN') {
     throw new AppError('Forbidden', 403, 'FORBIDDEN_403')
   }
   const n = Math.min(Math.max(weeks, 1), 52)

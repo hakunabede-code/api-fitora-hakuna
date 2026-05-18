@@ -21,6 +21,12 @@ follows.get(
   validateZod(followListQuerySchema, 'query'),
   ctrl.listPublicPosts,
 )
+follows.get(
+  '/public/:username/trainer-reviews',
+  validateZod(publicProfileParamsSchema, 'params'),
+  validateZod(followListQuerySchema, 'query'),
+  ctrl.listPublicTrainerReviews,
+)
 
 follows.use('*', authenticate, requireVerifiedEmail)
 

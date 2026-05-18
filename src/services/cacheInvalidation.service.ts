@@ -46,7 +46,10 @@ export async function invalidateFeedAfterPostWrite(
     const userIds = [authorUserId, ...followerRows.map((r) => r.followerId)]
     await invalidateFeedCachesForUsers(userIds)
     if (visibility === 'PUBLIC') {
-      await invalidatePublicFeedCaches()
+      await Promise.allSettled([
+        invalidatePublicFeedCaches(),
+        cacheDelPattern(`${CACHE_PREFIX}explore-route-posts:*`),
+      ])
     }
   } catch (e) {
     logger.warn({ err: (e as Error).message, authorUserId }, 'Feed cache invalidation failed (fail-open)')
@@ -78,6 +81,7 @@ export async function invalidateFeedCachesForPostEngagement(postId: string): Pro
     })
     if (!post) return
     await invalidateFeedAfterPostWrite(post.userId, post.visibility)
+    await cacheDelPattern(`${CACHE_PREFIX}explore-route-posts:*`)
   } catch (e) {
     logger.warn({ err: (e as Error).message, postId }, 'Post engagement feed cache invalidation failed')
   }

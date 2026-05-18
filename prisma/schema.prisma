@@ -499,6 +499,8 @@ model TrainerProfile {
   specializations String[]      @map("specializations")
   gymName         String?       @map("gym_name")
   area            String?       @map("area")
+  offersOnline    Boolean       @default(false) @map("offers_online")
+  offersInPerson  Boolean       @default(true) @map("offers_in_person")
   languages       String[]      @map("languages")
 
   status          TrainerStatus @default(PENDING) @map("status")

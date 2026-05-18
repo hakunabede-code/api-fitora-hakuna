@@ -17,14 +17,6 @@ export const listActivities = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 200, 'Activities retrieved successfully', items, null, [], meta, links)
 }
 
-export const listExploreRoutes = async (c: Context<AppEnv>): Promise<Response> => {
-  const user = c.get('user')
-  const q = c.get('validatedQuery') as { page: number; limit: number }
-  const { items, total } = await activitiesService.listExploreRoutes(user.userId, q)
-  const { meta, links } = buildPagination(c, q.page, q.limit, total)
-  return response(c, 200, 'Routes retrieved successfully', items, null, [], meta, links)
-}
-
 export const createActivity = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const body = c.get('validatedBody') as {

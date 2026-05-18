@@ -18,6 +18,8 @@ const publicTrainerProfileSelect = {
   area: true,
   specializations: true,
   gymName: true,
+  offersOnline: true,
+  offersInPerson: true,
   totalClients: true,
   responseRate: true,
   reviews: {
@@ -54,6 +56,8 @@ type PublicTrainerProfileRow = {
   area: string | null
   specializations: string[]
   gymName: string | null
+  offersOnline: boolean
+  offersInPerson: boolean
   totalClients: number
   responseRate: number
   reviews: { rating: number }[]
@@ -369,6 +373,67 @@ export async function getPublicProfileByUsername(username: string) {
     throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
   }
   return withPublicTrainerProfile(user)
+}
+
+export async function listPublicTrainerReviews(
+  username: string,
+  query: { page: number; limit: number },
+) {
+  const normalized = username.trim().toLowerCase()
+  const trainer = await db.trainerProfile.findFirst({
+    where: {
+      status: 'APPROVED',
+      user: {
+        deletedAt: null,
+        username: { equals: normalized, mode: 'insensitive' },
+      },
+    },
+    select: { id: true },
+  })
+  if (!trainer) {
+    throw new AppError('Trainer not found', 404, 'TRAINER_NOT_FOUND_404')
+  }
+
+  const where = { trainerId: trainer.id }
+  const skip = (query.page - 1) * query.limit
+  const [rows, total] = await Promise.all([
+    db.trainerReview.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take: query.limit,
+      select: {
+        id: true,
+        rating: true,
+        comment: true,
+        createdAt: true,
+        reviewer: {
+          select: {
+            userId: true,
+            username: true,
+            name: true,
+            documents: profilePictureDocs,
+          },
+        },
+      },
+    }),
+    db.trainerReview.count({ where }),
+  ])
+
+  const items = rows.map((row) => ({
+    id: row.id,
+    rating: row.rating,
+    comment: row.comment,
+    createdAt: row.createdAt.toISOString(),
+    reviewer: {
+      userId: row.reviewer.userId,
+      username: row.reviewer.username,
+      name: row.reviewer.name,
+      profilePictureUrl: row.reviewer.documents[0]?.fileUrl ?? null,
+    },
+  }))
+
+  return { items, total }
 }
 
 export async function listPublicPostsByUsername(

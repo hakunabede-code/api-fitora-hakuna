@@ -9,6 +9,7 @@ import {
   postIdParamsSchema,
   postCommentParamsSchema,
   listPostsQuerySchema,
+  listExploreRoutePostsQuerySchema,
   listSavedPostsQuerySchema,
   createCommentBodySchema,
   reportPostBodySchema,
@@ -22,6 +23,11 @@ posts.use('*', authenticate, requireVerifiedEmail)
 posts.get('/', validateZod(listPostsQuerySchema, 'query'), ctrl.listPosts)
 posts.get('/saved', validateZod(listSavedPostsQuerySchema, 'query'), ctrl.listSavedPosts)
 posts.get('/liked', validateZod(listSavedPostsQuerySchema, 'query'), ctrl.listLikedPosts)
+posts.get(
+  '/explore-routes',
+  validateZod(listExploreRoutePostsQuerySchema, 'query'),
+  ctrl.listExploreRoutePosts,
+)
 posts.post('/', validateZod(createPostBodySchema, 'body'), ctrl.createPost)
 posts.get(
   '/:id',

@@ -235,6 +235,126 @@ export async function listPosts(
   return { ...result, cache: 'MISS' }
 }
 
+const exploreRoutePostsCachePrefix = `${CACHE_PREFIX}explore-route-posts:`
+
+export async function listExploreRoutePosts(
+  query: { page: number; limit: number },
+  viewerUserId: string,
+): Promise<{
+  items: Awaited<ReturnType<typeof mapFeedPostRows>>
+  total: number
+  cache: CacheStatus
+}> {
+  const limit = Math.min(Math.max(query.limit, 1), 50)
+  const cacheKey = `${exploreRoutePostsCachePrefix}${viewerUserId}:${query.page}:${limit}`
+  try {
+    const hit = await cacheGet<{ items: Awaited<ReturnType<typeof mapFeedPostRows>>; total: number }>(
+      cacheKey,
+    )
+    if (hit != null) {
+      return { ...hit, cache: 'HIT' }
+    }
+  } catch (e) {
+    logger.warn({ err: (e as Error).message }, 'Redis explore-route-posts cache get failed (fail-open)')
+  }
+
+  const t0 = Date.now()
+  const result = await listExploreRoutePostsUncached(viewerUserId, query.page, limit)
+  logFeedPerf('posts.exploreRoutes.uncached', Date.now() - t0, { limit })
+  try {
+    await cacheSet(cacheKey, result, env.CACHE_EXPLORE_PEOPLE_TTL_SEC)
+  } catch (e) {
+    logger.warn({ err: (e as Error).message }, 'Redis explore-route-posts cache set failed')
+  }
+  return { ...result, cache: 'MISS' }
+}
+
+async function listExploreRoutePostsUncached(viewerUserId: string, page: number, limit: number) {
+  const skip = (page - 1) * limit
+
+  const likeJoin = Prisma.sql`
+    LEFT JOIN (
+      SELECT l.post_id, COUNT(*)::int AS like_count
+      FROM public.likes l
+      GROUP BY l.post_id
+    ) lc ON lc.post_id = p.id
+  `
+
+  const baseFrom = Prisma.sql`
+    FROM public.posts p
+    INNER JOIN public.activities a ON a.id = p.activity_id
+    INNER JOIN public.users u ON u.user_id = p.user_id
+    ${likeJoin}
+    WHERE p.visibility = 'PUBLIC'::"PostVisibility"
+      AND p.activity_id IS NOT NULL
+      AND u.deleted_at IS NULL
+      AND a.is_public = true
+      AND a.distance_km >= 1
+      AND COALESCE(lc.like_count, 0) > 0
+      AND a.route IS NOT NULL
+      AND jsonb_typeof(a.route::jsonb) = 'object'
+      AND (
+        (a.route::jsonb ? 'path' AND jsonb_array_length(COALESCE(a.route::jsonb->'path', '[]'::jsonb)) >= 2)
+        OR (a.route::jsonb ? 'trackedPath' AND jsonb_array_length(COALESCE(a.route::jsonb->'trackedPath', '[]'::jsonb)) >= 2)
+        OR (a.route::jsonb ? 'routePath' AND jsonb_array_length(COALESCE(a.route::jsonb->'routePath', '[]'::jsonb)) >= 2)
+        OR (NULLIF(btrim(a.route::jsonb->>'routeId'), '') IS NOT NULL)
+        OR (NULLIF(btrim(a.route::jsonb->>'id'), '') IS NOT NULL)
+      )
+  `
+
+  const [idRows, countRows] = await Promise.all([
+    db.$queryRaw<{ id: string }[]>(Prisma.sql`
+      SELECT p.id
+      ${baseFrom}
+      ORDER BY COALESCE(lc.like_count, 0) DESC, p.created_at DESC, p.id DESC
+      LIMIT ${limit}
+      OFFSET ${skip}
+    `),
+    db.$queryRaw<{ count: bigint }[]>(Prisma.sql`
+      SELECT COUNT(*)::bigint AS count
+      ${baseFrom}
+    `),
+  ])
+
+  const total = Number(countRows[0]?.count ?? 0)
+  const ids = idRows.map((r) => r.id)
+  if (ids.length === 0) {
+    return { items: [], total }
+  }
+
+  const rows = await db.post.findMany({
+    where: { id: { in: ids } },
+    include: {
+      user: { select: feedUserSelect },
+      activity: {
+        select: feedListActivitySelect,
+      },
+      likes: {
+        where: { userId: viewerUserId },
+        select: { id: true },
+        take: 1,
+      },
+      saves: {
+        where: { userId: viewerUserId },
+        select: { id: true },
+        take: 1,
+      },
+      _count: { select: { likes: true, comments: true, saves: true } },
+    },
+  })
+
+  const order = new Map(ids.map((id, i) => [id, i]))
+  const sorted = [...rows].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
+
+  const followingSet = await loadViewerFollowsAuthors(
+    viewerUserId,
+    sorted.map((r) => r.userId),
+  )
+  const items = await mapFeedPostRows(sorted as FeedPostRow[], viewerUserId, followingSet)
+
+  return { items, total }
+}
+
 async function listPostsUncached(
   query: { page: number; limit: number; feed?: 'all' | 'following'; cursor?: string },
   viewerUserId: string,
@@ -506,7 +626,7 @@ export async function createPost(
     locationLabel?: string | null
   },
 ) {
-  if (userType !== 'ATHLETE' && userType !== 'ADMIN' && userType !== 'SUPER_ADMIN') {
+  if (userType !== 'ATHLETE' && userType !== 'TRAINER' && userType !== 'ADMIN' && userType !== 'SUPER_ADMIN') {
     throw new AppError('You cannot create posts', 403, 'FORBIDDEN_403')
   }
   const normalizedVisibility =

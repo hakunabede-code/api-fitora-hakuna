@@ -54,6 +54,12 @@ export const listPostsQuerySchema = z.object({
   cursor: z.string().min(1).optional(),
 })
 
+/** Explore → Routes: public posts with activity route, ≥1 km, at least one like, sorted by likes. */
+export const listExploreRoutePostsQuerySchema = z.object({
+  page: z.coerce.number().int().positive().optional().default(1),
+  limit: z.coerce.number().int().positive().max(50).optional().default(10),
+})
+
 export const listSavedPostsQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(10),

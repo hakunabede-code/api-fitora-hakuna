@@ -11,6 +11,13 @@ export const apply = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 201, 'Trainer application submitted successfully', profile)
 }
 
+export const updateApplication = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const body = c.get('validatedBody') as ApplyTrainerDto
+  const profile = await trainerService.updatePendingTrainerApplication(user.userId, body)
+  return response(c, 200, 'Trainer application updated successfully', profile)
+}
+
 export const getMe = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const profile = await trainerService.getMyTrainerProfile(user.userId)
