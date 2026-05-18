@@ -5,12 +5,13 @@ import { REALTIME_EVENTS } from '../constants/realtime-events.js'
 import { resolvePublicWebBaseForEmailLinks } from '../helpers/frontendOrigin.js'
 import logger from '../config/logger.js'
 import { sendWebPushToUser } from './push/push.service.js'
+import { isNotificationTypeEnabled } from './notification-preferences.service.js'
 
 const actorSelect = { userId: true, username: true, name: true } as const
 
 export type NotificationDto = {
   id: string
-  type: 'like' | 'comment' | 'follow' | 'message'
+  type: 'like' | 'comment' | 'follow' | 'message' | 'leaderboard'
   title: string
   body: string
   read: boolean
@@ -33,6 +34,8 @@ function mapTypeToClient(type: NotificationType): NotificationDto['type'] {
       return 'follow'
     case 'MESSAGE':
       return 'message'
+    case 'LEADERBOARD':
+      return 'leaderboard'
     default:
       return 'like'
   }
@@ -48,6 +51,8 @@ function mapTypeToRealtimeEvent(type: NotificationType): string | null {
       return REALTIME_EVENTS.NOTIF_FOLLOW
     case 'MESSAGE':
       return REALTIME_EVENTS.NOTIF_MESSAGE
+    case 'LEADERBOARD':
+      return REALTIME_EVENTS.NOTIF_LEADERBOARD
     default:
       return null
   }
@@ -140,6 +145,9 @@ export async function emitNotification(input: EmitNotificationInput) {
     input
 
   if (actorUserId && actorUserId === recipientUserId) return null
+
+  const enabled = await isNotificationTypeEnabled(recipientUserId, type)
+  if (!enabled) return null
 
   const row = await db.notification.create({
     data: {

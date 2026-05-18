@@ -1,15 +1,32 @@
 import { z } from 'zod'
 
-export const createPostBodySchema = z.object({
-  content: z.string().trim().min(1).max(5000),
-  activityId: z.string().min(1).optional().nullable(),
-  imageUrl: z.string().max(500).refine(
-    (val) => val.startsWith('documents://') || /^https?:\/\/.+/.test(val),
-    { message: 'Must be a valid URL or documents:// reference' },
-  ).optional().nullable(),
-  visibility: z.enum(['public', 'friends', 'private']).optional().default('public'),
-  locationLabel: z.string().trim().max(280).optional().nullable(),
-})
+const postImageUrlSchema = z
+  .string()
+  .max(500)
+  .refine((val) => val.startsWith('documents://') || /^https?:\/\/.+/.test(val), {
+    message: 'Must be a valid URL or documents:// reference',
+  })
+
+export const createPostBodySchema = z
+  .object({
+    content: z.string().trim().max(5000).default(''),
+    activityId: z.string().min(1).optional().nullable(),
+    imageUrl: postImageUrlSchema.optional().nullable(),
+    visibility: z.enum(['public', 'friends', 'private']).optional().default('public'),
+    locationLabel: z.string().trim().max(280).optional().nullable(),
+  })
+  .superRefine((data, ctx) => {
+    const hasContent = data.content.length > 0
+    const hasImage = Boolean(data.imageUrl?.trim())
+    const hasActivity = Boolean(data.activityId?.trim())
+    if (!hasContent && !hasImage && !hasActivity) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Add a caption, image, or activity',
+        path: ['content'],
+      })
+    }
+  })
 
 export const updatePostBodySchema = createPostBodySchema.partial()
 

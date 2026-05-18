@@ -103,9 +103,10 @@ model User {
   nutritionDiaryDays    NutritionDiaryDay[]
   following        Follow[]         @relation("FollowingLink")
   followers        Follow[]         @relation("FollowerLink")
-  pushSubscriptions      PushSubscription[]
-  notificationsReceived Notification[]     @relation("NotificationRecipient")
-  notificationsActed    Notification[]     @relation("NotificationActor")
+  pushSubscriptions           PushSubscription[]
+  notificationPreference      UserNotificationPreference?
+  notificationsReceived       Notification[]     @relation("NotificationRecipient")
+  notificationsActed          Notification[]     @relation("NotificationActor")
 
   @@index([type])
   @@index([status])
@@ -405,6 +406,20 @@ enum NotificationType {
   COMMENT
   FOLLOW
   MESSAGE
+  LEADERBOARD
+}
+
+/** Per-user toggles for in-app / push notification categories. */
+model UserNotificationPreference {
+  userId            String   @id @map("user_id") @db.Uuid
+  user              User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  notifyReactions   Boolean  @default(true) @map("notify_reactions")
+  notifyLeaderboard Boolean  @default(true) @map("notify_leaderboard")
+  notifyReminders   Boolean  @default(false) @map("notify_reminders")
+  notifyTorabotTips Boolean  @default(false) @map("notify_torabot_tips")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@map("user_notification_preferences")
 }
 
 /** In-app notification inbox (likes, comments, follows, chat messages). */

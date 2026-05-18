@@ -13,3 +13,14 @@ export const listNotificationsQuerySchema = z.object({
 export const notificationIdParamsSchema = z.object({
   id: z.string().min(1),
 })
+
+export const notificationPreferencesPatchSchema = z
+  .object({
+    reactions: z.boolean().optional(),
+    leaderboard: z.boolean().optional(),
+    reminders: z.boolean().optional(),
+    tips: z.boolean().optional(),
+  })
+  .refine((body) => Object.keys(body).length > 0, {
+    message: 'At least one preference field is required',
+  })
