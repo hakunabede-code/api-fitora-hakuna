@@ -20,6 +20,8 @@ const trainerSearchUserSelect = {
     select: {
       id: true,
       tagline: true,
+      bio: true,
+      yearsExp: true,
       area: true,
       specializations: true,
       gymName: true,
@@ -119,7 +121,7 @@ async function searchTrainersByPostLikes(page: number, limit: number) {
       WHERE p.visibility = 'PUBLIC'::"PostVisibility"
       GROUP BY p.user_id
     ) pl ON pl.user_id = u.user_id
-    WHERE tp.status = 'APPROVED'::"TrainerProfileStatus"
+    WHERE tp.status = 'APPROVED'::"TrainerStatus"
       AND u.deleted_at IS NULL
       AND u.status = 'ACTIVE'::"UserStatus"
       AND u.type = 'TRAINER'::"UserType"

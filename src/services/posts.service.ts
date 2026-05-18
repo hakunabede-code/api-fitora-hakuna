@@ -29,8 +29,9 @@ import {
 } from './postImageUrl.service.js'
 import {
   feedListActivitySelect,
-  serializeActivityForFeedList,
+  serializeActivityForFeedWithViewer,
   toPostAuthorUser,
+  type FeedListActivityRow,
 } from './feedSerialization.js'
 import { supabase } from '../config/supabase.js'
 import { REALTIME_EVENTS } from '../constants/realtime-events.js'
@@ -175,7 +176,7 @@ type FeedPostRow = {
   imageUrl: string | null
   userId: string
   user: Parameters<typeof toPostAuthorUser>[0]
-  activity: Parameters<typeof serializeActivityForFeedList>[0]
+  activity: FeedListActivityRow | null
 } & Record<string, unknown>
 
 type FeedListPayload = {
@@ -208,7 +209,7 @@ async function mapFeedPostRows(
   return rows.map(({ likes, saves, ...row }, idx) => ({
     ...row,
     user: toPostAuthorUser(row.user),
-    activity: serializeActivityForFeedList(row.activity),
+    activity: serializeActivityForFeedWithViewer(row.activity, viewerUserId),
     imageUrl: imageUrls[idx] ?? null,
     likedByMe: likes.length > 0,
     repostedByMe: saves.length > 0,
@@ -542,7 +543,7 @@ export async function listSavedPosts(
     return {
       ...row,
       user: toPostAuthorUser(row.user),
-      activity: serializeActivityForFeedList(row.activity),
+      activity: serializeActivityForFeedWithViewer(row.activity, viewerUserId),
       imageUrl: imageUrls[idx] ?? null,
       likedByMe: likes.length > 0,
       repostedByMe: true,
@@ -605,7 +606,7 @@ export async function listLikedPosts(
     return {
       ...row,
       user: toPostAuthorUser(row.user),
-      activity: serializeActivityForFeedList(row.activity),
+      activity: serializeActivityForFeedWithViewer(row.activity, viewerUserId),
       imageUrl: imageUrls[idx] ?? null,
       likedByMe: true,
       repostedByMe: saves.length > 0,
@@ -687,7 +688,7 @@ export async function createPost(
   return {
     ...row,
     user: toPostAuthorUser(row.user),
-    activity: serializeActivityForFeedList(row.activity),
+    activity: serializeActivityForFeedWithViewer(row.activity, userId),
     imageUrl: await resolvePostImageUrl(row.imageUrl),
   }
 }
@@ -846,7 +847,7 @@ export async function updatePost(
   return {
     ...rest,
     user: toPostAuthorUser(rest.user),
-    activity: serializeActivityForFeedList(rest.activity),
+    activity: serializeActivityForFeedWithViewer(rest.activity, actorUserId),
     imageUrl: await resolvePostImageUrl(row.imageUrl),
     likedByMe: likes.length > 0,
     repostedByMe: saves.length > 0,

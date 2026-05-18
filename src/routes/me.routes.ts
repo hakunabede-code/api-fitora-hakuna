@@ -17,10 +17,29 @@ import {
   patchNutritionDiaryDayBodySchema,
 } from '../validations/nutrition-diary.validation.js'
 import { handleUpload } from '../middleware/upload.middleware.js'
+import { accountShellQuerySchema } from '../validations/me-shell.validation.js'
 
 const me = new Hono<AppEnv>()
 
 me.use('*', authenticate, requireVerifiedEmail)
+
+me.get('/dashboard', meController.getDashboardShell)
+me.get('/chat-inbox', meController.getChatInboxShell)
+me.get('/connections-shell', meController.getConnectionsShell)
+me.get(
+  '/account-shell',
+  validateZod(accountShellQuerySchema, 'query'),
+  meController.getAccountShell,
+)
+me.get('/feed-shell', meController.getFeedShell)
+me.get('/saved-liked-shell', meController.getSavedLikedShell)
+me.get('/progress-shell', meController.getProgressShell)
+me.get('/notifications-shell', meController.getNotificationsShell)
+me.get(
+  '/log-food-shell',
+  validateZod(nutritionDiaryQuerySchema, 'query'),
+  meController.getLogFoodShell,
+)
 
 me.get(
   '/nutrition-diary/history',

@@ -3,6 +3,8 @@ import type { Prisma, UserType } from '@prisma/client'
 /** Prisma select shared by feed + profile post lists (`route` thinned before JSON). */
 export const feedListActivitySelect = {
   id: true,
+  userId: true,
+  isPublic: true,
   title: true,
   type: true,
   distance: true,
@@ -12,6 +14,18 @@ export const feedListActivitySelect = {
   startedAt: true,
   route: true,
 } as const satisfies Prisma.ActivitySelect
+
+export type FeedListActivityRow = Prisma.ActivityGetPayload<{
+  select: typeof feedListActivitySelect
+}>
+
+export function activityCanOpenDetail(
+  activity: FeedListActivityRow | null | undefined,
+  viewerUserId: string,
+): boolean {
+  if (!activity) return false
+  return activity.isPublic || activity.userId === viewerUserId
+}
 
 /** Flattens profile picture for feed/post list payloads (drops `documents[]`). */
 export function toPostAuthorUser<
@@ -97,4 +111,19 @@ export function serializeActivityForFeedList<
     ...activity,
     route: thinActivityRouteForFeedJson(activity.route),
   } as A
+}
+
+/** Feed/profile post activity: thinned route + whether viewer may open `/activities/:id`. */
+export function serializeActivityForFeedWithViewer<
+  A extends FeedListActivityRow | null,
+>(activity: A, viewerUserId: string) {
+  if (!activity) return null
+  const canOpenDetail = activityCanOpenDetail(activity, viewerUserId)
+  const { isPublic: _isPublic, userId: _userId, ...rest } = activity
+  void _isPublic
+  void _userId
+  return {
+    ...serializeActivityForFeedList(rest as A),
+    canOpenDetail,
+  }
 }

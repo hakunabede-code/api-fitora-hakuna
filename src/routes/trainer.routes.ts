@@ -11,6 +11,7 @@ trainer.use('*', authenticate, requireVerifiedEmail)
 trainer.post('/apply', validateZod(applyTrainerSchema), ctrl.apply)
 trainer.patch('/me/application', validateZod(applyTrainerSchema), ctrl.updateApplication)
 trainer.get('/me', ctrl.getMe)
+trainer.patch('/me', validateZod(applyTrainerSchema), ctrl.updateMe)
 trainer.post('/me/payment', ctrl.payment)
 
 export default trainer

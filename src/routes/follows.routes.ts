@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import type { AppEnv } from '../types/context.js'
 import { authenticate, requireVerifiedEmail } from '../middleware/auth.middleware.js'
+import { optionalAuthenticate } from '../middleware/optionalAuth.middleware.js'
 import { validateZod } from '../middleware/validateZod.middleware.js'
 import * as ctrl from '../controllers/follows.controller.js'
 import {
@@ -15,6 +16,12 @@ import {
 const follows = new Hono<AppEnv>()
 
 follows.get('/public/:username', validateZod(publicProfileParamsSchema, 'params'), ctrl.getPublicProfile)
+follows.get(
+  '/public/:username/shell',
+  optionalAuthenticate,
+  validateZod(publicProfileParamsSchema, 'params'),
+  ctrl.getPublicProfileShell,
+)
 follows.get(
   '/public/:username/posts',
   validateZod(publicProfileParamsSchema, 'params'),

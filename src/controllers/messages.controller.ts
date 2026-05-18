@@ -67,6 +67,12 @@ export const listMyRooms = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 200, 'Chat rooms retrieved successfully', result)
 }
 
+export const getInboxUnreadCount = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const count = await messagesService.countInboxUnreadRooms(user.userId)
+  return response(c, 200, 'Inbox unread count retrieved', { count })
+}
+
 export const createRoom = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const body = c.get('validatedBody') as { id: string; name: string; isPublic: boolean }

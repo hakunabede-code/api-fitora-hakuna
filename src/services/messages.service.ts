@@ -649,6 +649,27 @@ export async function listMyRooms(
   return { items, hasMore, nextCursor }
 }
 
+/** Single SQL count for nav badge — avoids paginating every room on the client. */
+export async function countInboxUnreadRooms(userId: string): Promise<number> {
+  type Row = { count: number }
+  const rows = await db.$queryRaw<Row[]>`
+    SELECT COUNT(*)::int AS count
+    FROM chat_room_members m
+    INNER JOIN LATERAL (
+      SELECT msg.user_id AS sender_id, msg.created_at
+      FROM messages msg
+      WHERE msg.room_id = m.room_id
+        AND msg.deleted_at IS NULL
+      ORDER BY msg.created_at DESC
+      LIMIT 1
+    ) last_msg ON true
+    WHERE m.user_id = ${userId}
+      AND last_msg.sender_id <> ${userId}
+      AND last_msg.created_at > COALESCE(m.last_read_at, m.joined_at)
+  `
+  return rows[0]?.count ?? 0
+}
+
 export async function createRoom(userId: string, input: { id: string; name: string; isPublic: boolean }) {
   const existingBeforeCreate = await db.chatRoom.findUnique({
     where: { id: input.id },

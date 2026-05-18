@@ -10,12 +10,18 @@ import {
 } from './cacheInvalidation.service.js'
 import { profilePictureDocs } from './auth/userPayload.js'
 import { batchResolvePostImageUrls } from './postImageUrl.service.js'
-import { feedListActivitySelect, serializeActivityForFeedList, toPostAuthorUser } from './feedSerialization.js'
+import {
+  feedListActivitySelect,
+  serializeActivityForFeedWithViewer,
+  toPostAuthorUser,
+} from './feedSerialization.js'
 import { actorDisplayLabel, emitNotification } from './notifications.service.js'
 
 const publicTrainerProfileSelect = {
   id: true,
   tagline: true,
+  bio: true,
+  yearsExp: true,
   area: true,
   specializations: true,
   gymName: true,
@@ -55,6 +61,8 @@ const publicUserSelect = {
 type PublicTrainerProfileRow = {
   id: string
   tagline: string | null
+  bio: string | null
+  yearsExp: number | null
   area: string | null
   specializations: string[]
   gymName: string | null
@@ -253,21 +261,47 @@ export async function getSuggestions(
 
 /** Athletes the viewer does not follow (NOT EXISTS — avoids huge `notIn` arrays). */
 async function getSuggestionsUncached(viewerId: string, limit: number) {
+  const viewerProfile = await db.profile.findUnique({
+    where: { userId: viewerId },
+    select: { state: true },
+  })
+  const viewerState = viewerProfile?.state ?? null
+
   type SuggestionRow = { user_id: string }
-  const rows = await db.$queryRaw<SuggestionRow[]>(Prisma.sql`
-    SELECT u.user_id
-    FROM public.users u
-    WHERE u.deleted_at IS NULL
-      AND u.type = 'ATHLETE'
-      AND u.user_id <> ${viewerId}::uuid
-      AND NOT EXISTS (
-        SELECT 1 FROM public.follows f
-        WHERE f.follower_id = ${viewerId}::uuid
-          AND f.following_id = u.user_id
-      )
-    ORDER BY u.created_at DESC
-    LIMIT ${limit}
-  `)
+  const rows = viewerState
+    ? await db.$queryRaw<SuggestionRow[]>(Prisma.sql`
+        SELECT u.user_id
+        FROM public.users u
+        LEFT JOIN public.profiles p ON p.user_id = u.user_id
+        WHERE u.deleted_at IS NULL
+          AND u.type = 'ATHLETE'
+          AND u.user_id <> ${viewerId}::uuid
+          AND NOT EXISTS (
+            SELECT 1 FROM public.follows f
+            WHERE f.follower_id = ${viewerId}::uuid
+              AND f.following_id = u.user_id
+          )
+        ORDER BY
+          (p.state IS NOT NULL) DESC,
+          (p.state = ${viewerState}::"State") DESC,
+          u.created_at DESC
+        LIMIT ${limit}
+      `)
+    : await db.$queryRaw<SuggestionRow[]>(Prisma.sql`
+        SELECT u.user_id
+        FROM public.users u
+        LEFT JOIN public.profiles p ON p.user_id = u.user_id
+        WHERE u.deleted_at IS NULL
+          AND u.type = 'ATHLETE'
+          AND u.user_id <> ${viewerId}::uuid
+          AND NOT EXISTS (
+            SELECT 1 FROM public.follows f
+            WHERE f.follower_id = ${viewerId}::uuid
+              AND f.following_id = u.user_id
+          )
+        ORDER BY (p.state IS NOT NULL) DESC, u.created_at DESC
+        LIMIT ${limit}
+      `)
   const userIds = rows.map((r) => r.user_id)
   if (userIds.length === 0) return []
   const users = await db.user.findMany({
@@ -511,7 +545,10 @@ export async function listPublicPostsByUsername(
       return {
         ...rest,
         user: toPostAuthorUser(rest.user),
-        activity: serializeActivityForFeedList(rest.activity),
+        activity: serializeActivityForFeedWithViewer(
+          rest.activity,
+          viewerUserId ?? '',
+        ),
         imageUrl: imageUrls[idx] ?? null,
         likedByMe,
         repostedByMe,
@@ -613,7 +650,10 @@ export async function listPublicPostsByUsername(
     return {
       ...rest,
       user: toPostAuthorUser(rest.user),
-      activity: serializeActivityForFeedList(rest.activity),
+      activity: serializeActivityForFeedWithViewer(
+        rest.activity,
+        viewerUserId ?? '',
+      ),
       imageUrl: imageUrls[idx] ?? null,
       likedByMe,
       repostedByMe,

@@ -27,6 +27,8 @@ export type AppEnv = {
     /** Set by `timeout()` middleware for cooperative cancellation (optional). */
     abortSignal?: AbortSignal
     user: TokenPayload
+    /** Set by `optionalAuthenticate` when a valid Bearer token is sent. */
+    viewer?: TokenPayload
     validatedBody: unknown
     validatedParams: unknown
     validatedQuery: unknown

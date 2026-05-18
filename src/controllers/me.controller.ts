@@ -4,6 +4,71 @@ import { response } from '../helpers/response.js'
 import { AppError } from '../errors/AppError.js'
 import * as documentsService from '../services/documents.service.js'
 import * as nutritionDiaryService from '../services/nutrition-diary.service.js'
+import * as dashboardService from '../services/dashboard.service.js'
+import * as chatInboxService from '../services/chat-inbox.service.js'
+import * as connectionsShellService from '../services/connections-shell.service.js'
+import * as accountShellService from '../services/account-shell.service.js'
+import * as feedShellService from '../services/feed-shell.service.js'
+import * as progressShellService from '../services/progress-shell.service.js'
+import * as notificationsShellService from '../services/notifications-shell.service.js'
+import * as logFoodShellService from '../services/log-food-shell.service.js'
+import * as savedLikedShellService from '../services/saved-liked-shell.service.js'
+
+export const getDashboardShell = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const data = await dashboardService.getDashboardShell(user.userId, user.type)
+  return response(c, 200, 'Dashboard shell retrieved successfully', data)
+}
+
+export const getChatInboxShell = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const data = await chatInboxService.getChatInboxShell(user.userId)
+  return response(c, 200, 'Chat inbox shell retrieved successfully', data)
+}
+
+export const getConnectionsShell = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const data = await connectionsShellService.getConnectionsShell(user.userId)
+  return response(c, 200, 'Connections shell retrieved successfully', data)
+}
+
+export const getAccountShell = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { date } = c.get('validatedQuery') as { date: string }
+  const data = await accountShellService.getAccountShell(user.userId, user.type, date)
+  return response(c, 200, 'Account shell retrieved successfully', data)
+}
+
+export const getFeedShell = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const data = await feedShellService.getFeedShell(user.userId)
+  return response(c, 200, 'Feed shell retrieved successfully', data)
+}
+
+export const getProgressShell = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const data = await progressShellService.getProgressShell(user.userId, user.type)
+  return response(c, 200, 'Progress shell retrieved successfully', data)
+}
+
+export const getNotificationsShell = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const data = await notificationsShellService.getNotificationsShell(user.userId)
+  return response(c, 200, 'Notifications shell retrieved successfully', data)
+}
+
+export const getLogFoodShell = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { date } = c.get('validatedQuery') as { date: string }
+  const data = await logFoodShellService.getLogFoodShell(user.userId, date)
+  return response(c, 200, 'Log food shell retrieved successfully', data)
+}
+
+export const getSavedLikedShell = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const data = await savedLikedShellService.getSavedLikedShell(user.userId)
+  return response(c, 200, 'Saved and liked shell retrieved successfully', data)
+}
 
 export const getMyDocuments = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')

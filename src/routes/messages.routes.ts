@@ -18,6 +18,7 @@ import {
 
 const messages = new Hono<AppEnv>()
 messages.use('*', authenticate, requireVerifiedEmail)
+messages.get('/inbox-unread-count', ctrl.getInboxUnreadCount)
 messages.get('/rooms', validateZod(listMyRoomsQuerySchema, 'query'), ctrl.listMyRooms)
 messages.post('/rooms/direct', validateZod(directRoomBodySchema, 'body'), ctrl.ensureDirectRoom)
 messages.post('/rooms', validateZod(createChatRoomBodySchema, 'body'), ctrl.createRoom)

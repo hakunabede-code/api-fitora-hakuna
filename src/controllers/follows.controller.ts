@@ -3,6 +3,7 @@ import type { AppEnv } from '../types/context.js'
 import { response } from '../helpers/response.js'
 import { buildPagination } from '../helpers/pagination.js'
 import * as followsService from '../services/follows.service.js'
+import * as profileShellService from '../services/profile-shell.service.js'
 import * as messagesService from '../services/messages.service.js'
 import { setCacheHeader } from '../helpers/cacheHeader.js'
 
@@ -70,6 +71,14 @@ export const getPublicProfile = async (c: Context<AppEnv>): Promise<Response> =>
   const { username } = c.get('validatedParams') as { username: string }
   const item = await followsService.getPublicProfileByUsername(username)
   return response(c, 200, 'Public profile retrieved successfully', item)
+}
+
+export const getPublicProfileShell = async (c: Context<AppEnv>): Promise<Response> => {
+  const { username } = c.get('validatedParams') as { username: string }
+  const viewer = c.get('viewer')
+  const viewerUserId = viewer?.isEmailVerified ? viewer.userId : undefined
+  const data = await profileShellService.getPublicProfileShell(username, viewerUserId)
+  return response(c, 200, 'Public profile shell retrieved successfully', data)
 }
 
 export const listPublicTrainerReviews = async (c: Context<AppEnv>): Promise<Response> => {
