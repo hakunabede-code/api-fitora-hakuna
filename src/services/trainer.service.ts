@@ -1,0 +1,85 @@
+import { db } from '../repositories/base.repository.js'
+import { AppError } from '../errors/AppError.js'
+import { invalidateProfileMeCache } from './auth/profile.service.js'
+import type { ApplyTrainerDto } from '../validations/trainer.validation.js'
+
+export async function applyAsTrainer(userId: string, dto: ApplyTrainerDto) {
+  const user = await db.user.findUnique({
+    where: { userId },
+    select: { type: true },
+  })
+  if (!user) throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
+  if (user.type === 'ADMIN' || user.type === 'SUPER_ADMIN') {
+    throw new AppError('Admins cannot apply as trainer', 403, 'FORBIDDEN_403')
+  }
+  if (user.type === 'TRAINER') {
+    throw new AppError('Already a trainer', 409, 'TRAINER_ALREADY_409')
+  }
+
+  const existing = await db.trainerProfile.findUnique({
+    where: { userId },
+  })
+  if (existing) {
+    throw new AppError('Trainer application already exists', 409, 'TRAINER_APPLICATION_EXISTS_409')
+  }
+
+  const profile = await db.trainerProfile.create({
+    data: {
+      userId,
+      tagline: dto.tagline,
+      bio: dto.bio,
+      yearsExp: dto.yearsExp,
+      specializations: dto.specializations,
+      gymName: dto.gymName,
+      area: dto.area,
+      languages: dto.languages ?? [],
+      status: 'PENDING',
+    },
+  })
+  await invalidateProfileMeCache(userId)
+  return profile
+}
+
+export async function getMyTrainerProfile(userId: string) {
+  const profile = await db.trainerProfile.findUnique({
+    where: { userId },
+    include: {
+      packages: {
+        where: { isActive: true },
+        orderBy: { createdAt: 'asc' },
+      },
+    },
+  })
+  if (!profile) {
+    throw new AppError('No trainer profile found', 404, 'TRAINER_PROFILE_NOT_FOUND_404')
+  }
+  return profile
+}
+
+export async function completePayment(userId: string) {
+  const profile = await db.trainerProfile.findUnique({
+    where: { userId },
+  })
+  if (!profile) {
+    throw new AppError('No trainer application found', 404, 'TRAINER_PROFILE_NOT_FOUND_404')
+  }
+  if (profile.paidAt) return profile
+
+  const now = new Date()
+  const [updatedProfile] = await db.$transaction([
+    db.trainerProfile.update({
+      where: { userId },
+      data: {
+        paidAt: now,
+        approvedAt: now,
+        status: 'APPROVED',
+      },
+    }),
+    db.user.update({
+      where: { userId },
+      data: { type: 'TRAINER' },
+    }),
+  ])
+  await invalidateProfileMeCache(userId)
+  return updatedProfile
+}

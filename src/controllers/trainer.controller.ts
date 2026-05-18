@@ -1,0 +1,24 @@
+import type { Context } from 'hono'
+import type { AppEnv } from '../types/context.js'
+import { response } from '../helpers/response.js'
+import * as trainerService from '../services/trainer.service.js'
+import type { ApplyTrainerDto } from '../validations/trainer.validation.js'
+
+export const apply = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const body = c.get('validatedBody') as ApplyTrainerDto
+  const profile = await trainerService.applyAsTrainer(user.userId, body)
+  return response(c, 201, 'Trainer application submitted successfully', profile)
+}
+
+export const getMe = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const profile = await trainerService.getMyTrainerProfile(user.userId)
+  return response(c, 200, 'Trainer profile retrieved successfully', profile)
+}
+
+export const payment = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const profile = await trainerService.completePayment(user.userId)
+  return response(c, 200, 'Trainer payment completed successfully', profile)
+}

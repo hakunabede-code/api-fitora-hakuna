@@ -15,7 +15,7 @@ export const getEnums = async (c: Context<AppEnv>): Promise<Response> => {
     fileCategories: ['PROFILE_PICTURE', 'ACTIVITY_MEDIA', 'DOCUMENT', 'OTHER'],
     activityTypes: ['RUNNING', 'CYCLING', 'WALKING', 'HIKING'],
     userStatuses: ['ACTIVE', 'INACTIVE', 'SUSPENDED'],
-    userTypes: ['ATHLETE', 'ADMIN', 'SUPER_ADMIN'],
+    userTypes: ['ATHLETE', 'TRAINER', 'ADMIN', 'SUPER_ADMIN'],
   })
 }
 

@@ -19,6 +19,7 @@ import leaderboard from './leaderboard.routes.js'
 import follows from './follows.routes.js'
 import push from './push.routes.js'
 import notifications from './notifications.routes.js'
+import trainer from './trainer.routes.js'
 
 const api = new Hono<AppEnv>()
 
@@ -70,6 +71,7 @@ api.route('/leaderboard', leaderboard)
 api.route('/follows', follows)
 api.route('/push', push)
 api.route('/notifications', notifications)
+api.route('/trainer', trainer)
 
 if (env.NODE_ENV === 'development') {
   api.get('/test-error', () => {

@@ -8,6 +8,7 @@ import {
   updateActivityBodySchema,
   activityIdParamsSchema,
   listActivitiesQuerySchema,
+  exploreRoutesQuerySchema,
 } from '../validations/activities.validation.js'
 
 const activities = new Hono<AppEnv>()
@@ -15,6 +16,11 @@ const activities = new Hono<AppEnv>()
 activities.use('*', authenticate, requireVerifiedEmail)
 
 activities.get('/', validateZod(listActivitiesQuerySchema, 'query'), ctrl.listActivities)
+activities.get(
+  '/explore-routes',
+  validateZod(exploreRoutesQuerySchema, 'query'),
+  ctrl.listExploreRoutes,
+)
 activities.post('/', validateZod(createActivityBodySchema, 'body'), ctrl.createActivity)
 activities.get('/:id', validateZod(activityIdParamsSchema, 'params'), ctrl.getActivity)
 activities.patch(

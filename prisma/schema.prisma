@@ -10,8 +10,16 @@ datasource db {
 
 enum UserType {
   ATHLETE
+  TRAINER
   ADMIN
   SUPER_ADMIN
+}
+
+enum TrainerStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
 }
 
 enum UserStatus {
@@ -107,6 +115,8 @@ model User {
   notificationPreference      UserNotificationPreference?
   notificationsReceived       Notification[]     @relation("NotificationRecipient")
   notificationsActed          Notification[]     @relation("NotificationActor")
+  trainerProfile              TrainerProfile?
+  trainerReviewsGiven         TrainerReview[]    @relation("trainerReviewsGiven")
 
   @@index([type])
   @@index([status])
@@ -476,4 +486,68 @@ model Document {
   @@index([userId, category, createdAt(sort: Desc)])
   @@index([category])
   @@map("documents")
+}
+
+model TrainerProfile {
+  id              String        @id @default(cuid()) @map("id")
+  userId          String        @unique @map("user_id") @db.Uuid
+  user            User          @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  tagline         String?       @map("tagline")
+  bio             String?       @map("bio")
+  yearsExp        Int?          @map("years_exp")
+  specializations String[]      @map("specializations")
+  gymName         String?       @map("gym_name")
+  area            String?       @map("area")
+  languages       String[]      @map("languages")
+
+  status          TrainerStatus @default(PENDING) @map("status")
+  paidAt          DateTime?     @map("paid_at")
+  approvedAt      DateTime?     @map("approved_at")
+  rejectedAt      DateTime?     @map("rejected_at")
+  rejectedReason  String?       @map("rejected_reason")
+
+  totalClients    Int           @default(0) @map("total_clients")
+  responseRate    Int           @default(100) @map("response_rate")
+
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  packages        TrainerPackage[]
+  reviews         TrainerReview[]
+
+  @@index([status])
+  @@index([area])
+  @@map("trainer_profiles")
+}
+
+model TrainerPackage {
+  id          String         @id @default(cuid()) @map("id")
+  trainerId   String         @map("trainer_id")
+  trainer     TrainerProfile @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  name        String         @map("name")
+  description String?        @map("description")
+  price       Decimal        @db.Decimal(10, 2) @map("price")
+  duration    String         @map("duration")
+  features    String[]       @map("features")
+  isActive    Boolean        @default(true) @map("is_active")
+  createdAt   DateTime       @default(now()) @map("created_at")
+
+  @@index([trainerId])
+  @@map("trainer_packages")
+}
+
+model TrainerReview {
+  id          String         @id @default(cuid()) @map("id")
+  trainerId   String         @map("trainer_id")
+  trainer     TrainerProfile @relation(fields: [trainerId], references: [id], onDelete: Cascade)
+  reviewerId  String         @map("reviewer_id") @db.Uuid
+  reviewer    User           @relation("trainerReviewsGiven", fields: [reviewerId], references: [userId], onDelete: Cascade)
+  rating      Int            @map("rating")
+  comment     String?        @map("comment")
+  createdAt   DateTime       @default(now()) @map("created_at")
+
+  @@unique([trainerId, reviewerId])
+  @@index([trainerId])
+  @@map("trainer_reviews")
 }

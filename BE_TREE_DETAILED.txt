@@ -7,10 +7,10 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) �
 ├─ scripts/                            (e.g. migrate-imports.mjs)
 │
 ├─ prisma/
-│  ├─ schema.prisma                    (includes PushSubscription: endpoint, p256dh, auth, userId)
+│  ├─ schema.prisma                    (PushSubscription; Notification + LEADERBOARD type; UserNotificationPreference)
 │  ├─ seed.ts
 │  ├─ seed/                            (optional seed helpers if present)
-│  ├─ migrations/                     (e.g. …/push_subscriptions)
+│  ├─ migrations/                     (push_subscriptions, notifications, user_notification_preferences, …)
 │  ├─ clear-data.sql
 │  └─ nuke-public.sql
 │
@@ -41,7 +41,8 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) �
    │  ├─ torabot.routes.ts
    │  ├─ leaderboard.routes.ts
    │  ├─ follows.routes.ts            (includes GET …/mutual-friend/:userId)
-   │  └─ push.routes.ts                (POST /push/subscribe, DELETE /push/unsubscribe — VAPID)
+   │  ├─ push.routes.ts                (POST /push/subscribe, DELETE /push/unsubscribe — VAPID)
+   │  └─ notifications.routes.ts        (inbox CRUD + GET/PATCH /notifications/preferences)
    │
    ├─ controllers/
    │  ├─ auth.controller.ts
@@ -54,6 +55,7 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) �
    │  ├─ leaderboard.controller.ts
    │  ├─ follows.controller.ts
    │  ├─ push.controller.ts
+   │  ├─ notifications.controller.ts
    │  └─ utility.controller.ts
    │
    ├─ services/
@@ -80,6 +82,8 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) �
    │  ├─ torabot.service.ts
    │  ├─ follows.service.ts           (follow graph, public profile/posts, mutual-friend predicate)
    │  ├─ nutrition-diary.service.ts
+   │  ├─ notifications.service.ts      (emitNotification; respects UserNotificationPreference; LIKE/COMMENT/LEADERBOARD)
+   │  ├─ notification-preferences.service.ts  (get/update prefs: reactions, leaderboard, reminders, tips)
    │  ├─ push/
    │  │  └─ push.service.ts           (save/remove subscription, sendWebPushToUser via web-push + VAPID)
    │  ├─ documents.service.ts
@@ -121,8 +125,11 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) �
    │  ├─ follows.validation.ts
    │  ├─ nutrition-diary.validation.ts
    │  ├─ push.validation.ts            (subscribe / unsubscribe body schemas)
+   │  ├─ notifications.validation.ts   (list query, preferences patch, notification id params)
    │  └─ shared/                      (id.validation, phone.validation)
    │
+   ├─ constants/
+   │  └─ realtime-events.ts          (NOTIF_LIKE, NOTIF_COMMENT, NOTIF_FOLLOW, NOTIF_MESSAGE, NOTIF_LEADERBOARD)
    ├─ helpers/                       (response, pagination, cache/resource access, cookies, healthCheck, origin/device)
    ├─ redis/                         (blacklist, refresh rotation, OTP, reset token, signed URL cache)
    ├─ errors/                        (AppError + prisma/supabase/ mappings)

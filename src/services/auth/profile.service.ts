@@ -129,6 +129,7 @@ const loadMeFromSources = async (userId: string, opts?: { accessToken?: string }
     profile: dbUser.profile,
     documents: dbUser.documents,
     userGoal: dbUser.userGoal,
+    trainerProfile: dbUser.trainerProfile,
     ...(unlinkGoogleNeedsPasswordConfirm ? { unlinkGoogleNeedsPasswordConfirm: true } : {}),
   }
   return formatUserResponse(authUserFormatted)

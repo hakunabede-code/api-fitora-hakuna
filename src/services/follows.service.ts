@@ -13,6 +13,18 @@ import { batchResolvePostImageUrls } from './postImageUrl.service.js'
 import { feedListActivitySelect, serializeActivityForFeedList, toPostAuthorUser } from './feedSerialization.js'
 import { actorDisplayLabel, emitNotification } from './notifications.service.js'
 
+const publicTrainerProfileSelect = {
+  tagline: true,
+  area: true,
+  specializations: true,
+  gymName: true,
+  totalClients: true,
+  responseRate: true,
+  reviews: {
+    select: { rating: true },
+  },
+} as const
+
 const publicUserSelect = {
   userId: true,
   username: true,
@@ -25,6 +37,10 @@ const publicUserSelect = {
       state: true,
     },
   },
+  trainerProfile: {
+    where: { status: 'APPROVED' },
+    select: publicTrainerProfileSelect,
+  },
   _count: {
     select: {
       followers: true,
@@ -32,6 +48,44 @@ const publicUserSelect = {
     },
   },
 } as const
+
+type PublicTrainerProfileRow = {
+  tagline: string | null
+  area: string | null
+  specializations: string[]
+  gymName: string | null
+  totalClients: number
+  responseRate: number
+  reviews: { rating: number }[]
+}
+
+export function formatPublicTrainerProfile(
+  trainerProfile: PublicTrainerProfileRow | null | undefined,
+) {
+  if (!trainerProfile) return null
+  const reviewCount = trainerProfile.reviews?.length ?? 0
+  const avgRating =
+    reviewCount > 0
+      ? trainerProfile.reviews.reduce((sum, review) => sum + review.rating, 0) / reviewCount
+      : null
+  const { reviews: _reviews, ...rest } = trainerProfile
+  void _reviews
+  return {
+    ...rest,
+    avgRating,
+    reviewCount,
+  }
+}
+
+function withPublicTrainerProfile<T extends { trainerProfile?: PublicTrainerProfileRow | null }>(
+  user: T,
+) {
+  const { trainerProfile, ...rest } = user
+  return {
+    ...rest,
+    trainerProfile: formatPublicTrainerProfile(trainerProfile),
+  }
+}
 
 /** Batch: which of `authorIds` does `viewerId` follow? (feed page-scoped, avoids loading all follows.) */
 export async function loadViewerFollowsAuthors(
@@ -155,7 +209,7 @@ export async function listFollowers(
     }),
     db.follow.count({ where: { followingId: targetUserId } }),
   ])
-  return { items: rows.map((r) => r.follower), total }
+  return { items: rows.map((r) => withPublicTrainerProfile(r.follower)), total }
 }
 
 export async function listFollowing(
@@ -173,7 +227,7 @@ export async function listFollowing(
     }),
     db.follow.count({ where: { followerId: targetUserId } }),
   ])
-  return { items: rows.map((r) => r.following), total }
+  return { items: rows.map((r) => withPublicTrainerProfile(r.following)), total }
 }
 
 export async function getSuggestions(
@@ -296,7 +350,10 @@ async function listExplorePeopleUncached(viewerId: string, query: { page: number
     .map((id) => byId.get(id))
     .filter((u): u is NonNullable<typeof u> => u != null)
 
-  return { items: ordered, total: Number(countRows[0]?.count ?? 0) }
+  return {
+    items: ordered.map((u) => withPublicTrainerProfile(u)),
+    total: Number(countRows[0]?.count ?? 0),
+  }
 }
 
 export async function getPublicProfileByUsername(username: string) {
@@ -311,7 +368,7 @@ export async function getPublicProfileByUsername(username: string) {
   if (!user) {
     throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
   }
-  return user
+  return withPublicTrainerProfile(user)
 }
 
 export async function listPublicPostsByUsername(

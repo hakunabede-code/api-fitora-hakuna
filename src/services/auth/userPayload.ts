@@ -23,10 +23,25 @@ export const profilePictureDocs = {
   },
 }
 
+export const trainerProfileMeSelect = {
+  id: true,
+  status: true,
+  paidAt: true,
+  tagline: true,
+  specializations: true,
+  area: true,
+  totalClients: true,
+  responseRate: true,
+  rejectedReason: true,
+} as const
+
 export const userInclude = {
   profile: true,
   documents: profilePictureDocs,
   userGoal: true,
+  trainerProfile: {
+    select: trainerProfileMeSelect,
+  },
 } as const
 
 export type AuthUser = {
@@ -49,6 +64,7 @@ export type AuthUser = {
   profile: unknown
   documents: unknown
   userGoal?: unknown
+  trainerProfile?: unknown
 }
 
 /** Minimal user embedded in `/auth/refresh` and `/auth/oauth-session` (no profile/address/goals). */
@@ -116,6 +132,17 @@ export function formatUserResponse(user: AuthUser) {
     dailyCalorieGoal: number | null
     weeklyActivitiesGoal: number | null
   } | null
+  const tp = user.trainerProfile as {
+    id: string
+    status: string
+    paidAt: Date | null
+    tagline: string | null
+    specializations: string[]
+    area: string | null
+    totalClients: number
+    responseRate: number
+    rejectedReason: string | null
+  } | null
   return {
     userId: user.userId,
     email: user.email,
@@ -141,6 +168,19 @@ export function formatUserResponse(user: AuthUser) {
           weeklyDistanceKm: ug.weeklyDistanceKm,
           dailyCalorieGoal: ug.dailyCalorieGoal,
           weeklyActivitiesGoal: ug.weeklyActivitiesGoal,
+        }
+      : null,
+    trainerProfile: tp
+      ? {
+          id: tp.id,
+          status: tp.status,
+          paidAt: tp.paidAt,
+          tagline: tp.tagline,
+          specializations: tp.specializations,
+          area: tp.area,
+          totalClients: tp.totalClients,
+          responseRate: tp.responseRate,
+          rejectedReason: tp.rejectedReason,
         }
       : null,
   }
