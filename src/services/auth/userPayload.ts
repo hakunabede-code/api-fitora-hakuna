@@ -85,10 +85,18 @@ export function formatUserResponse(user: AuthUser) {
 
   let formattedProfile = null
   if (profile) {
+    const rawWeight = profile.bodyWeightKg
+    const bodyWeightKg =
+      rawWeight === null || rawWeight === undefined
+        ? null
+        : (() => {
+            const n = Number(rawWeight)
+            return Number.isFinite(n) ? n : null
+          })()
     formattedProfile = {
       profileId: profile.profileId,
       bio: profile.bio,
-      bodyWeightKg: profile.bodyWeightKg,
+      bodyWeightKg,
       phoneNumber: profile.phoneNumber,
       gender: profile.gender,
       race: profile.race,

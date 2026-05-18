@@ -40,7 +40,7 @@ import { db } from '../../repositories/base.repository.js'
 import { deriveUsernameFromIdentity } from './username.js'
 import {
   CACHE_PREFIX,
-  cacheDel,
+  cacheDelPattern,
   cacheGet,
   cacheSet,
   stableHash,
@@ -49,7 +49,7 @@ import {
 const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 export async function invalidateProfileMeCache(userId: string): Promise<void> {
-  await cacheDel(`${CACHE_PREFIX}profile:me:${userId}`)
+  await cacheDelPattern(`${CACHE_PREFIX}profile:me:${userId}*`)
 }
 
 function profileMeCacheKey(userId: string, opts?: { accessToken?: string }) {
@@ -238,15 +238,19 @@ export const updateProfile = async (
       bodyWeightKg: bodyWeightVal,
     },
     update: {
-      phoneNumber: data.phoneNumber,
-      gender: data.gender,
-      race: data.race,
-      dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : data.dateOfBirth,
-      streetOne: data.streetOne,
-      streetTwo: data.streetTwo,
-      postcode: data.postcode,
-      city: data.city,
-      state: data.state,
+      ...(data.phoneNumber !== undefined ? { phoneNumber: data.phoneNumber } : {}),
+      ...(data.gender !== undefined ? { gender: data.gender } : {}),
+      ...(data.race !== undefined ? { race: data.race } : {}),
+      ...(data.dateOfBirth !== undefined
+        ? {
+            dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : data.dateOfBirth,
+          }
+        : {}),
+      ...(data.streetOne !== undefined ? { streetOne: data.streetOne } : {}),
+      ...(data.streetTwo !== undefined ? { streetTwo: data.streetTwo } : {}),
+      ...(data.postcode !== undefined ? { postcode: data.postcode } : {}),
+      ...(data.city !== undefined ? { city: data.city } : {}),
+      ...(data.state !== undefined ? { state: data.state } : {}),
       ...(bioVal !== undefined ? { bio: bioVal } : {}),
       ...(bodyWeightVal !== undefined ? { bodyWeightKg: bodyWeightVal } : {}),
     },
@@ -278,7 +282,9 @@ export const updateProfile = async (
   }
 
   await invalidateProfileMeCache(userId)
-  return getMe(userId)
+  const fresh = await loadMeFromSources(userId)
+  await cacheSet(profileMeCacheKey(userId), fresh, env.CACHE_PROFILE_TTL_SEC)
+  return fresh
 }
 
 export type ChangePasswordCompleted = {
