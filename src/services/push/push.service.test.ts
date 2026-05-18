@@ -28,6 +28,8 @@ vi.mock('../../config/db.js', () => ({
 
 vi.mock('../../config/env.js', () => ({
   env: {
+    NODE_ENV: 'production',
+    FRONTEND_URL: 'https://app.example.com',
     VAPID_PUBLIC_KEY: 'test-public',
     VAPID_PRIVATE_KEY: 'test-private',
     VAPID_SUBJECT: 'mailto:push@test.local',
@@ -57,17 +59,37 @@ describe('push.service', () => {
   })
 
   it('savePushSubscription upserts endpoint for user', async () => {
+    findMany.mockResolvedValue([])
     const { savePushSubscription } = await import('./push.service.js')
-    await savePushSubscription('user-1', {
-      endpoint: 'https://push.example/sub',
-      keys: { p256dh: 'p', auth: 'a' },
-    })
+    await savePushSubscription(
+      'user-1',
+      {
+        endpoint: 'https://push.example/sub',
+        keys: { p256dh: 'p', auth: 'a' },
+      },
+      'https://app.example.com',
+    )
     expect(upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { endpoint: 'https://push.example/sub' },
-        create: expect.objectContaining({ userId: 'user-1' }),
+        create: expect.objectContaining({ userId: 'user-1', origin: 'https://app.example.com' }),
       }),
     )
+  })
+
+  it('savePushSubscription rejects localhost origin in production', async () => {
+    const { savePushSubscription } = await import('./push.service.js')
+    await expect(
+      savePushSubscription(
+        'user-1',
+        {
+          endpoint: 'https://push.example/local',
+          keys: { p256dh: 'p', auth: 'a' },
+        },
+        'http://localhost:3000',
+      ),
+    ).rejects.toMatchObject({ errorCode: 'PUSH_ORIGIN_FORBIDDEN_403' })
+    expect(upsert).not.toHaveBeenCalled()
   })
 
   it('sendWebPushToUser sends JSON payload to each subscription', async () => {
@@ -77,6 +99,7 @@ describe('push.service', () => {
         endpoint: 'https://push.example/1',
         p256dh: 'p1',
         auth: 'a1',
+        origin: 'https://app.example.com',
       },
     ])
     sendNotification.mockResolvedValue(undefined)
@@ -102,6 +125,36 @@ describe('push.service', () => {
     )
   })
 
+  it('sendWebPushToUser skips localhost subscriptions in production', async () => {
+    findMany.mockResolvedValue([
+      {
+        id: 'sub-local',
+        endpoint: 'https://push.example/local',
+        p256dh: 'p',
+        auth: 'a',
+        origin: 'http://localhost:3000',
+      },
+      {
+        id: 'sub-prod',
+        endpoint: 'https://push.example/prod',
+        p256dh: 'p2',
+        auth: 'a2',
+        origin: 'https://app.example.com',
+      },
+    ])
+    sendNotification.mockResolvedValue(undefined)
+
+    const { sendWebPushToUser } = await import('./push.service.js')
+    const result = await sendWebPushToUser('user-1', { title: 'T', body: 'B' })
+
+    expect(result).toEqual({ sent: 1, failed: 0 })
+    expect(sendNotification).toHaveBeenCalledTimes(1)
+    expect(sendNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ endpoint: 'https://push.example/prod' }),
+      expect.any(String),
+    )
+  })
+
   it('sendWebPushToUser removes expired subscriptions (410)', async () => {
     findMany.mockResolvedValue([
       {
@@ -109,6 +162,7 @@ describe('push.service', () => {
         endpoint: 'https://push.example/stale',
         p256dh: 'p',
         auth: 'a',
+        origin: 'https://app.example.com',
       },
     ])
     sendNotification.mockRejectedValue({ statusCode: 410 })

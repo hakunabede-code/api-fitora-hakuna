@@ -461,6 +461,8 @@ model PushSubscription {
   endpoint  String   @unique @map("endpoint") @db.Text
   p256dh    String   @map("p256dh") @db.Text
   auth      String   @map("auth") @db.Text
+  /** Browser origin at subscribe time (e.g. https://app.example.com). Used to skip localhost subs in production. */
+  origin    String?  @map("origin") @db.Text
   createdAt DateTime @default(now()) @map("created_at")
 
   @@index([userId])

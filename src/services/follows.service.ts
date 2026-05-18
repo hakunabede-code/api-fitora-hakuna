@@ -14,6 +14,7 @@ import { feedListActivitySelect, serializeActivityForFeedList, toPostAuthorUser 
 import { actorDisplayLabel, emitNotification } from './notifications.service.js'
 
 const publicTrainerProfileSelect = {
+  id: true,
   tagline: true,
   area: true,
   specializations: true,
@@ -52,6 +53,7 @@ const publicUserSelect = {
 } as const
 
 type PublicTrainerProfileRow = {
+  id: string
   tagline: string | null
   area: string | null
   specializations: string[]
@@ -81,7 +83,7 @@ export function formatPublicTrainerProfile(
   }
 }
 
-function withPublicTrainerProfile<T extends { trainerProfile?: PublicTrainerProfileRow | null }>(
+export function withPublicTrainerProfile<T extends { trainerProfile?: PublicTrainerProfileRow | null }>(
   user: T,
 ) {
   const { trainerProfile, ...rest } = user

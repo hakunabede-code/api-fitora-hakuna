@@ -2,6 +2,7 @@ import type { Context } from 'hono'
 import type { z } from 'zod'
 import type { AppEnv } from '../types/context.js'
 import { AppError } from '../errors/AppError.js'
+import { browserOriginFromRequestHeaders } from '../helpers/frontendOrigin.js'
 import * as pushService from '../services/push/push.service.js'
 import { pushSubscribeBodySchema, pushUnsubscribeBodySchema } from '../validations/push.validation.js'
 
@@ -11,7 +12,8 @@ export async function postSubscribe(c: Context<AppEnv>) {
     throw new AppError('Web push is not configured on this server', 503, 'WEB_PUSH_DISABLED_503')
   }
   const body = c.get('validatedBody') as z.infer<typeof pushSubscribeBodySchema>
-  await pushService.savePushSubscription(user.userId, body)
+  const requestOrigin = browserOriginFromRequestHeaders((name) => c.req.header(name))
+  await pushService.savePushSubscription(user.userId, body, requestOrigin)
   return c.json({ success: true, message: 'Subscribed' })
 }
 

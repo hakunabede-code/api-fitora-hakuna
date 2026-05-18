@@ -2,6 +2,12 @@ import webpush from 'web-push'
 import { env } from '../../config/env.js'
 import prisma from '../../config/db.js'
 import logger from '../../config/logger.js'
+import { AppError } from '../../errors/AppError.js'
+import {
+  isLocalDevPushOrigin,
+  isPushRegistrationOriginAllowed,
+  isPushSubscriptionEligibleForSend,
+} from '../../helpers/pushOrigin.js'
 
 let vapidApplied = false
 
@@ -24,9 +30,19 @@ export function isWebPushConfigured(): boolean {
 export async function savePushSubscription(
   userId: string,
   body: { endpoint: string; keys: { p256dh: string; auth: string } },
+  requestOrigin?: string | null,
 ) {
   if (!applyVapidIfNeeded()) {
     throw new Error('WEB_PUSH_NOT_CONFIGURED')
+  }
+
+  const origin = requestOrigin?.trim() || null
+  if (!isPushRegistrationOriginAllowed(origin)) {
+    throw new AppError(
+      'Web push cannot be registered from this site. Use the deployed app instead of localhost.',
+      403,
+      'PUSH_ORIGIN_FORBIDDEN_403',
+    )
   }
 
   await prisma.pushSubscription.upsert({
@@ -36,13 +52,28 @@ export async function savePushSubscription(
       endpoint: body.endpoint,
       p256dh: body.keys.p256dh,
       auth: body.keys.auth,
+      origin,
     },
     update: {
       userId,
       p256dh: body.keys.p256dh,
       auth: body.keys.auth,
+      origin,
     },
   })
+
+  if (origin && !isLocalDevPushOrigin(origin)) {
+    const stale = await prisma.pushSubscription.findMany({
+      where: { userId },
+      select: { id: true, endpoint: true, origin: true },
+    })
+    const removeIds = stale
+      .filter((row) => row.endpoint !== body.endpoint && isLocalDevPushOrigin(row.origin))
+      .map((row) => row.id)
+    if (removeIds.length > 0) {
+      await prisma.pushSubscription.deleteMany({ where: { id: { in: removeIds } } })
+    }
+  }
 }
 
 export async function removePushSubscription(userId: string, endpoint: string) {
@@ -71,12 +102,13 @@ export async function sendWebPushToUser(userId: string, payload: WebPushPayload)
   const rows = await prisma.pushSubscription.findMany({
     where: { userId },
   })
+  const eligible = rows.filter((row) => isPushSubscriptionEligibleForSend(row.origin))
 
   let sent = 0
   let failed = 0
   const body = JSON.stringify(payload)
 
-  for (const row of rows) {
+  for (const row of eligible) {
     const subscription = {
       endpoint: row.endpoint,
       keys: { p256dh: row.p256dh, auth: row.auth },
