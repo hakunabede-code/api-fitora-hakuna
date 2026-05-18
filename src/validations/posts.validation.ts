@@ -7,28 +7,35 @@ const postImageUrlSchema = z
     message: 'Must be a valid URL or documents:// reference',
   })
 
-export const createPostBodySchema = z
-  .object({
-    content: z.string().trim().max(5000).default(''),
-    activityId: z.string().min(1).optional().nullable(),
-    imageUrl: postImageUrlSchema.optional().nullable(),
-    visibility: z.enum(['public', 'friends', 'private']).optional().default('public'),
-    locationLabel: z.string().trim().max(280).optional().nullable(),
-  })
-  .superRefine((data, ctx) => {
-    const hasContent = data.content.length > 0
-    const hasImage = Boolean(data.imageUrl?.trim())
-    const hasActivity = Boolean(data.activityId?.trim())
-    if (!hasContent && !hasImage && !hasActivity) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Add a caption, image, or activity',
-        path: ['content'],
-      })
-    }
-  })
+const createPostFieldsSchema = z.object({
+  content: z.string().trim().max(5000).default(''),
+  activityId: z.string().min(1).optional().nullable(),
+  imageUrl: postImageUrlSchema.optional().nullable(),
+  visibility: z.enum(['public', 'friends', 'private']).optional().default('public'),
+  locationLabel: z.string().trim().max(280).optional().nullable(),
+})
 
-export const updatePostBodySchema = createPostBodySchema.partial()
+export const createPostBodySchema = createPostFieldsSchema.superRefine((data, ctx) => {
+  const hasContent = data.content.length > 0
+  const hasImage = Boolean(data.imageUrl?.trim())
+  const hasActivity = Boolean(data.activityId?.trim())
+  if (!hasContent && !hasImage && !hasActivity) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Add a caption, image, or activity',
+      path: ['content'],
+    })
+  }
+})
+
+/** Zod 4: `.partial()` cannot be applied to schemas with `superRefine` — define update fields explicitly. */
+export const updatePostBodySchema = z.object({
+  content: z.string().trim().max(5000).optional(),
+  activityId: z.string().min(1).optional().nullable(),
+  imageUrl: postImageUrlSchema.optional().nullable(),
+  visibility: z.enum(['public', 'friends', 'private']).optional(),
+  locationLabel: z.string().trim().max(280).optional().nullable(),
+})
 
 export const postIdParamsSchema = z.object({
   id: z.string().min(1),
