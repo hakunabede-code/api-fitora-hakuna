@@ -825,6 +825,56 @@ function roomIncludeForViewer(viewerId: string) {
   }
 }
 
+type DirectRoomRow = {
+  id: string
+  name: string
+  pictureUrl: string | null
+  isPublic: boolean
+  createdAt: Date
+  updatedAt: Date
+  createdByUserId: string | null
+  inviteToken?: string | null
+  members: { role: string; joinedAt: Date }[]
+  _count: { members: number }
+}
+
+/** Viewer-facing payload for DM create/open — includes peer handle + avatar for chat headers. */
+async function enrichDirectRoomForViewer(viewerId: string, room: DirectRoomRow) {
+  const peerMember = await db.chatRoomMember.findFirst({
+    where: { roomId: room.id, userId: { not: viewerId } },
+    select: {
+      user: {
+        select: {
+          username: true,
+          name: true,
+          documents: profilePictureDocs,
+        },
+      },
+    },
+  })
+
+  const peerUsername = peerMember ? actorDisplayLabel(peerMember.user) : null
+  const peerProfilePictureUrl = peerMember?.user.documents[0]?.fileUrl?.trim() ?? null
+
+  return {
+    id: room.id,
+    name: room.name,
+    pictureUrl: room.pictureUrl?.trim() ?? null,
+    inviteToken: room.inviteToken ?? null,
+    isPublic: room.isPublic,
+    createdByUserId: room.createdByUserId,
+    createdAt: room.createdAt.toISOString(),
+    updatedAt: room.updatedAt.toISOString(),
+    members: room.members.map((m) => ({
+      role: m.role,
+      joinedAt: m.joinedAt.toISOString(),
+    })),
+    _count: room._count,
+    peerUsername,
+    peerProfilePictureUrl,
+  }
+}
+
 /** Open DM with any existing user — no follow requirement (caller routes enforce auth + verified email). */
 export async function ensureFriendDirectRoom(viewerId: string, peerUserId: string) {
   if (viewerId === peerUserId) {
@@ -856,14 +906,15 @@ export async function ensureFriendDirectRoom(viewerId: string, peerUserId: strin
       update: {},
       create: { roomId, userId: peerUserId, role: 'MEMBER' },
     })
-    return db.chatRoom.findUniqueOrThrow({
+    const row = await db.chatRoom.findUniqueOrThrow({
       where: { id: roomId },
       include: roomIncludeForViewer(viewerId),
     })
+    return enrichDirectRoomForViewer(viewerId, row)
   }
 
   try {
-    return await db.chatRoom.create({
+    const row = await db.chatRoom.create({
       data: {
         id: roomId,
         name: roomTitle,
@@ -878,6 +929,7 @@ export async function ensureFriendDirectRoom(viewerId: string, peerUserId: strin
       },
       include: roomIncludeForViewer(viewerId),
     })
+    return enrichDirectRoomForViewer(viewerId, row)
   } catch (e) {
     const code = (e as { code?: unknown } | null)?.code
     if (code !== 'P2002') throw e
@@ -891,10 +943,11 @@ export async function ensureFriendDirectRoom(viewerId: string, peerUserId: strin
       update: {},
       create: { roomId, userId: peerUserId, role: 'MEMBER' },
     })
-    return db.chatRoom.findUniqueOrThrow({
+    const row = await db.chatRoom.findUniqueOrThrow({
       where: { id: roomId },
       include: roomIncludeForViewer(viewerId),
     })
+    return enrichDirectRoomForViewer(viewerId, row)
   }
 }
 
