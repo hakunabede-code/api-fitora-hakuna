@@ -431,7 +431,7 @@ export async function listPublicTrainerReviews(
       userId: row.reviewer.userId,
       username: row.reviewer.username,
       name: row.reviewer.name,
-      profilePictureUrl: row.reviewer.documents[0]?.fileUrl ?? null,
+      profilePictureUrl: row.reviewer.documents[0]?.fileUrl?.trim() || null,
     },
   }))
 

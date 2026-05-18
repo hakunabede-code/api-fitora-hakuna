@@ -13,6 +13,7 @@ export const trainerReviewsListQuerySchema = z.object({
 export const trainerSearchQuerySchema = z.object({
   q: z.string().trim().max(100).optional(),
   specialization: z.enum(TRAINER_SPECIALIZATIONS).optional(),
+  sortBy: z.enum(['clients', 'likes']).optional().default('clients'),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(50).optional().default(20),
 })

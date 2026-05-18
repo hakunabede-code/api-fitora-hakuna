@@ -8,6 +8,7 @@ export const feedListActivitySelect = {
   distance: true,
   duration: true,
   calories: true,
+  elevGain: true,
   startedAt: true,
   route: true,
 } as const satisfies Prisma.ActivitySelect

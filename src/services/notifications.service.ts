@@ -4,6 +4,7 @@ import { supabase } from '../config/supabase.js'
 import { REALTIME_EVENTS } from '../constants/realtime-events.js'
 import { resolvePublicWebBaseForEmailLinks } from '../helpers/frontendOrigin.js'
 import logger from '../config/logger.js'
+import { stripCommentReplyMeta } from '../helpers/comment-content.js'
 import { sendWebPushToUser } from './push/push.service.js'
 import { isNotificationTypeEnabled } from './notification-preferences.service.js'
 
@@ -82,11 +83,14 @@ function serializeNotification(row: {
   actorUserId: string | null
   actor: { username: string | null; name: string | null } | null
 }): NotificationDto {
+  const body =
+    row.type === 'COMMENT' ? stripCommentReplyMeta(row.body) : row.body
+
   return {
     id: row.id,
     type: mapTypeToClient(row.type),
     title: row.title,
-    body: row.body,
+    body,
     read: row.read,
     createdAt: row.createdAt.toISOString(),
     postId: row.postId,

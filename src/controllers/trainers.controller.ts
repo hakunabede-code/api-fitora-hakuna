@@ -10,6 +10,7 @@ export const searchTrainers = async (c: Context<AppEnv>): Promise<Response> => {
   const q = c.get('validatedQuery') as {
     q?: string
     specialization?: string
+    sortBy: 'clients' | 'likes'
     page: number
     limit: number
   }

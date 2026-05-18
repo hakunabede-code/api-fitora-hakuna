@@ -187,7 +187,27 @@ async function notifyChatMessageRecipients(
   )
 }
 
-async function fanoutChatRoomActivity(roomId: string, actorUserId: string): Promise<void> {
+type ChatRoomMembershipChange = 'joined' | 'left' | 'removed'
+
+async function notifyChatRoomMembership(
+  userId: string,
+  roomId: string,
+  change: ChatRoomMembershipChange,
+  actorUserId: string,
+): Promise<void> {
+  await safeBroadcastUserEvent(userId, REALTIME_EVENTS.CHAT_ROOM_ACTIVITY, {
+    roomId,
+    actorUserId,
+    change,
+    at: new Date().toISOString(),
+  })
+}
+
+async function fanoutChatRoomActivity(
+  roomId: string,
+  actorUserId: string,
+  change: ChatRoomMembershipChange = 'left',
+): Promise<void> {
   // Skip community room — too many members, not worth the fanout cost
   if (roomId === COMMUNITY_CHAT_ROOM_ID) return
 
@@ -199,13 +219,7 @@ async function fanoutChatRoomActivity(roomId: string, actorUserId: string): Prom
     members
       .map((m) => m.userId)
       .filter((uid) => uid !== actorUserId)
-      .map((uid) =>
-        safeBroadcastUserEvent(uid, REALTIME_EVENTS.CHAT_ROOM_ACTIVITY, {
-          roomId,
-          actorUserId,
-          at: new Date().toISOString(),
-        }),
-      ),
+      .map((uid) => notifyChatRoomMembership(uid, roomId, change, actorUserId)),
   )
 }
 
@@ -743,7 +757,8 @@ export async function joinRoom(userId: string, roomId: string) {
     update: {},
     create: { roomId, userId, role: 'MEMBER' },
   })
-  await fanoutChatRoomActivity(roomId, userId)
+  await notifyChatRoomMembership(userId, roomId, 'joined', userId)
+  await fanoutChatRoomActivity(roomId, userId, 'joined')
   return { joined: true }
 }
 
@@ -769,7 +784,8 @@ export async function joinRoomByInviteToken(userId: string, token: string) {
     update: {},
     create: { roomId: room.id, userId, role: 'MEMBER' },
   })
-  await fanoutChatRoomActivity(room.id, userId)
+  await notifyChatRoomMembership(userId, room.id, 'joined', userId)
+  await fanoutChatRoomActivity(room.id, userId, 'joined')
   return { roomId: room.id, joined: true as const }
 }
 
@@ -911,8 +927,44 @@ export async function inviteMember(userId: string, roomId: string, memberUserId:
     update: {},
     create: { roomId, userId: memberUserId, role: 'MEMBER' },
   })
-  await fanoutChatRoomActivity(roomId, userId)
+  await notifyChatRoomMembership(memberUserId, roomId, 'joined', userId)
+  await fanoutChatRoomActivity(roomId, userId, 'joined')
   return { invited: true }
+}
+
+export async function removeMember(
+  adminUserId: string,
+  roomId: string,
+  memberUserId: string,
+) {
+  if (roomId === COMMUNITY_CHAT_ROOM_ID) {
+    throw new AppError('You cannot remove members from the community chat.', 403, 'CHAT_COMMUNITY_KICK_FORBIDDEN_403')
+  }
+  if (roomId.startsWith('dm-')) {
+    throw new AppError('Direct chats cannot remove members.', 400, 'CHAT_DM_KICK_INVALID_400')
+  }
+  await assertRoomModerator(adminUserId, roomId)
+  if (adminUserId === memberUserId) {
+    throw new AppError('Use leave group to remove yourself.', 400, 'CHAT_KICK_SELF_400')
+  }
+
+  const target = await db.chatRoomMember.findUnique({
+    where: { roomId_userId: { roomId, userId: memberUserId } },
+    select: { role: true },
+  })
+  if (!target) {
+    throw new AppError('That user is not in this group.', 404, 'CHAT_MEMBER_NOT_FOUND_404')
+  }
+  if (target.role === 'MODERATOR') {
+    throw new AppError('You cannot remove another group admin.', 403, 'CHAT_KICK_ADMIN_FORBIDDEN_403')
+  }
+
+  await db.chatRoomMember.delete({
+    where: { roomId_userId: { roomId, userId: memberUserId } },
+  })
+  await notifyChatRoomMembership(memberUserId, roomId, 'removed', adminUserId)
+  await fanoutChatRoomActivity(roomId, adminUserId, 'removed')
+  return { removed: true as const }
 }
 
 export async function leaveRoom(viewerUserId: string, roomId: string) {
@@ -923,7 +975,8 @@ export async function leaveRoom(viewerUserId: string, roomId: string) {
   await db.chatRoomMember.delete({
     where: { roomId_userId: { roomId, userId: viewerUserId } },
   })
-  await fanoutChatRoomActivity(roomId, viewerUserId)
+  await notifyChatRoomMembership(viewerUserId, roomId, 'left', viewerUserId)
+  await fanoutChatRoomActivity(roomId, viewerUserId, 'left')
   return { left: true as const }
 }
 
@@ -1026,6 +1079,8 @@ export async function getRoomDetail(viewerUserId: string, roomId: string) {
       canUpdatePicture: !isDm && !isCommunity,
       canShareInviteLink: Boolean(inviteTokenOut),
       canInviteFriends:
+        viewerMembership?.role === 'MODERATOR' && !isDm && !isCommunity,
+      canRemoveMembers:
         viewerMembership?.role === 'MODERATOR' && !isDm && !isCommunity,
       canDeleteGroup:
         viewerMembership?.role === 'MODERATOR' && !isDm && !isCommunity,

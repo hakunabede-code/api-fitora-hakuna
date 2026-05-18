@@ -34,6 +34,7 @@ import {
 } from './feedSerialization.js'
 import { supabase } from '../config/supabase.js'
 import { REALTIME_EVENTS } from '../constants/realtime-events.js'
+import { commentPreviewForNotification } from '../helpers/comment-content.js'
 import { actorDisplayLabel, emitNotification } from './notifications.service.js'
 
 const feedUserSelect = {
@@ -890,13 +891,12 @@ export async function addComment(postId: string, userId: string, content: string
   })
   if (postOwner?.userId && postOwner.userId !== userId) {
     const actor = actorDisplayLabel(row.user)
-    const preview = row.content.replace(/\s+/g, ' ').trim()
     void emitNotification({
       recipientUserId: postOwner.userId,
       actorUserId: userId,
       type: 'COMMENT',
       title: `${actor} commented on your post`,
-      body: preview.length > 120 ? `${preview.slice(0, 119)}…` : preview || 'New comment on your post.',
+      body: commentPreviewForNotification(row.content),
       postId,
       commentId: row.id,
     })

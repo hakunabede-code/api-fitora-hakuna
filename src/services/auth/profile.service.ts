@@ -222,7 +222,26 @@ export const updateProfile = async (
         ? null
         : data.bodyWeightKg
 
-  await profileRepository.upsert({
+  if (data.phoneNumber) {
+    const taken = await profileRepository.findFirst({
+      where: {
+        phoneNumber: data.phoneNumber,
+        userId: { not: userId },
+      },
+      select: { userId: true },
+    })
+    if (taken) {
+      throw new AppError(
+        'Phone number is already registered',
+        409,
+        'PHONE_TAKEN_409',
+        [{ field: 'phoneNumber', message: 'Phone number is already registered' }],
+      )
+    }
+  }
+
+  try {
+    await profileRepository.upsert({
     where: { userId },
     create: {
       userId,
@@ -256,6 +275,18 @@ export const updateProfile = async (
       ...(bodyWeightVal !== undefined ? { bodyWeightKg: bodyWeightVal } : {}),
     },
   })
+  } catch (err) {
+    const code = (err as Prisma.PrismaClientKnownRequestError | null)?.code
+    if (code === 'P2002') {
+      throw new AppError(
+        'Phone number is already registered',
+        409,
+        'PHONE_TAKEN_409',
+        [{ field: 'phoneNumber', message: 'Phone number is already registered' }],
+      )
+    }
+    throw err
+  }
 
   if (
     data.weeklyDistanceKmGoal !== undefined ||

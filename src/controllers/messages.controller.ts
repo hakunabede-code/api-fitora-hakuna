@@ -132,6 +132,14 @@ export const inviteMember = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 200, 'Member invited', row)
 }
 
+export const removeMember = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const params = c.get('validatedParams') as { roomId: string }
+  const body = c.get('validatedBody') as { memberUserId: string }
+  const row = await messagesService.removeMember(user.userId, params.roomId, body.memberUserId)
+  return response(c, 200, 'Member removed', row)
+}
+
 export const markRoomRead = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const params = c.get('validatedParams') as { roomId: string }

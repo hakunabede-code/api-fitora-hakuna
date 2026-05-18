@@ -55,6 +55,12 @@ messages.post(
   ctrl.inviteMember,
 )
 messages.post(
+  '/rooms/:roomId/remove-member',
+  validateZod(roomIdParamsSchema, 'params'),
+  validateZod(inviteToRoomBodySchema, 'body'),
+  ctrl.removeMember,
+)
+messages.post(
   '/unsend/:messageId',
   validateZod(unsendMessageParamsSchema, 'params'),
   ctrl.unsendMessage,
