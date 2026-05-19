@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { usernameLookupSchema } from './username.validation.js'
 
 export const followTargetParamsSchema = z.object({
   targetUserId: z.string().uuid(),
@@ -20,13 +21,7 @@ export const followListQuerySchema = z.object({
 })
 
 export const publicProfileParamsSchema = z.object({
-  username: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .min(4)
-    .max(20)
-    .regex(/^[a-z0-9._]+$/),
+  username: usernameLookupSchema,
 })
 
 export const followStatusParamsSchema = z.object({

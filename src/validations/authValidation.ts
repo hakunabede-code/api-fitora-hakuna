@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { usernameFieldSchema } from './username.validation.js'
 
 const password = z
   .string()
@@ -9,7 +10,7 @@ const password = z
   .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character')
 
 export const registerSchema = z.object({
-  username: z.string().trim().toLowerCase().min(4, 'Username must be at least 4 characters').max(20, 'Username must be 20 characters or less').regex(/^[a-z0-9._]+$/, 'Username can only use lowercase letters, numbers, dot, and underscore'),
+  username: usernameFieldSchema,
   email: z.string().trim().toLowerCase().email('Invalid email format'),
   password,
   confirmPassword: z.string(),
@@ -68,7 +69,7 @@ export const finalizeGoogleDisconnectEmailSchema = z.object({
 })
 
 export const updateMeSchema = z.object({
-  username: z.string().trim().toLowerCase().min(4, 'Username must be at least 4 characters').max(20, 'Username must be 20 characters or less').regex(/^[a-z0-9._]+$/, 'Username can only use lowercase letters, numbers, dot, and underscore').optional(),
+  username: usernameFieldSchema.optional(),
   name: z.string().trim().max(100).nullable().optional(),
 })
 
