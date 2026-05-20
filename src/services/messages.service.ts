@@ -16,6 +16,7 @@ import { CACHE_PREFIX } from '../helpers/cache.js'
 import {
   actorDisplayLabel,
   emitNotification,
+  markMessageNotificationsReadForRoom,
 } from './notifications.service.js'
 
 export const COMMUNITY_CHAT_ROOM_ID = 'fitora-community'
@@ -263,6 +264,7 @@ export async function markRoomRead(viewerUserId: string, roomId: string) {
   await assertRoomMember(viewerUserId, roomId)
   const now = new Date()
   await bumpMemberLastRead(roomId, viewerUserId, now)
+  await markMessageNotificationsReadForRoom(viewerUserId, roomId)
   await safeBroadcastToRoom(roomId, REALTIME_EVENTS.CHAT_READ_RECEIPT, {
     userId: viewerUserId,
     lastReadAt: now.toISOString(),
@@ -547,6 +549,7 @@ export async function listMyRooms(
 
   const peerPictureByRoomId = new Map<string, string | null>()
   const peerUsernameByRoomId = new Map<string, string>()
+  const peerIsTrainerByRoomId = new Map<string, boolean>()
   if (dmRoomIds.length > 0) {
     const peerMemberships = await db.chatRoomMember.findMany({
       where: {
@@ -559,6 +562,7 @@ export async function listMyRooms(
           select: {
             username: true,
             name: true,
+            type: true,
             documents: profilePictureDocs,
           },
         },
@@ -568,6 +572,7 @@ export async function listMyRooms(
       const url = pm.user.documents[0]?.fileUrl?.trim() ?? null
       peerPictureByRoomId.set(pm.roomId, url)
       peerUsernameByRoomId.set(pm.roomId, actorDisplayLabel(pm.user))
+      peerIsTrainerByRoomId.set(pm.roomId, pm.user.type === 'TRAINER')
     }
   }
 
@@ -632,6 +637,7 @@ export async function listMyRooms(
     const isDm = m.room.id.startsWith('dm-')
     const peerProfilePictureUrl = isDm ? peerPictureByRoomId.get(m.room.id) ?? null : null
     const peerUsername = isDm ? peerUsernameByRoomId.get(m.room.id) ?? null : null
+    const peerIsTrainer = isDm ? peerIsTrainerByRoomId.get(m.room.id) ?? false : false
     const lastMessage = lastMessageByRoomId.get(m.room.id) ?? null
     const readThrough = readThroughByRoomId.get(m.room.id) ?? m.joinedAt
     const hasUnread = Boolean(
@@ -639,7 +645,7 @@ export async function listMyRooms(
         lastMessage.senderUserId !== userId &&
         new Date(lastMessage.createdAt).getTime() > readThrough.getTime(),
     )
-    return { ...m, peerProfilePictureUrl, peerUsername, lastMessage, hasUnread }
+    return { ...m, peerProfilePictureUrl, peerUsername, peerIsTrainer, lastMessage, hasUnread }
   })
 
   const tail = pageMemberships[pageMemberships.length - 1]
@@ -847,6 +853,7 @@ async function enrichDirectRoomForViewer(viewerId: string, room: DirectRoomRow) 
         select: {
           username: true,
           name: true,
+          type: true,
           documents: profilePictureDocs,
         },
       },
@@ -855,6 +862,7 @@ async function enrichDirectRoomForViewer(viewerId: string, room: DirectRoomRow) 
 
   const peerUsername = peerMember ? actorDisplayLabel(peerMember.user) : null
   const peerProfilePictureUrl = peerMember?.user.documents[0]?.fileUrl?.trim() ?? null
+  const peerIsTrainer = peerMember?.user.type === 'TRAINER'
 
   return {
     id: room.id,
@@ -872,6 +880,7 @@ async function enrichDirectRoomForViewer(viewerId: string, room: DirectRoomRow) 
     _count: room._count,
     peerUsername,
     peerProfilePictureUrl,
+    peerIsTrainer,
   }
 }
 
@@ -1106,6 +1115,7 @@ export async function getRoomDetail(viewerUserId: string, roomId: string) {
                 userId: true,
                 username: true,
                 name: true,
+                type: true,
                 documents: profilePictureDocs,
               },
             },
@@ -1119,6 +1129,7 @@ export async function getRoomDetail(viewerUserId: string, roomId: string) {
     username: row.user.username,
     name: row.user.name,
     profilePictureUrl: row.user.documents[0]?.fileUrl?.trim() ?? null,
+    type: row.user.type,
   }))
 
   const isDm = roomId.startsWith('dm-')
@@ -1137,6 +1148,7 @@ export async function getRoomDetail(viewerUserId: string, roomId: string) {
         ? peerMember.username?.trim() || peerMember.name?.trim() || null
         : null,
       peerProfilePictureUrl: peerMember?.profilePictureUrl ?? null,
+      peerIsTrainer: peerMember ? peerMember.type === 'TRAINER' : false,
       pictureUrl: room.pictureUrl?.trim() ?? null,
       inviteToken: inviteTokenOut,
       isPublic: room.isPublic,

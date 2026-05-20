@@ -11,12 +11,10 @@ export type NotificationsShellPayload = {
 
 /** One round-trip for `/notifications` — inbox list + unread badge count. */
 export async function getNotificationsShell(userId: string): Promise<NotificationsShellPayload> {
-  const [listed, unreadCount] = await Promise.all([
-    notificationsService.listNotifications(userId, {
-      limit: NOTIFICATIONS_LIST_LIMIT,
-    }),
-    notificationsService.countUnreadNotifications(userId),
-  ])
+  const listed = await notificationsService.listNotifications(userId, {
+    limit: NOTIFICATIONS_LIST_LIMIT,
+  })
+  const unreadCount = await notificationsService.countUnreadNotifications(userId)
   return {
     items: listed.items,
     hasMore: listed.hasMore,

@@ -7,8 +7,15 @@ import logger from '../config/logger.js'
 import { stripCommentReplyMeta } from '../helpers/comment-content.js'
 import { sendWebPushToUser } from './push/push.service.js'
 import { isNotificationTypeEnabled } from './notification-preferences.service.js'
+import { profilePictureDocs } from './auth/userPayload.js'
+import { resolveProfilePicturePublicUrl } from './storage/storage.service.js'
 
-const actorSelect = { userId: true, username: true, name: true } as const
+const actorSelect = {
+  userId: true,
+  username: true,
+  name: true,
+  documents: profilePictureDocs,
+} as const
 
 export type NotificationDto = {
   id: string
@@ -23,6 +30,7 @@ export type NotificationDto = {
   actorUserId: string | null
   actorUsername: string | null
   actorName: string | null
+  actorProfilePictureUrl: string | null
 }
 
 function mapTypeToClient(type: NotificationType): NotificationDto['type'] {
@@ -81,7 +89,11 @@ function serializeNotification(row: {
   commentId: string | null
   roomId: string | null
   actorUserId: string | null
-  actor: { username: string | null; name: string | null } | null
+  actor: {
+    username: string | null
+    name: string | null
+    documents: { fileUrl: string | null; filePath: string }[]
+  } | null
 }): NotificationDto {
   const body =
     row.type === 'COMMENT' ? stripCommentReplyMeta(row.body) : row.body
@@ -99,6 +111,7 @@ function serializeNotification(row: {
     actorUserId: row.actorUserId,
     actorUsername: row.actor?.username ?? null,
     actorName: row.actor?.name ?? null,
+    actorProfilePictureUrl: resolveProfilePicturePublicUrl(row.actor?.documents[0]) ?? null,
   }
 }
 
@@ -187,10 +200,29 @@ export async function emitNotification(input: EmitNotificationInput) {
   return dto
 }
 
+/** Align MESSAGE notification read state with chat room last-read timestamps. */
+async function syncMessageNotificationsReadFromChat(userId: string): Promise<void> {
+  await db.$executeRaw`
+    UPDATE notifications n
+    SET read = true
+    FROM chat_room_members m
+    WHERE n.user_id = ${userId}::uuid
+      AND n.type = 'MESSAGE'::"NotificationType"
+      AND n.read = false
+      AND n.room_id IS NOT NULL
+      AND n.room_id = m.room_id
+      AND m.user_id = ${userId}::uuid
+      AND m.last_read_at IS NOT NULL
+      AND m.last_read_at >= n.created_at
+  `
+}
+
 export async function listNotifications(
   userId: string,
   opts: { unreadOnly?: boolean; limit?: number; before?: string },
 ) {
+  await syncMessageNotificationsReadFromChat(userId)
+
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100)
   const before = opts.before?.trim()
 
@@ -239,6 +271,23 @@ export async function listNotifications(
     hasMore,
     nextCursor,
   }
+}
+
+/** Mark unread chat message notifications for a room (e.g. after opening / reading the chat). */
+export async function markMessageNotificationsReadForRoom(
+  userId: string,
+  roomId: string,
+): Promise<number> {
+  const res = await db.notification.updateMany({
+    where: {
+      userId,
+      roomId,
+      type: 'MESSAGE',
+      read: false,
+    },
+    data: { read: true },
+  })
+  return res.count
 }
 
 export async function markNotificationRead(userId: string, notificationId: string) {

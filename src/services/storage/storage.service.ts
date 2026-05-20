@@ -69,6 +69,18 @@ export async function uploadToStorage(buffer: Buffer, category: FileCategory): P
   return { path: filename, publicUrl, mimeType: detected.mime }
 }
 
+/** Public profile avatar URL from stored document row (fileUrl or profiles bucket path). */
+export function resolveProfilePicturePublicUrl(
+  doc: { fileUrl?: string | null; filePath?: string | null } | null | undefined,
+): string | null {
+  const url = doc?.fileUrl?.trim()
+  if (url) return url
+  const path = doc?.filePath?.trim()
+  if (!path) return null
+  const { data } = supabaseAdmin.storage.from('profiles').getPublicUrl(path)
+  return data.publicUrl?.trim() || null
+}
+
 export async function deleteFromStorage(storagePath: string, category: FileCategory): Promise<void> {
   const bucket = category === 'PROFILE_PICTURE' ? 'profiles' : 'documents'
   const { error } = await supabaseAdmin.storage.from(bucket).remove([storagePath])
