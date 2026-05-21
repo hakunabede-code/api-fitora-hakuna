@@ -18,7 +18,7 @@ function runtimeDatabaseUrl(): string {
 
   if (process.env.RENDER === 'true') return env.DATABASE_URL
 
-  const d = env.DATABASE_URL_DIRECT.trim()
+  const d = env.DATABASE_URL_DIRECT?.trim() ?? ''
 
   return d.length > 0 ? d : env.DATABASE_URL
 
