@@ -1,5 +1,20 @@
 import 'dotenv/config'
-import { defineConfig, env } from 'prisma/config'
+import { defineConfig } from 'prisma/config'
+
+/**
+ * Migrations prefer a direct Postgres URL (`DIRECT_URL` or `DATABASE_URL_DIRECT`).
+ * Falls back to `DATABASE_URL`, then a placeholder so `prisma generate` succeeds in
+ * Docker/Fly build when no DB secrets are injected yet.
+ */
+function resolveDatasourceUrl(): string {
+  const direct = process.env.DIRECT_URL?.trim()
+  if (direct) return direct
+  const urlDirect = process.env.DATABASE_URL_DIRECT?.trim()
+  if (urlDirect) return urlDirect
+  const pooled = process.env.DATABASE_URL?.trim()
+  if (pooled) return pooled
+  return 'postgresql://build:build@127.0.0.1:5432/build'
+}
 
 export default defineConfig({
   schema: 'prisma/schema.prisma',
@@ -8,6 +23,6 @@ export default defineConfig({
     seed: 'tsx prisma/seed.ts',
   },
   datasource: {
-    url: env('DIRECT_URL'), // Migrations need direct connection (bypasses pooler)
+    url: resolveDatasourceUrl(),
   },
 })

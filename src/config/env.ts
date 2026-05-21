@@ -25,7 +25,8 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   /** Local dev: when set (and not on Render), overrides Prisma runtime URL — use direct db.*:5432 if pooler :6543 is blocked. */
   DATABASE_URL_DIRECT: z.string().optional().default(''),
-  DIRECT_URL: z.string().min(1, 'DIRECT_URL is required'),
+  /** Optional — `prisma migrate` only; see `prisma.config.ts` (falls back to `DATABASE_URL`). */
+  DIRECT_URL: z.string().optional().default(''),
   SUPABASE_URL: z.string().min(1, 'SUPABASE_URL is required'),
   SUPABASE_ANON_KEY: z.string().min(1, 'SUPABASE_ANON_KEY is required'),
   SUPABASE_SERVICE_KEY: z.string().min(1, 'SUPABASE_SERVICE_KEY is required'),
