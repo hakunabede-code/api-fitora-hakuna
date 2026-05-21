@@ -39,8 +39,8 @@ COPY . .
 # Build application
 RUN pnpm run build
 
-# Remove development dependencies
-RUN pnpm prune --prod
+# Client already generated above; skip postinstall (prisma CLI removed with devDeps)
+RUN pnpm prune --prod --ignore-scripts
 
 
 # Final stage for app image
