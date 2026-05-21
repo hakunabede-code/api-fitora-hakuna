@@ -1163,6 +1163,8 @@ export async function getRoomDetail(viewerUserId: string, roomId: string) {
     capabilities: {
       canLeave: !isCommunity,
       canUpdatePicture: !isDm && !isCommunity,
+      canUpdateName:
+        viewerMembership?.role === 'MODERATOR' && !isDm && !isCommunity,
       canShareInviteLink: Boolean(inviteTokenOut),
       canInviteFriends:
         viewerMembership?.role === 'MODERATOR' && !isDm && !isCommunity,
@@ -1172,6 +1174,31 @@ export async function getRoomDetail(viewerUserId: string, roomId: string) {
         viewerMembership?.role === 'MODERATOR' && !isDm && !isCommunity,
     },
   }
+}
+
+export async function updateGroupRoomName(
+  viewerUserId: string,
+  roomId: string,
+  name: string,
+) {
+  if (roomId === COMMUNITY_CHAT_ROOM_ID) {
+    throw new AppError('You cannot rename the community chat.', 403, 'CHAT_COMMUNITY_RENAME_FORBIDDEN_403')
+  }
+  if (roomId.startsWith('dm-')) {
+    throw new AppError('Direct chats cannot be renamed.', 400, 'CHAT_DM_RENAME_INVALID_400')
+  }
+  await assertRoomModerator(viewerUserId, roomId)
+  const trimmed = name.trim()
+  if (!trimmed) {
+    throw new AppError('Group name is required', 400, 'CHAT_GROUP_NAME_REQUIRED_400')
+  }
+  const room = await db.chatRoom.update({
+    where: { id: roomId },
+    data: { name: trimmed },
+    select: { id: true, name: true },
+  })
+  await fanoutChatRoomActivity(roomId, viewerUserId)
+  return room
 }
 
 export async function uploadGroupRoomPicture(viewerUserId: string, roomId: string, file: UploadedFile) {

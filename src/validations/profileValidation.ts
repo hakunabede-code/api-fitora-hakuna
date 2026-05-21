@@ -17,6 +17,7 @@ export const updateProfileSchema = z.object({
   ]).optional().nullable(),
   bio: z.string().max(100).optional().nullable(),
   bodyWeightKg: z.coerce.number().positive().max(500).optional().nullable(),
+  bodyHeightM: z.coerce.number().positive().min(0.5).max(2.5).optional().nullable(),
   weeklyDistanceKmGoal: z.coerce.number().min(0).max(5000).optional().nullable(),
   dailyCalorieGoal: z.coerce.number().int().min(0).max(50000).optional().nullable(),
   weeklyActivitiesGoal: z.coerce.number().int().min(0).max(100).optional().nullable(),

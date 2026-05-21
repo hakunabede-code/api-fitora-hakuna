@@ -209,6 +209,7 @@ export const updateProfile = async (
     state?: State | null
     bio?: string | null
     bodyWeightKg?: number | string | null
+    bodyHeightM?: number | string | null
     weeklyDistanceKmGoal?: number | null
     dailyCalorieGoal?: number | null
     weeklyActivitiesGoal?: number | null
@@ -221,6 +222,12 @@ export const updateProfile = async (
       : data.bodyWeightKg === null
         ? null
         : data.bodyWeightKg
+  const bodyHeightVal =
+    data.bodyHeightM === undefined
+      ? undefined
+      : data.bodyHeightM === null
+        ? null
+        : data.bodyHeightM
 
   if (data.phoneNumber) {
     const taken = await profileRepository.findFirst({
@@ -256,6 +263,7 @@ export const updateProfile = async (
       state: data.state,
       bio: bioVal ?? null,
       bodyWeightKg: bodyWeightVal,
+      bodyHeightM: bodyHeightVal,
     },
     update: {
       ...(data.phoneNumber !== undefined ? { phoneNumber: data.phoneNumber } : {}),
@@ -273,6 +281,7 @@ export const updateProfile = async (
       ...(data.state !== undefined ? { state: data.state } : {}),
       ...(bioVal !== undefined ? { bio: bioVal } : {}),
       ...(bodyWeightVal !== undefined ? { bodyWeightKg: bodyWeightVal } : {}),
+      ...(bodyHeightVal !== undefined ? { bodyHeightM: bodyHeightVal } : {}),
     },
   })
   } catch (err) {

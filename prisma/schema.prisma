@@ -130,6 +130,7 @@ model Profile {
   userId       String    @unique @map("user_id") @db.Uuid
   bio          String?   @db.Text
   bodyWeightKg Decimal?  @map("body_weight_kg") @db.Decimal(6, 2)
+  bodyHeightM  Decimal?  @map("body_height_m") @db.Decimal(4, 2)
   phoneNumber  String?   @unique @map("phone_number") @db.VarChar(15)
   gender       Gender?
   race         Race?

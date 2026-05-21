@@ -56,6 +56,10 @@ export const roomIdParamsSchema = z.object({
   roomId: chatRoomIdSchema,
 })
 
+export const updateChatRoomNameBodySchema = z.object({
+  name: z.string().trim().min(1).max(120),
+})
+
 export const inviteToRoomBodySchema = z.object({
   memberUserId: z.string().trim().uuid(),
 })

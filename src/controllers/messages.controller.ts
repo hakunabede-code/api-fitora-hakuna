@@ -122,6 +122,14 @@ export const deleteGroupRoom = async (c: Context<AppEnv>): Promise<Response> => 
   return response(c, 200, 'Group deleted', row)
 }
 
+export const updateGroupRoomName = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const params = c.get('validatedParams') as { roomId: string }
+  const body = c.get('validatedBody') as { name: string }
+  const row = await messagesService.updateGroupRoomName(user.userId, params.roomId, body.name)
+  return response(c, 200, 'Group name updated', row)
+}
+
 export const uploadGroupRoomPicture = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const params = c.get('validatedParams') as { roomId: string }

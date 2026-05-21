@@ -109,10 +109,19 @@ export function formatUserResponse(user: AuthUser) {
             const n = Number(rawWeight)
             return Number.isFinite(n) ? n : null
           })()
+    const rawHeight = profile.bodyHeightM
+    const bodyHeightM =
+      rawHeight === null || rawHeight === undefined
+        ? null
+        : (() => {
+            const n = Number(rawHeight)
+            return Number.isFinite(n) ? n : null
+          })()
     formattedProfile = {
       profileId: profile.profileId,
       bio: profile.bio,
       bodyWeightKg,
+      bodyHeightM,
       phoneNumber: profile.phoneNumber,
       gender: profile.gender,
       race: profile.race,
