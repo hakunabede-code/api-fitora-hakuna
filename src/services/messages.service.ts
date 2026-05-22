@@ -680,6 +680,63 @@ function newGroupRoomId(): string {
   return `grp-${randomUUID()}`
 }
 
+function generateJoinCode(): string {
+  return String(Math.floor(100000 + Math.random() * 900000))
+}
+
+function isMemberGroupRoomId(roomId: string): boolean {
+  return roomId !== COMMUNITY_CHAT_ROOM_ID && !roomId.startsWith('dm-')
+}
+
+async function allocateUniqueJoinCode(): Promise<string> {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const code = generateJoinCode()
+    const taken = await db.chatRoom.findFirst({
+      where: { joinCode: code },
+      select: { id: true },
+    })
+    if (!taken) return code
+  }
+  throw new AppError('Could not allocate join code', 500, 'CHAT_JOIN_CODE_ALLOCATE_500')
+}
+
+/** Ensures member groups have a 6-digit join code (lazy backfill for legacy rooms). */
+async function ensureJoinCodeForGroupRoom(roomId: string): Promise<string | null> {
+  if (!isMemberGroupRoomId(roomId)) return null
+
+  const existing = await db.chatRoom.findUnique({
+    where: { id: roomId },
+    select: { joinCode: true },
+  })
+  if (existing?.joinCode) return existing.joinCode
+
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const code = generateJoinCode()
+    try {
+      const { count } = await db.chatRoom.updateMany({
+        where: { id: roomId, joinCode: null },
+        data: { joinCode: code },
+      })
+      if (count === 1) return code
+      const again = await db.chatRoom.findUnique({
+        where: { id: roomId },
+        select: { joinCode: true },
+      })
+      if (again?.joinCode) return again.joinCode
+    } catch (e) {
+      const errCode = (e as { code?: unknown } | null)?.code
+      if (errCode === 'P2002') continue
+      throw e
+    }
+  }
+
+  const row = await db.chatRoom.findUnique({
+    where: { id: roomId },
+    select: { joinCode: true },
+  })
+  return row?.joinCode ?? null
+}
+
 export async function createRoom(
   userId: string,
   input: { id?: string; name: string; isPublic: boolean },
@@ -716,6 +773,8 @@ export async function createRoom(
     return existingBeforeCreate
   }
 
+  const joinCode = await allocateUniqueJoinCode()
+
   try {
     const room = await db.chatRoom.create({
       data: {
@@ -723,6 +782,7 @@ export async function createRoom(
         name: input.name,
         isPublic: input.isPublic,
         inviteToken: randomUUID(),
+        joinCode,
         createdByUserId: userId,
         members: {
           create: {
@@ -853,6 +913,79 @@ export async function joinRoomByInviteToken(userId: string, token: string) {
   await notifyChatRoomMembership(userId, room.id, 'joined', userId)
   await fanoutChatRoomActivity(room.id, userId, 'joined')
   return { roomId: room.id, joined: true as const }
+}
+
+export async function joinRoomByJoinCode(userId: string, code: string) {
+  const normalized = code.trim()
+
+  const room = await db.chatRoom.findFirst({
+    where: { joinCode: normalized },
+    select: { id: true, joinCode: true },
+  })
+  if (!room?.joinCode) {
+    throw new AppError('Invalid join code', 404, 'CHAT_JOIN_CODE_INVALID_404')
+  }
+  if (room.id === COMMUNITY_CHAT_ROOM_ID) {
+    throw new AppError('Open the community chat from your chat list.', 400, 'CHAT_INVITE_COMMUNITY_400')
+  }
+  if (room.id.startsWith('dm-')) {
+    throw new AppError('Direct chats cannot use group join codes.', 400, 'CHAT_INVITE_DM_400')
+  }
+
+  await db.chatRoomMember.upsert({
+    where: { roomId_userId: { roomId: room.id, userId } },
+    update: {},
+    create: { roomId: room.id, userId, role: 'MEMBER' },
+  })
+  await notifyChatRoomMembership(userId, room.id, 'joined', userId)
+  await fanoutChatRoomActivity(room.id, userId, 'joined')
+  return { roomId: room.id, joined: true as const }
+}
+
+function assertMemberGroupRoom(roomId: string): void {
+  if (roomId === COMMUNITY_CHAT_ROOM_ID) {
+    throw new AppError('You cannot change invites for the community chat.', 403, 'CHAT_COMMUNITY_INVITE_FORBIDDEN_403')
+  }
+  if (roomId.startsWith('dm-')) {
+    throw new AppError('Direct chats do not have invite links or join codes.', 400, 'CHAT_DM_INVITE_INVALID_400')
+  }
+}
+
+/** Group admin — issues a new 6-digit code; the previous code stops working. */
+export async function regenerateGroupJoinCode(adminUserId: string, roomId: string) {
+  assertMemberGroupRoom(roomId)
+  await assertRoomModerator(adminUserId, roomId)
+
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const joinCode = await allocateUniqueJoinCode()
+    try {
+      await db.chatRoom.update({
+        where: { id: roomId },
+        data: { joinCode },
+        select: { id: true },
+      })
+      return { joinCode }
+    } catch (e) {
+      const errCode = (e as { code?: unknown } | null)?.code
+      if (errCode === 'P2002') continue
+      throw e
+    }
+  }
+  throw new AppError('Could not regenerate join code', 500, 'CHAT_JOIN_CODE_REGENERATE_500')
+}
+
+/** Group admin — issues a new invite link token; the previous link stops working. */
+export async function regenerateGroupInviteToken(adminUserId: string, roomId: string) {
+  assertMemberGroupRoom(roomId)
+  await assertRoomModerator(adminUserId, roomId)
+
+  const inviteToken = randomUUID()
+  await db.chatRoom.update({
+    where: { id: roomId },
+    data: { inviteToken },
+    select: { id: true },
+  })
+  return { inviteToken }
 }
 
 /** Discover public groups by name (excludes DMs and community room). */
@@ -1167,6 +1300,7 @@ export async function getRoomDetail(viewerUserId: string, roomId: string) {
       name: true,
       pictureUrl: true,
       inviteToken: true,
+      joinCode: true,
       isPublic: true,
       createdAt: true,
       updatedAt: true,
@@ -1180,6 +1314,16 @@ export async function getRoomDetail(viewerUserId: string, roomId: string) {
     where: { roomId_userId: { roomId, userId: viewerUserId } },
     select: { role: true, joinedAt: true },
   })
+
+  const isDmEarly = roomId.startsWith('dm-')
+  const isCommunityEarly = roomId === COMMUNITY_CHAT_ROOM_ID
+  const isGroupModerator = viewerMembership?.role === 'MODERATOR'
+  /** Public groups: any member may share. Private groups: admins only (WhatsApp-style). */
+  const canSeeGroupInvites =
+    !isDmEarly && !isCommunityEarly && (room.isPublic || isGroupModerator)
+  const joinCodeOut = canSeeGroupInvites
+    ? room.joinCode ?? (await ensureJoinCodeForGroupRoom(roomId))
+    : null
   const memberTake = Math.min(room._count.members, 60)
   const memberRows =
     memberTake === 0
@@ -1217,7 +1361,7 @@ export async function getRoomDetail(viewerUserId: string, roomId: string) {
   const isDm = roomId.startsWith('dm-')
   const isCommunity = roomId === COMMUNITY_CHAT_ROOM_ID
   const inviteTokenOut =
-    !isDm && !isCommunity && room.inviteToken ? room.inviteToken : null
+    canSeeGroupInvites && room.inviteToken ? room.inviteToken : null
   const peerMember = isDm
     ? memberList.find((m) => m.userId !== viewerUserId)
     : undefined
@@ -1233,6 +1377,7 @@ export async function getRoomDetail(viewerUserId: string, roomId: string) {
       peerIsTrainer: peerMember ? peerMember.type === 'TRAINER' : false,
       pictureUrl: room.pictureUrl?.trim() ?? null,
       inviteToken: inviteTokenOut,
+      joinCode: joinCodeOut,
       isPublic: room.isPublic,
       memberCount: room._count.members,
       createdAt: room.createdAt.toISOString(),
@@ -1247,7 +1392,7 @@ export async function getRoomDetail(viewerUserId: string, roomId: string) {
       canUpdatePicture: !isDm && !isCommunity,
       canUpdateName:
         viewerMembership?.role === 'MODERATOR' && !isDm && !isCommunity,
-      canShareInviteLink: Boolean(inviteTokenOut),
+      canShareInviteLink: canSeeGroupInvites && Boolean(inviteTokenOut || joinCodeOut),
       canInviteFriends:
         viewerMembership?.role === 'MODERATOR' && !isDm && !isCommunity,
       canRemoveMembers:

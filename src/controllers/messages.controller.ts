@@ -108,6 +108,27 @@ export const joinRoomByInviteToken = async (c: Context<AppEnv>): Promise<Respons
   return response(c, 200, 'Joined group via invite', row)
 }
 
+export const joinRoomByJoinCode = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const body = c.get('validatedBody') as { code: string }
+  const row = await messagesService.joinRoomByJoinCode(user.userId, body.code)
+  return response(c, 200, 'Joined group via code', row)
+}
+
+export const regenerateGroupJoinCode = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const params = c.get('validatedParams') as { roomId: string }
+  const row = await messagesService.regenerateGroupJoinCode(user.userId, params.roomId)
+  return response(c, 200, 'Join code reset', row)
+}
+
+export const regenerateGroupInviteToken = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const params = c.get('validatedParams') as { roomId: string }
+  const row = await messagesService.regenerateGroupInviteToken(user.userId, params.roomId)
+  return response(c, 200, 'Invite link reset', row)
+}
+
 export const getInvitePreview = async (c: Context<AppEnv>): Promise<Response> => {
   const params = c.get('validatedParams') as { token: string }
   const row = await messagesService.getInvitePreview(params.token)

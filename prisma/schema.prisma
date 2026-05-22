@@ -354,6 +354,8 @@ model ChatRoom {
   pictureUrl      String?          @map("picture_url") @db.VarChar(512)
   /** Shareable join token for URL invites (omit for DM rows and optional for legacy rows until backfilled). */
   inviteToken     String?          @unique @map("invite_token") @db.Uuid
+  /** 6-digit code for verbal / in-person sharing (member groups only). */
+  joinCode        String?          @unique @map("join_code") @db.Char(6)
   isPublic        Boolean          @default(false) @map("is_public")
   createdByUserId String?          @map("created_by_user_id") @db.Uuid
   createdByUser   User?            @relation("ChatRoomCreator", fields: [createdByUserId], references: [userId], onDelete: SetNull)

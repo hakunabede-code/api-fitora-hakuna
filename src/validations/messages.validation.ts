@@ -75,6 +75,11 @@ export const joinInviteTokenBodySchema = z.object({
   token: z.string().trim().uuid(),
 })
 
+/** Join via 6-digit group code. */
+export const joinJoinCodeBodySchema = z.object({
+  code: z.string().trim().regex(/^\d{6}$/, 'Join code must be 6 digits'),
+})
+
 /** Public preview for invite landing (no auth). */
 export const invitePreviewTokenParamsSchema = z.object({
   token: z.string().trim().uuid(),

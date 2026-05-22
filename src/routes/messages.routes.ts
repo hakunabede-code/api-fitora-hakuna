@@ -10,6 +10,7 @@ import {
   directRoomBodySchema,
   inviteToRoomBodySchema,
   joinInviteTokenBodySchema,
+  joinJoinCodeBodySchema,
   listMessagesQuerySchema,
   listMyRoomsQuerySchema,
   searchPublicRoomsQuerySchema,
@@ -33,6 +34,11 @@ messages.post(
   '/rooms/join-invite',
   validateZod(joinInviteTokenBodySchema, 'body'),
   ctrl.joinRoomByInviteToken,
+)
+messages.post(
+  '/rooms/join-code',
+  validateZod(joinJoinCodeBodySchema, 'body'),
+  ctrl.joinRoomByJoinCode,
 )
 messages.get('/rooms/:roomId', validateZod(roomIdParamsSchema, 'params'), ctrl.getRoomDetail)
 messages.get(
@@ -61,6 +67,16 @@ messages.post(
   validateZod(roomIdParamsSchema, 'params'),
   handleUpload(),
   ctrl.uploadGroupRoomPicture,
+)
+messages.post(
+  '/rooms/:roomId/regenerate-join-code',
+  validateZod(roomIdParamsSchema, 'params'),
+  ctrl.regenerateGroupJoinCode,
+)
+messages.post(
+  '/rooms/:roomId/regenerate-invite-token',
+  validateZod(roomIdParamsSchema, 'params'),
+  ctrl.regenerateGroupInviteToken,
 )
 messages.post(
   '/rooms/:roomId/invite',
