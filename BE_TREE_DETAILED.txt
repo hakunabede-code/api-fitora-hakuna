@@ -1,48 +1,47 @@
-BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) — tree snapshot refreshed 2026-05
-│  Root: package.json (+ web-push), pnpm-lock.yaml, tsconfig.json, prisma.config.ts, pm2.ecosystem.config.cjs, eslint.config.js, vitest.config.ts
+BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) — tree snapshot refreshed 2026-05-22
+│  Root: package.json, pnpm-lock.yaml, tsconfig.json, prisma.config.ts, pm2.ecosystem.config.cjs, eslint.config.js, vitest.config.ts
 │  HTTP API base path: /api/v1 (src/app.ts + src/routes/index.ts)
 │
 ├─ docs/                               (architecture-guardrails.md, PRODUCTION_READINESS_AUDIT.md, supabase-email-templates/)
-├─ email-templates/                    (optional Supabase HTML copies / placeholders)
-├─ scripts/                            (e.g. migrate-imports.mjs)
+├─ email-templates/
+├─ scripts/
 │
 ├─ prisma/
-│  ├─ schema.prisma                    (PushSubscription; Notification + LEADERBOARD type; UserNotificationPreference)
+│  ├─ schema.prisma                    (chat rooms, trainer profiles, push, notifications, nutrition, …)
 │  ├─ seed.ts
-│  ├─ seed/                            (optional seed helpers if present)
-│  ├─ migrations/                     (push_subscriptions, notifications, user_notification_preferences, …)
+│  ├─ migrations/                     (fitora_init → chat → push → notifications → trainer → profile_body_height_m, …)
 │  ├─ clear-data.sql
 │  └─ nuke-public.sql
 │
-├─ supabase/
-│  └─ storage-policies.sql
-│
+├─ supabase/storage-policies.sql
 ├─ public/
 ├─ logs/
 │
 └─ src/
-   ├─ server.ts                    (entry, DB connect, graceful shutdown)
-   ├─ app.ts                       (middleware order, CORS + Access-Control-Max-Age, /api/v1 mount, static, 404)
+   ├─ server.ts
+   ├─ app.ts
    │
    ├─ config/
-   │  ├─ db.ts, env.ts                 (optional VAPID_* for web push)
-   │  ├─ logger.ts, tracing.ts
+   │  ├─ db.ts, env.ts, logger.ts, tracing.ts
    │  ├─ redis.ts, ratelimit.ts, supabase.ts, resend.ts
+   │  ├─ shutdownState.ts
    │  └─ dns-prefer-ipv4.ts
    │
    ├─ routes/
    │  ├─ index.ts
    │  ├─ auth.routes.ts
-   │  ├─ me.routes.ts                  (documents, nutrition-diary CRUD)
+   │  ├─ me.routes.ts
    │  ├─ activities.routes.ts
    │  ├─ posts.routes.ts
    │  ├─ weeklyStats.routes.ts
-   │  ├─ messages.routes.ts           (POST /messages/rooms/direct — mutual-friend DM room ensure)
+   │  ├─ messages.routes.ts
    │  ├─ torabot.routes.ts
    │  ├─ leaderboard.routes.ts
-   │  ├─ follows.routes.ts            (includes GET …/mutual-friend/:userId)
-   │  ├─ push.routes.ts                (POST /push/subscribe, DELETE /push/unsubscribe — VAPID)
-   │  └─ notifications.routes.ts        (inbox CRUD + GET/PATCH /notifications/preferences)
+   │  ├─ follows.routes.ts
+   │  ├─ push.routes.ts
+   │  ├─ notifications.routes.ts
+   │  ├─ trainer.routes.ts
+   │  └─ trainers.routes.ts
    │
    ├─ controllers/
    │  ├─ auth.controller.ts
@@ -56,53 +55,53 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) �
    │  ├─ follows.controller.ts
    │  ├─ push.controller.ts
    │  ├─ notifications.controller.ts
+   │  ├─ trainer.controller.ts
+   │  ├─ trainers.controller.ts
    │  └─ utility.controller.ts
    │
    ├─ services/
-   │  ├─ auth/
-   │  │  ├─ index.ts
-   │  │  ├─ bootstrap.ts
-   │  │  ├─ credentials.service.ts
-   │  │  ├─ oauth.service.ts
-   │  │  ├─ session.service.ts
-   │  │  ├─ profile.service.ts
-   │  │  ├─ passwordReset.service.ts
-   │  │  ├─ verification.service.ts
-   │  │  ├─ username.ts
-   │  │  ├─ createEntityAccount.ts
-   │  │  ├─ userPayload.ts
-   │  │  ├─ authIdentities.ts
-   │  │  ├─ authUserLookup.ts
-   │  │  └─ enrichAuthUser.ts
+   │  ├─ auth/                         (bootstrap, credentials, oauth, session, profile, verification, …)
    │  ├─ activities.service.ts
    │  ├─ posts.service.ts
    │  ├─ weeklyStats.service.ts
    │  ├─ leaderboard.service.ts
-   │  ├─ messages.service.ts          (rooms, messages, mutual-friend DM ensure, invite rules on private rooms)
+   │  ├─ messages.service.ts
+   │  ├─ chat-inbox.service.ts
    │  ├─ torabot.service.ts
-   │  ├─ follows.service.ts           (follow graph, public profile/posts, mutual-friend predicate)
+   │  ├─ follows.service.ts
    │  ├─ nutrition-diary.service.ts
-   │  ├─ notifications.service.ts      (emitNotification; respects UserNotificationPreference; LIKE/COMMENT/LEADERBOARD)
-   │  ├─ notification-preferences.service.ts  (get/update prefs: reactions, leaderboard, reminders, tips)
-   │  ├─ push/
-   │  │  └─ push.service.ts           (save/remove subscription, sendWebPushToUser via web-push + VAPID)
+   │  ├─ notifications.service.ts
+   │  ├─ notification-preferences.service.ts
+   │  ├─ notifications-shell.service.ts
+   │  ├─ push/push.service.ts
    │  ├─ documents.service.ts
    │  ├─ stats.service.ts
    │  ├─ cacheInvalidation.service.ts
    │  ├─ feedSerialization.ts
    │  ├─ postImageUrl.service.ts
+   │  ├─ trainer.service.ts
+   │  ├─ trainerReviews.service.ts
+   │  ├─ trainersDirectory.service.ts
+   │  ├─ account-shell.service.ts
+   │  ├─ dashboard.service.ts
+   │  ├─ feed-shell.service.ts
+   │  ├─ connections-shell.service.ts
+   │  ├─ profile-shell.service.ts
+   │  ├─ progress-shell.service.ts
+   │  ├─ log-food-shell.service.ts
+   │  ├─ saved-liked-shell.service.ts
    │  ├─ email/                        (emailVerifyOtp, passwordReset, passwordChange)
    │  └─ storage/storage.service.ts
    │
    ├─ repositories/
    │  ├─ base.repository.ts
-   │  ├─ auth.repository.ts
    │  ├─ user.repository.ts
    │  ├─ profile.repository.ts
    │  └─ document.repository.ts
    │
    ├─ middleware/
    │  ├─ auth.middleware.ts
+   │  ├─ optionalAuth.middleware.ts
    │  ├─ errorHandler.middleware.ts
    │  ├─ httpLogger.middleware.ts
    │  ├─ rateLimit.middleware.ts
@@ -113,26 +112,23 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) �
    │  └─ validateZod.middleware.ts
    │
    ├─ validations/
-   │  ├─ authValidation.ts
-   │  ├─ profileValidation.ts
-   │  ├─ activities.validation.ts
-   │  ├─ posts.validation.ts
-   │  ├─ weeklyStats.validation.ts
-   │  ├─ messages.validation.ts       (directRoomBodySchema, invite, rooms, …)
-   │  ├─ torabot.validation.ts
-   │  ├─ leaderboard.validation.ts
-   │  ├─ documentValidation.ts
-   │  ├─ follows.validation.ts
+   │  ├─ authValidation.ts, profileValidation.ts
+   │  ├─ activities.validation.ts, posts.validation.ts, weeklyStats.validation.ts
+   │  ├─ messages.validation.ts (+ messages.validation.test.ts)
+   │  ├─ torabot.validation.ts, leaderboard.validation.ts
+   │  ├─ documentValidation.ts, follows.validation.ts
    │  ├─ nutrition-diary.validation.ts
-   │  ├─ push.validation.ts            (subscribe / unsubscribe body schemas)
-   │  ├─ notifications.validation.ts   (list query, preferences patch, notification id params)
-   │  └─ shared/                      (id.validation, phone.validation)
+   │  ├─ push.validation.ts (+ push.validation.test.ts)
+   │  ├─ notifications.validation.ts (+ notifications.validation.test.ts)
+   │  ├─ trainer.validation.ts, trainers.validation.ts
+   │  ├─ me-shell.validation.ts
+   │  ├─ username.validation.ts (+ username.validation.test.ts)
+   │  └─ shared/ (id.validation, phone.validation)
    │
-   ├─ constants/
-   │  └─ realtime-events.ts          (NOTIF_LIKE, NOTIF_COMMENT, NOTIF_FOLLOW, NOTIF_MESSAGE, NOTIF_LEADERBOARD)
-   ├─ helpers/                       (response, pagination, cache/resource access, cookies, healthCheck, origin/device)
-   ├─ redis/                         (blacklist, refresh rotation, OTP, reset token, signed URL cache)
-   ├─ errors/                        (AppError + prisma/supabase/ mappings)
-   └─ types/context.ts               (Hono AppEnv variables)
+   ├─ constants/realtime-events.ts
+   ├─ helpers/                         (response, pagination, cache, cookies, feedCursor, pushOrigin, … + *.test.ts)
+   ├─ redis/                           (blacklist, refresh rotation, OTP, reset token, signed URL cache, authTokenCache)
+   ├─ errors/                          (AppError, supabaseAuthErrorMap)
+   └─ types/context.ts
 
-Request flow: routes -> middleware -> controllers -> services -> repositories -> Prisma.
+Request flow: routes → middleware → controllers → services → repositories → Prisma.

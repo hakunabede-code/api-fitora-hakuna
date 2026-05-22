@@ -7,6 +7,11 @@ export const listMyRoomsQuerySchema = z.object({
   cursor: z.string().trim().min(1).optional(),
 })
 
+export const searchPublicRoomsQuerySchema = z.object({
+  q: z.string().trim().min(2).max(80),
+  limit: z.coerce.number().int().positive().max(30).optional().default(20),
+})
+
 export const listMessagesQuerySchema = z.object({
   roomId: chatRoomIdSchema,
   limit: z.coerce.number().int().positive().max(100).optional().default(50),
@@ -47,7 +52,8 @@ export const unsendMessageParamsSchema = z.object({
 })
 
 export const createChatRoomBodySchema = z.object({
-  id: chatRoomIdSchema,
+  /** Optional legacy client id; when omitted the server assigns a unique room id. */
+  id: chatRoomIdSchema.optional(),
   name: z.string().trim().min(1).max(120),
   isPublic: z.boolean().optional().default(false),
 })
@@ -66,6 +72,11 @@ export const inviteToRoomBodySchema = z.object({
 
 /** Join via share link (magic token works for both public and private groups). */
 export const joinInviteTokenBodySchema = z.object({
+  token: z.string().trim().uuid(),
+})
+
+/** Public preview for invite landing (no auth). */
+export const invitePreviewTokenParamsSchema = z.object({
   token: z.string().trim().uuid(),
 })
 

@@ -676,9 +676,18 @@ export async function countInboxUnreadRooms(userId: string): Promise<number> {
   return rows[0]?.count ?? 0
 }
 
-export async function createRoom(userId: string, input: { id: string; name: string; isPublic: boolean }) {
+function newGroupRoomId(): string {
+  return `grp-${randomUUID()}`
+}
+
+export async function createRoom(
+  userId: string,
+  input: { id?: string; name: string; isPublic: boolean },
+) {
+  const roomId = input.id?.trim() || newGroupRoomId()
+
   const existingBeforeCreate = await db.chatRoom.findUnique({
-    where: { id: input.id },
+    where: { id: roomId },
     include: {
       members: {
         where: { userId },
@@ -698,11 +707,11 @@ export async function createRoom(userId: string, input: { id: string; name: stri
     }
     if (!alreadyMember) {
       await db.chatRoomMember.upsert({
-        where: { roomId_userId: { roomId: input.id, userId } },
+        where: { roomId_userId: { roomId, userId } },
         update: {},
-        create: { roomId: input.id, userId, role: 'MEMBER' },
+        create: { roomId, userId, role: 'MEMBER' },
       })
-      await fanoutChatRoomActivity(input.id, userId)
+      await fanoutChatRoomActivity(roomId, userId)
     }
     return existingBeforeCreate
   }
@@ -710,7 +719,7 @@ export async function createRoom(userId: string, input: { id: string; name: stri
   try {
     const room = await db.chatRoom.create({
       data: {
-        id: input.id,
+        id: roomId,
         name: input.name,
         isPublic: input.isPublic,
         inviteToken: randomUUID(),
@@ -739,7 +748,7 @@ export async function createRoom(userId: string, input: { id: string; name: stri
     }
 
     const existing = await db.chatRoom.findUnique({
-      where: { id: input.id },
+      where: { id: roomId },
       include: {
         members: {
           where: { userId },
@@ -760,11 +769,11 @@ export async function createRoom(userId: string, input: { id: string; name: stri
     }
     if (!alreadyMember) {
       await db.chatRoomMember.upsert({
-        where: { roomId_userId: { roomId: input.id, userId } },
+        where: { roomId_userId: { roomId, userId } },
         update: {},
-        create: { roomId: input.id, userId, role: 'MEMBER' },
+        create: { roomId, userId, role: 'MEMBER' },
       })
-      await fanoutChatRoomActivity(input.id, userId)
+      await fanoutChatRoomActivity(roomId, userId)
     }
     return existing
   }
@@ -787,6 +796,36 @@ export async function joinRoom(userId: string, roomId: string) {
   await notifyChatRoomMembership(userId, roomId, 'joined', userId)
   await fanoutChatRoomActivity(roomId, userId, 'joined')
   return { joined: true }
+}
+
+/** Public metadata for invite bridge pages (no auth). */
+export async function getInvitePreview(token: string) {
+  const normalized = token.trim().toLowerCase()
+
+  const room = await db.chatRoom.findFirst({
+    where: { inviteToken: normalized },
+    select: {
+      id: true,
+      name: true,
+      pictureUrl: true,
+      _count: { select: { members: true } },
+    },
+  })
+  if (!room) {
+    throw new AppError('Invalid invite link', 404, 'CHAT_INVITE_INVALID_404')
+  }
+  if (room.id === COMMUNITY_CHAT_ROOM_ID) {
+    throw new AppError('Open the community chat from your chat list.', 400, 'CHAT_INVITE_COMMUNITY_400')
+  }
+  if (room.id.startsWith('dm-')) {
+    throw new AppError('Direct chats cannot use group invite links.', 400, 'CHAT_INVITE_DM_400')
+  }
+
+  return {
+    name: room.name,
+    pictureUrl: room.pictureUrl?.trim() ?? null,
+    memberCount: room._count.members,
+  }
 }
 
 export async function joinRoomByInviteToken(userId: string, token: string) {
@@ -814,6 +853,49 @@ export async function joinRoomByInviteToken(userId: string, token: string) {
   await notifyChatRoomMembership(userId, room.id, 'joined', userId)
   await fanoutChatRoomActivity(room.id, userId, 'joined')
   return { roomId: room.id, joined: true as const }
+}
+
+/** Discover public groups by name (excludes DMs and community room). */
+export async function searchPublicRooms(userId: string, query: string, limit: number) {
+  const q = query.trim()
+  if (q.length < 2) {
+    return []
+  }
+
+  const rows = await db.chatRoom.findMany({
+    where: {
+      isPublic: true,
+      NOT: [{ id: COMMUNITY_CHAT_ROOM_ID }, { id: { startsWith: 'dm-' } }],
+      name: { contains: q, mode: 'insensitive' },
+    },
+    take: limit,
+    orderBy: [{ members: { _count: 'desc' } }, { name: 'asc' }],
+    select: {
+      id: true,
+      name: true,
+      pictureUrl: true,
+      createdByUser: {
+        select: {
+          username: true,
+          name: true,
+        },
+      },
+      _count: { select: { members: true } },
+      members: {
+        where: { userId },
+        select: { userId: true },
+      },
+    },
+  })
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    pictureUrl: row.pictureUrl?.trim() ?? null,
+    memberCount: row._count.members,
+    isMember: row.members.length > 0,
+    creatorLabel: row.createdByUser ? actorDisplayLabel(row.createdByUser) : null,
+  }))
 }
 
 function directRoomIdFor(userIdA: string, userIdB: string) {

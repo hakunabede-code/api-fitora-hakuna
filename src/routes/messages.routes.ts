@@ -12,6 +12,7 @@ import {
   joinInviteTokenBodySchema,
   listMessagesQuerySchema,
   listMyRoomsQuerySchema,
+  searchPublicRoomsQuerySchema,
   roomIdParamsSchema,
   unsendMessageParamsSchema,
   updateChatRoomNameBodySchema,
@@ -21,6 +22,11 @@ const messages = new Hono<AppEnv>()
 messages.use('*', authenticate, requireVerifiedEmail)
 messages.get('/inbox-unread-count', ctrl.getInboxUnreadCount)
 messages.get('/rooms', validateZod(listMyRoomsQuerySchema, 'query'), ctrl.listMyRooms)
+messages.get(
+  '/rooms/search',
+  validateZod(searchPublicRoomsQuerySchema, 'query'),
+  ctrl.searchPublicRooms,
+)
 messages.post('/rooms/direct', validateZod(directRoomBodySchema, 'body'), ctrl.ensureDirectRoom)
 messages.post('/rooms', validateZod(createChatRoomBodySchema, 'body'), ctrl.createRoom)
 messages.post(

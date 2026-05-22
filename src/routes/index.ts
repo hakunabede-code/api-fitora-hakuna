@@ -6,7 +6,10 @@ import { env } from '../config/env.js'
 import logger from '../config/logger.js'
 import { checkDatabaseConnection, checkRedisConnection } from '../helpers/healthCheck.js'
 import { authenticate, authorize, requireVerifiedEmail } from '../middleware/auth.middleware.js'
+import { validateZod } from '../middleware/validateZod.middleware.js'
 import { getEnums, getStats } from '../controllers/utility.controller.js'
+import { getInvitePreview } from '../controllers/messages.controller.js'
+import { invitePreviewTokenParamsSchema } from '../validations/messages.validation.js'
 
 import auth from './auth.routes.js'
 import me from './me.routes.js'
@@ -60,6 +63,12 @@ api.get('/health', async (c) => {
 
 api.get('/enums', authenticate, getEnums)
 api.get('/stats', authenticate, requireVerifiedEmail, authorize('ADMIN', 'SUPER_ADMIN'), getStats)
+
+api.get(
+  '/messages/rooms/invite-preview/:token',
+  validateZod(invitePreviewTokenParamsSchema, 'params'),
+  getInvitePreview,
+)
 
 api.route('/auth', auth)
 api.route('/me', me)

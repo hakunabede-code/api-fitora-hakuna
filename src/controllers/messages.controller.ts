@@ -67,6 +67,13 @@ export const listMyRooms = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 200, 'Chat rooms retrieved successfully', result)
 }
 
+export const searchPublicRooms = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const q = c.get('validatedQuery') as { q: string; limit: number }
+  const items = await messagesService.searchPublicRooms(user.userId, q.q, q.limit)
+  return response(c, 200, 'Public groups found', { items })
+}
+
 export const getInboxUnreadCount = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const count = await messagesService.countInboxUnreadRooms(user.userId)
@@ -75,7 +82,7 @@ export const getInboxUnreadCount = async (c: Context<AppEnv>): Promise<Response>
 
 export const createRoom = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
-  const body = c.get('validatedBody') as { id: string; name: string; isPublic: boolean }
+  const body = c.get('validatedBody') as { id?: string; name: string; isPublic: boolean }
   const row = await messagesService.createRoom(user.userId, body)
   return response(c, 201, 'Chat room created', row)
 }
@@ -99,6 +106,12 @@ export const joinRoomByInviteToken = async (c: Context<AppEnv>): Promise<Respons
   const body = c.get('validatedBody') as { token: string }
   const row = await messagesService.joinRoomByInviteToken(user.userId, body.token)
   return response(c, 200, 'Joined group via invite', row)
+}
+
+export const getInvitePreview = async (c: Context<AppEnv>): Promise<Response> => {
+  const params = c.get('validatedParams') as { token: string }
+  const row = await messagesService.getInvitePreview(params.token)
+  return response(c, 200, 'Invite preview', row)
 }
 
 export const getRoomDetail = async (c: Context<AppEnv>): Promise<Response> => {
