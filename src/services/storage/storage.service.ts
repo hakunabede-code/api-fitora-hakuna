@@ -77,6 +77,7 @@ export function resolveProfilePicturePublicUrl(
   if (url) return url
   const path = doc?.filePath?.trim()
   if (!path) return null
+  if (path.startsWith('https://') || path.startsWith('http://')) return path
   const { data } = supabaseAdmin.storage.from('profiles').getPublicUrl(path)
   return data.publicUrl?.trim() || null
 }

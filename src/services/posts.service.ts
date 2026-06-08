@@ -1003,16 +1003,26 @@ export async function toggleLike(postId: string, userId: string) {
     where: { id: postId },
     select: { userId: true },
   })
-  const existing = await db.postLike.findFirst({
-    where: { postId, userId },
-  })
-  if (existing) {
-    await db.postLike.delete({ where: { id: existing.id } })
+
+  const deleted = await db.postLike.deleteMany({ where: { postId, userId } })
+  if (deleted.count > 0) {
     await invalidateFeedCachesForPostEngagement(postId)
     await broadcastPostEngagement(postId)
     return { liked: false }
   }
-  await db.postLike.create({ data: { postId, userId } })
+
+  try {
+    await db.postLike.create({ data: { postId, userId } })
+  } catch (err: unknown) {
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === 'P2002'
+    ) {
+      return { liked: true }
+    }
+    throw err
+  }
+
   await invalidateFeedCachesForPostEngagement(postId)
   await broadcastPostEngagement(postId)
   if (postOwner?.userId && postOwner.userId !== userId) {
@@ -1035,14 +1045,17 @@ export async function toggleLike(postId: string, userId: string) {
 
 export async function savePost(postId: string, userId: string) {
   await assertViewerCanAccessPost(postId, userId)
-  const existing = await db.postSave.findFirst({
-    where: { postId, userId },
-    select: { id: true },
-  })
-  if (existing) {
-    return { status: 'already' as const }
+  try {
+    await db.postSave.create({ data: { postId, userId } })
+  } catch (err: unknown) {
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === 'P2002'
+    ) {
+      return { status: 'already' as const }
+    }
+    throw err
   }
-  await db.postSave.create({ data: { postId, userId } })
   await invalidateFeedCachesForPostEngagement(postId)
   await broadcastPostEngagement(postId)
   return { status: 'reposted' as const }

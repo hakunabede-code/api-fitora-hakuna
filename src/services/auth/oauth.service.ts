@@ -1,4 +1,5 @@
 import { userRepository } from '../../repositories/user.repository.js'
+import { documentRepository } from '../../repositories/document.repository.js'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { AppError } from '../../errors/AppError.js'
 import logger from '../../config/logger.js'
@@ -88,15 +89,43 @@ export const establishOAuthSession = async (
     include: userInclude,
   })
   if (!dbUser) {
+    const googleFullName =
+      (sessionUser.user_metadata?.full_name as string | undefined)?.trim() ||
+      (sessionUser.user_metadata?.name as string | undefined)?.trim() ||
+      null
     await userRepository.create({
       data: {
         userId: sessionUser.id,
         type: 'ATHLETE',
         status: 'ACTIVE',
         username: generatedUsername,
-        name: null,
+        name: googleFullName,
       },
     })
+
+    const googleAvatarUrl =
+      (sessionUser.user_metadata?.avatar_url as string | undefined)?.trim() ||
+      (sessionUser.user_metadata?.picture as string | undefined)?.trim() ||
+      null
+    if (googleAvatarUrl) {
+      try {
+        await documentRepository.create({
+          data: {
+            userId: sessionUser.id,
+            fileName: 'google-avatar.jpg',
+            originalName: 'google-avatar.jpg',
+            mimeType: 'image/jpeg',
+            fileSize: 0,
+            filePath: googleAvatarUrl,
+            fileUrl: googleAvatarUrl,
+            category: 'PROFILE_PICTURE',
+          },
+        })
+      } catch (err) {
+        logger.warn({ err, userId: sessionUser.id }, 'Failed to seed Google avatar as profile picture')
+      }
+    }
+
     dbUser = await userRepository.findUnique({
       where: { userId: sessionUser.id },
       include: userInclude,
@@ -107,6 +136,36 @@ export const establishOAuthSession = async (
   }
   if (dbUser.status !== 'ACTIVE') {
     throw new AppError('Account is not active', 403, 'ACCOUNT_INACTIVE_403')
+  }
+
+  // Backfill Google avatar for existing OAuth users who have no profile picture.
+  if (sessionHasGoogle && dbUser.documents?.length === 0) {
+    const googleAvatarUrl =
+      (sessionUser.user_metadata?.avatar_url as string | undefined)?.trim() ||
+      (sessionUser.user_metadata?.picture as string | undefined)?.trim() ||
+      null
+    if (googleAvatarUrl) {
+      try {
+        await documentRepository.create({
+          data: {
+            userId: dbUser.userId,
+            fileName: 'google-avatar.jpg',
+            originalName: 'google-avatar.jpg',
+            mimeType: 'image/jpeg',
+            fileSize: 0,
+            filePath: googleAvatarUrl,
+            fileUrl: googleAvatarUrl,
+            category: 'PROFILE_PICTURE',
+          },
+        })
+        dbUser = await userRepository.findUnique({
+          where: { userId: sessionUser.id },
+          include: userInclude,
+        }) ?? dbUser
+      } catch (err) {
+        logger.warn({ err, userId: dbUser.userId }, 'Failed to backfill Google avatar')
+      }
+    }
   }
 
   // Repair stale Google link: identity exists but DB flag was never set.

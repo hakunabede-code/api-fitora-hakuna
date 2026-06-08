@@ -31,13 +31,33 @@ export const idempotency = createMiddleware<AppEnv>(async (c, next) => {
     }, 400)
   }
 
-  const userId = c.var?.user?.userId ?? 'anon'
+  let userId = c.var?.user?.userId ?? ''
+  if (!userId) {
+    const authHeader = c.req.header('Authorization')
+    if (authHeader?.startsWith('Bearer ')) {
+      try {
+        const payload = authHeader.slice(7).split('.')[1]
+        if (payload) {
+          const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString()) as Record<string, unknown>
+          if (typeof decoded.sub === 'string') userId = decoded.sub
+        }
+      } catch { /* fall through to anon */ }
+    }
+  }
+  if (!userId) userId = 'anon'
   const cacheKey = `idempotency:${userId}:${key}`
 
   const existing = await redis.get(cacheKey)
   if (existing) {
     if (existing === IN_FLIGHT_MARKER) {
-      return c.json({ success: false, message: 'Duplicate request in progress' }, 409)
+      return c.json({
+        statusCode: 409,
+        success: false,
+        message: 'Duplicate request in progress',
+        errorCode: 'IDEMPOTENCY_CONFLICT_409',
+        timestamp: new Date().toISOString(),
+        errors: [],
+      }, 409)
     }
     const parsed = deserializeRedisJsonValue<{ status: number; body: unknown }>(existing)
     if (parsed) {
@@ -61,7 +81,14 @@ export const idempotency = createMiddleware<AppEnv>(async (c, next) => {
         })
       }
     }
-    return c.json({ success: false, message: 'Duplicate request in progress' }, 409)
+    return c.json({
+      statusCode: 409,
+      success: false,
+      message: 'Duplicate request in progress',
+      errorCode: 'IDEMPOTENCY_CONFLICT_409',
+      timestamp: new Date().toISOString(),
+      errors: [],
+    }, 409)
   }
 
   try {

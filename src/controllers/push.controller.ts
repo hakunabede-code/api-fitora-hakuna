@@ -3,6 +3,7 @@ import type { z } from 'zod'
 import type { AppEnv } from '../types/context.js'
 import { AppError } from '../errors/AppError.js'
 import { browserOriginFromRequestHeaders } from '../helpers/frontendOrigin.js'
+import { response } from '../helpers/response.js'
 import * as pushService from '../services/push/push.service.js'
 import { pushSubscribeBodySchema, pushUnsubscribeBodySchema } from '../validations/push.validation.js'
 
@@ -14,14 +15,14 @@ export async function postSubscribe(c: Context<AppEnv>) {
   const body = c.get('validatedBody') as z.infer<typeof pushSubscribeBodySchema>
   const requestOrigin = browserOriginFromRequestHeaders((name) => c.req.header(name))
   await pushService.savePushSubscription(user.userId, body, requestOrigin)
-  return c.json({ success: true, message: 'Subscribed' })
+  return response(c, 200, 'Subscribed')
 }
 
 export async function deleteUnsubscribe(c: Context<AppEnv>) {
   const user = c.get('user')
   const body = c.get('validatedBody') as z.infer<typeof pushUnsubscribeBodySchema>
   await pushService.removePushSubscription(user.userId, body.endpoint)
-  return c.json({ success: true, message: 'Unsubscribed' })
+  return response(c, 200, 'Unsubscribed')
 }
 
 export type PushSubscribeBody = z.infer<typeof pushSubscribeBodySchema>

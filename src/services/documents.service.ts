@@ -171,5 +171,6 @@ export const softDeleteDocument = async (
 
 /** Remove file from Supabase storage (object keys may look like `uploads/...` inside the documents bucket). */
 export async function removeStoredFile(doc: Pick<Document, 'filePath' | 'category'>): Promise<void> {
+  if (doc.filePath.startsWith('https://') || doc.filePath.startsWith('http://')) return
   await deleteFromStorage(doc.filePath, doc.category)
 }
