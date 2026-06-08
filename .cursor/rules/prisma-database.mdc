@@ -1,0 +1,35 @@
+---
+description: Prisma schema, migrations, and database naming conventions
+globs: api-ts-prisma/prisma/**/*
+alwaysApply: false
+---
+
+# Prisma & database
+
+## Schema location
+
+`api-ts-prisma/prisma/schema.prisma` — single source of truth.
+
+## Naming
+
+- DB columns: `snake_case` via `@map("column_name")`
+- TypeScript/Prisma fields: `camelCase`
+- Enums: `PascalCase` type, `SCREAMING_SNAKE` values
+
+## Migrations
+
+- Team/production: `pnpm run db:migrate` — create named migrations
+- `db:push` only for solo local prototyping
+- Before unique/NOT NULL: check duplicates (see `architecture-guardrails.md`)
+- Never commit `DATABASE_URL` or secrets
+
+## Access pattern
+
+- API accesses DB via Prisma (`repositories/base.repository.ts`)
+- RLS enabled on Supabase; API uses owner connection, not PostgREST
+- Multi-step writes: `prisma.$transaction`
+- Handle `P2002` unique conflicts explicitly where expected
+
+## Realtime compatibility
+
+When adding tables that need Supabase Realtime, verify replication and RLS assumptions in non-local env.

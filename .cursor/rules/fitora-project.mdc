@@ -1,0 +1,34 @@
+---
+description: FITORA monorepo overview and change discipline for all work
+alwaysApply: true
+---
+
+# FITORA project context
+
+Read `api-ts-prisma/AGENTS.md` and `api-ts-prisma/docs/AI_STANDARDS.md` before non-trivial changes.
+
+## Paths (canonical)
+
+- API: `api-ts-prisma/`
+- Web: `frontend-fitora/` — **not** `frontend/`
+- Docs: `api-ts-prisma/docs/`
+- Package manager: **pnpm** only
+
+## Change discipline
+
+1. Minimize scope — touch only files required for the task
+2. Match existing patterns in the same layer (read neighbors first)
+3. Never commit `.env` or secrets
+4. Update `api-ts-prisma/docs/ARCHITECTURE.md` (BE) or `frontend-fitora/docs/` (FE) when changing architecture
+5. Create git commits only when the user explicitly asks
+
+## API contract
+
+- Base: `/api/v1` on API origin (`NEXT_PUBLIC_API_URL`)
+- Envelope: `{ statusCode, success, message, data?, meta?, links? }`
+- Error codes: `SCREAMING_SNAKE_STATUS`
+
+## Quality gates
+
+- API: `pnpm lint && pnpm build` in `api-ts-prisma/`
+- Frontend: `pnpm lint && pnpm typecheck && pnpm test && pnpm build` in `frontend-fitora/`

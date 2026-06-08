@@ -1,0 +1,42 @@
+---
+description: API ↔ frontend contract — envelopes, paths, and sync requirements
+globs: api-ts-prisma/src/routes/**,api-ts-prisma/src/validations/**,frontend-fitora/lib/api/**
+alwaysApply: false
+---
+
+# API contract sync
+
+When changing an endpoint, update **all** layers:
+
+1. `api-ts-prisma/src/routes/` + `validations/` + `services/`
+2. `frontend-fitora/lib/api/{domain}-api.ts`
+3. Related hook in `frontend-fitora/hooks/`
+4. `docs/ARCHITECTURE.md` route table
+
+## Response envelope
+
+```json
+{ "statusCode": 200, "success": true, "message": "...", "data": {} }
+```
+
+Errors: `{ statusCode, success: false, message, errorCode, timestamp, errors? }`
+
+## Paths & auth
+
+- API prefix: `/api/v1`
+- Frontend `NEXT_PUBLIC_API_URL` = origin only (no path)
+- Client paths: `/api/...` (rewritten to `/api/v1/...`)
+- Auth: `Authorization: Bearer <jwt>` + `withCredentials: true`
+
+## Pagination
+
+API returns `meta` (page/limit/total or cursor) + `links`.
+Frontend: `useInfiniteQuery` with stable query keys.
+
+## Uploads
+
+`multipart/form-data` to API routes — files go to Supabase Storage via API, never direct DB from frontend.
+
+## Error codes
+
+`DOMAIN_REASON_STATUS` — frontend may map via `lib/i18n/translate-api-error.ts`.

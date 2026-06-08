@@ -1,9 +1,47 @@
+# Dependencies
 node_modules/
+.pnp
+.pnp.js
+
+# Build
 dist/
+*.tsbuildinfo
+
+# Logs
 logs/
-.env
-.env.production
-.env.local
-.env.*.local
 *.log
-*.js.map
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Environment (never commit secrets)
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# Testing
+coverage/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor (local preferences)
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Deploy / tooling
+.vercel
+*.pem
+
+# Agent skills (local tooling)
+.agents/
+.claude/
+
+# Cursor — rules & docs are committed; ephemeral IDE files are not
+.cursor/plans/
+.cursor/analyse/

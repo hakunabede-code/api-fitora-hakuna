@@ -1,0 +1,64 @@
+# FITORA — locked stack decisions
+
+This document records **architecture choices** for the FITORA fitness app (dark, sporty UI; activities; social; chat; Torabot). It complements [`ARCHITECTURE.md`](./ARCHITECTURE.md) (Hono + Prisma + Next overview for this repo) and should be updated when decisions change.
+
+---
+
+## Maps (live tracker & activity detail)
+
+| Concern | Choice |
+|--------|--------|
+| **Engine** | **MapLibre GL JS** v5.x (`maplibre-gl`) — BSD license, WebGL, GPU-accelerated. |
+| **React wrapper** | **`@vis.gl/react-maplibre`** (vis.gl) — declarative map/layer/source, hooks-friendly. Same mental model as **react-map-gl** “MapLibre flavour”; vis.gl is the maintained MapLibre-first package. |
+| **Tiles (v1)** | **OpenFreeMap** — free, OSM-based, **no API key** for prototyping. |
+| **Default dark style URL** | `https://tiles.openfreemap.org/styles/dark` — fits FITORA dark navy + cyan accent. |
+| **Migration** | Swap to **MapTiler** / **Stadia** when you need a custom brand style or SLAs; only **`mapStyle` URL** (and attribution) changes — map components stay the same. |
+| **Google Maps later** | Same idea: **replace `mapStyle`** with a Google Maps–compatible style URL or loader; avoid locking business logic inside a single provider component. |
+| **Route line** | **GeoJSON `LineString`** in a `Map` source + **line layer** — **stroke `#00E5FF`** (bright cyan). |
+| **Live position** | `Marker` or custom HTML marker + **CSS pulse** animation on the dot. |
+
+**Imports:** `import 'maplibre-gl/dist/maplibre-gl.css'` wherever the map mounts.
+
+---
+
+## Supabase Realtime
+
+| Feature | Mechanism |
+|-----------------|------------|
+| **Global chat** | **Broadcast** channel name: `global-chat` (or `fitora:global-chat` if you namespace). |
+| **Typing indicator** | **Presence** on the **same** channel (or a dedicated presence key) so “Farah is typing…” works. |
+| **Feed likes / comments** | **Postgres Changes** — `INSERT` (and `DELETE` for unlike) on `likes` / `comments` / equivalent tables. Enable replication for those tables in Supabase. |
+| **Leaderboard live** | **Postgres Changes** on **weekly aggregate** rows (or a materialized `leaderboard_snapshot` table) when you `UPDATE`/`INSERT` rollups. |
+
+**Client:** `@supabase/supabase-js` (already in the frontend) — Realtime is included. **Server:** still authorise via RLS; for admin-only operations use the service role only on the API.
+
+---
+
+## Torabot (AI)
+
+| Concern | Choice |
+|--------|--------|
+| **Model provider** | **Google Gemini** (Vertex AI or Google AI Studio) — align env vars with **`@ai-sdk/google`** when you implement streaming. |
+| **UI** | Vercel AI SDK patterns (`streamText`, streaming UI) — see FITORA plan in `.cursor/plans/`. |
+
+---
+
+## npm packages (frontend)
+
+Already added for maps:
+
+- `maplibre-gl` (^5.x)
+- `@vis.gl/react-maplibre`
+
+---
+
+## Related docs
+
+- [OVERVIEW.md](./OVERVIEW.md) — monorepo + end-to-end diagram.
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — backend (Hono + Prisma).
+- [Frontend ARCHITECTURE.md](../../frontend-fitora/docs/ARCHITECTURE.md) — Next.js app.
+- [AI_STANDARDS.md](./AI_STANDARDS.md) — coding standards for AI and contributors.
+- [AGENTS.md](../AGENTS.md) — AI agent entry point.
+- FITORA Prisma schema + rollout plan: `.cursor/plans/fitora_schema_and_deps_*.plan.md` (Cursor plan file).
+
+> **Note:** In-app maps currently use **Leaflet** (`frontend-fitora/components/fitora/run-map.tsx`). MapLibre decisions above remain the target stack for live tracker/detail when migrated; share PNG uses MapTiler static maps via `/api/share-image`.

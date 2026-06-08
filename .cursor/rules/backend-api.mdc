@@ -1,0 +1,57 @@
+---
+description: Hono API layered architecture, validation, errors, and auth patterns
+globs: api-ts-prisma/**/*
+alwaysApply: false
+---
+
+# Backend API standards
+
+## Request flow (required)
+
+```
+routes → middleware → controller → service → Prisma/Redis
+```
+
+- Routes: wire paths + middleware only — no business logic
+- Controllers: read `c.get('validatedBody'|'validatedParams'|'validatedQuery')`, call service, return `response()`
+- Services: business rules, `prisma.$transaction`, throw `AppError`
+- Never query Prisma from controllers
+
+## Validation
+
+```typescript
+posts.post('/', validateZod(createPostBodySchema, 'body'), ctrl.createPost)
+```
+
+Schemas live in `validations/{domain}.validation.ts`. Failures return 422 with standard envelope.
+
+## Errors & responses
+
+- Success: `return response(c, { message, data })` from `helpers/response.ts`
+- Domain failure: `throw new AppError(statusCode, 'CODE_STATUS', message)`
+- Never empty `catch {}` blocks
+
+## Auth
+
+```typescript
+resource.use('*', authenticate, requireVerifiedEmail)
+```
+
+- Middleware = authentication; service layer = authorization (ownership, visibility)
+- Roles: `ATHLETE`, `ADMIN`, `SUPER_ADMIN`
+
+## Mutations
+
+- Support `Idempotency-Key` on write routes
+- Multi-step writes: `prisma.$transaction`
+- List endpoints: stable sort order
+- See `api-ts-prisma/docs/architecture-guardrails.md`
+
+## Naming
+
+`posts.routes.ts`, `posts.controller.ts`, `posts.service.ts`, `createPostBodySchema`
+Use `.js` import suffixes (ESM).
+
+## Shell services
+
+`*-shell.service.ts` = read-only BFF aggregates for frontend. Mutations stay on domain routes.

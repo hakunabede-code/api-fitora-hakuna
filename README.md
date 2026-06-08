@@ -15,7 +15,7 @@ REST API for **FITORA**: fitness activities, social feed, chat, weekly stats, le
 
 ## Getting started (local)
 
-Boot the API **from this directory** (`api-ts-prisma`). The Next.js app lives at **`../frontend/`**.
+Boot the API **from this directory** (`api-ts-prisma`). The Next.js app lives at **`../frontend-fitora/`**.
 
 ### Prerequisites
 
@@ -61,7 +61,9 @@ Production: `pnpm run build && pnpm start`.
 
 ### Full stack
 
-After the API is healthy, configure **`../frontend/`** with **`NEXT_PUBLIC_API_URL`** pointing at this API origin and the **same** Supabase project. Monorepo overview: **[`../README.md`](../README.md)**.
+After the API is healthy, configure **`../frontend-fitora/`** with **`NEXT_PUBLIC_API_URL`** pointing at this API origin and the **same** Supabase project.
+
+**Docs:** [`docs/README.md`](docs/README.md) (hub) · [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (BE) · [`../frontend-fitora/docs/README.md`](../frontend-fitora/docs/README.md) (FE) · [`AGENTS.md`](AGENTS.md) (AI)
 
 ### Common issues
 

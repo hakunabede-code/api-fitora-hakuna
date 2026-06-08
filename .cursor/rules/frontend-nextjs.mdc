@@ -1,0 +1,56 @@
+---
+description: Next.js frontend structure, API client, state, and i18n conventions
+globs: frontend-fitora/**/*
+alwaysApply: false
+---
+
+# Frontend standards
+
+## Folder placement
+
+| Adding | Location |
+|--------|----------|
+| Authenticated page | `app/[locale]/(app)/` |
+| Product UI | `components/fitora/` |
+| shadcn primitive | `components/ui/` |
+| API calls | `lib/api/{domain}-api.ts` |
+| Query hooks | `hooks/use-{feature}.ts` |
+| Domain logic | `lib/fitora/` |
+| User strings | `messages/en.json` + `messages/ms.json` |
+
+No `features/` or `shared/` dirs — use table above.
+
+## HTTP (single entry)
+
+All API calls via `lib/api/http-client.ts` — never create another Axios instance.
+
+```typescript
+import { http } from '@/lib/api/http-client'
+const res = await http.get<ApiResponse<FeedShell>>('/api/me/feed-shell')
+if (!res.data.success) return
+```
+
+Domain modules in `lib/api/` return `ApiResponse<T>`.
+
+## State
+
+- Server data: **TanStack Query** (`hooks/use-queries.ts`, `use-*-shell.ts`)
+- Auth only: **Zustand** `lib/stores/auth-store.ts`
+- Page loads: shell hook → seed caches → child hooks read cache
+
+## Components
+
+- Pages orchestrate; logic in hooks; UI in `components/fitora/`
+- `"use client"` only when needed (hooks, events, browser APIs)
+- Heavy components: `next/dynamic` wrapper (e.g. `post-card-dynamic.tsx`)
+- Files: **kebab-case**
+
+## i18n
+
+Use `useTranslations()` / `getTranslations()` — never hardcode user-visible strings. Update **en** and **ms**.
+
+## Maps & images
+
+- In-app maps: Leaflet (`run-map.tsx`)
+- Share PNG: `/api/share-image/[activityId]`
+- Supabase images: `images.unoptimized: true` in `next.config.mjs`
