@@ -1036,7 +1036,7 @@ export async function toggleLike(postId: string, userId: string) {
       actorUserId: userId,
       type: 'LIKE',
       title: `${actor} liked your post`,
-      body: 'New activity on your feed post.',
+      body: '',
       postId,
     })
   }
