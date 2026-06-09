@@ -66,7 +66,15 @@ export async function updateNotificationPreferences(
   return rowToDto(row)
 }
 
-/** Whether a web push should be sent for this notification type. In-app inbox is always created. */
+async function userHasPushSubscription(userId: string): Promise<boolean> {
+  const count = await db.pushSubscription.count({ where: { userId } })
+  return count > 0
+}
+
+/**
+ * Whether a web push should be sent for this notification type.
+ * In-app inbox is always created regardless of this gate.
+ */
 export async function isPushNotificationEnabled(
   userId: string,
   type: NotificationType,
@@ -74,8 +82,15 @@ export async function isPushNotificationEnabled(
   const prefs = await getNotificationPreferences(userId)
   switch (type) {
     case 'LIKE':
-    case 'COMMENT':
-      return prefs.reactions
+    case 'COMMENT': {
+      if (prefs.reactions) return true
+      // Heal legacy rows where Account auto-disabled reactions while push stayed on.
+      if (await userHasPushSubscription(userId)) {
+        await updateNotificationPreferences(userId, { reactions: true })
+        return true
+      }
+      return false
+    }
     case 'LEADERBOARD':
       return prefs.leaderboard
     case 'FOLLOW':
@@ -84,4 +99,11 @@ export async function isPushNotificationEnabled(
     default:
       return true
   }
+}
+
+/** Turn on reaction push prefs when the user registers browser push. */
+export async function enableReactionPushOnSubscribe(userId: string): Promise<void> {
+  const prefs = await getNotificationPreferences(userId)
+  if (prefs.reactions) return
+  await updateNotificationPreferences(userId, { reactions: true })
 }

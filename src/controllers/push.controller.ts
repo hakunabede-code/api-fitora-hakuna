@@ -5,6 +5,7 @@ import { AppError } from '../errors/AppError.js'
 import { browserOriginFromRequestHeaders } from '../helpers/frontendOrigin.js'
 import { response } from '../helpers/response.js'
 import * as pushService from '../services/push/push.service.js'
+import { enableReactionPushOnSubscribe } from '../services/notification-preferences.service.js'
 import { pushSubscribeBodySchema, pushUnsubscribeBodySchema } from '../validations/push.validation.js'
 
 export async function postSubscribe(c: Context<AppEnv>) {
@@ -15,6 +16,7 @@ export async function postSubscribe(c: Context<AppEnv>) {
   const body = c.get('validatedBody') as z.infer<typeof pushSubscribeBodySchema>
   const requestOrigin = browserOriginFromRequestHeaders((name) => c.req.header(name))
   await pushService.savePushSubscription(user.userId, body, requestOrigin)
+  await enableReactionPushOnSubscribe(user.userId)
   return response(c, 200, 'Subscribed')
 }
 

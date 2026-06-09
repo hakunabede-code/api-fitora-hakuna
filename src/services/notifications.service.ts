@@ -186,9 +186,10 @@ export async function emitNotification(input: EmitNotificationInput) {
   if (sendPush !== false) {
     void isPushNotificationEnabled(recipientUserId, type).then((pushEnabled) => {
       if (!pushEnabled) return
+      const pushBody = dto.body.trim() || dto.title
       return sendWebPushToUser(recipientUserId, {
         title: dto.title,
-        body: dto.body,
+        body: pushBody,
         url: notificationTargetUrl(dto),
         icon: '/fitora-icon-nobg.png',
       })
