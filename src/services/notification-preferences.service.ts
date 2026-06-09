@@ -66,8 +66,8 @@ export async function updateNotificationPreferences(
   return rowToDto(row)
 }
 
-/** Whether an in-app / push notification should be created for this type. */
-export async function isNotificationTypeEnabled(
+/** Whether a web push should be sent for this notification type. In-app inbox is always created. */
+export async function isPushNotificationEnabled(
   userId: string,
   type: NotificationType,
 ): Promise<boolean> {

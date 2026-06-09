@@ -6,7 +6,7 @@ import { resolvePublicWebBaseForEmailLinks } from '../helpers/frontendOrigin.js'
 import logger from '../config/logger.js'
 import { stripCommentReplyMeta } from '../helpers/comment-content.js'
 import { sendWebPushToUser } from './push/push.service.js'
-import { isNotificationTypeEnabled } from './notification-preferences.service.js'
+import { isPushNotificationEnabled } from './notification-preferences.service.js'
 import { profilePictureDocs } from './auth/userPayload.js'
 import { resolveProfilePicturePublicUrl } from './storage/storage.service.js'
 
@@ -163,9 +163,6 @@ export async function emitNotification(input: EmitNotificationInput) {
 
   if (actorUserId && actorUserId === recipientUserId) return null
 
-  const enabled = await isNotificationTypeEnabled(recipientUserId, type)
-  if (!enabled) return null
-
   const row = await db.notification.create({
     data: {
       userId: recipientUserId,
@@ -187,11 +184,14 @@ export async function emitNotification(input: EmitNotificationInput) {
   }
 
   if (sendPush !== false) {
-    void sendWebPushToUser(recipientUserId, {
-      title: dto.title,
-      body: dto.body,
-      url: notificationTargetUrl(dto),
-      icon: '/fitora-icon-nobg.png',
+    void isPushNotificationEnabled(recipientUserId, type).then((pushEnabled) => {
+      if (!pushEnabled) return
+      return sendWebPushToUser(recipientUserId, {
+        title: dto.title,
+        body: dto.body,
+        url: notificationTargetUrl(dto),
+        icon: '/fitora-icon-nobg.png',
+      })
     }).catch((err) => {
       logger.warn({ err, recipientUserId, type }, 'notification web push failed')
     })
