@@ -54,6 +54,8 @@ RUN apt-get update -qq && \
 # Copy built application
 COPY --from=build /app /app
 
-# Start the server by default, this can be overwritten at runtime
+RUN chmod +x /app/scripts/docker-entrypoint.sh
+
+# Migrations run on start unless SKIP_MIGRATIONS=true (Fly uses release_command instead).
 EXPOSE 4000
-CMD [ "pnpm", "run", "start" ]
+CMD [ "/app/scripts/docker-entrypoint.sh" ]
