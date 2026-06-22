@@ -20,7 +20,7 @@
     "prepare": "husky",
     "build": "prisma generate && tsc",
     "start": "node dist/server.js",
-    "db:migrate:deploy": "prisma migrate deploy",
+    "db:migrate:deploy": "node scripts/ensure-db-env.mjs && prisma migrate deploy",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
