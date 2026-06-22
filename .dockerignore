@@ -1,9 +1,0 @@
-node_modules/
-dist/
-logs/
-.env
-.env.production
-.env.local
-.env.*.local
-*.log
-*.js.map
