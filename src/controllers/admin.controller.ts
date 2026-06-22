@@ -1,0 +1,41 @@
+import type { Context } from 'hono'
+import type { AppEnv } from '../types/context.js'
+import { buildPagination } from '../helpers/pagination.js'
+import { response } from '../helpers/response.js'
+import * as adminService from '../services/admin.service.js'
+
+export const getAdminDashboard = async (c: Context<AppEnv>): Promise<Response> => {
+  const stats = await adminService.getAdminDashboard()
+  return response(c, 200, 'Admin dashboard retrieved successfully', stats)
+}
+
+export const listAdminUsers = async (c: Context<AppEnv>): Promise<Response> => {
+  const q = c.get('validatedQuery') as {
+    page: number
+    limit: number
+    search?: string
+    type?: 'ATHLETE' | 'TRAINER' | 'ADMIN' | 'SUPER_ADMIN'
+    status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED'
+  }
+
+  const { items, total, page, limit } = await adminService.listAdminUsers(q)
+  const { meta, links } = buildPagination(c, page, limit, total)
+  return response(c, 200, 'Users retrieved successfully', items, null, [], meta, links)
+}
+
+export const patchAdminUser = async (c: Context<AppEnv>): Promise<Response> => {
+  const { userId: targetUserId } = c.get('validatedParams') as { userId: string }
+  const body = c.get('validatedBody') as {
+    status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED'
+    type?: 'ATHLETE' | 'TRAINER' | 'ADMIN' | 'SUPER_ADMIN'
+  }
+  const actor = c.get('user')!
+
+  const updated = await adminService.updateAdminUser(
+    actor.userId,
+    actor.type,
+    targetUserId,
+    body,
+  )
+  return response(c, 200, 'User updated successfully', updated)
+}

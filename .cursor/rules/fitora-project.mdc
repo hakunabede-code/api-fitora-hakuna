@@ -11,6 +11,7 @@ Read `api-ts-prisma/AGENTS.md` and `api-ts-prisma/docs/AI_STANDARDS.md` before n
 
 - API: `api-ts-prisma/`
 - Web: `frontend-fitora/` — **not** `frontend/`
+- Admin: `admin-fitora/` — backoffice (port 3000)
 - Docs: `api-ts-prisma/docs/`
 - Package manager: **pnpm** only
 

@@ -24,6 +24,7 @@ import push from './push.routes.js'
 import notifications from './notifications.routes.js'
 import trainer from './trainer.routes.js'
 import trainers from './trainers.routes.js'
+import admin from './admin.routes.js'
 
 const api = new Hono<AppEnv>()
 
@@ -83,6 +84,7 @@ api.route('/push', push)
 api.route('/notifications', notifications)
 api.route('/trainer', trainer)
 api.route('/trainers', trainers)
+api.route('/admin', admin)
 
 if (env.NODE_ENV === 'development') {
   api.get('/test-error', () => {

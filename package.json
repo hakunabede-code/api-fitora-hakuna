@@ -25,6 +25,7 @@
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
     "db:seed": "prisma db seed",
+    "db:create-admin": "tsx prisma/create-admin.ts",
     "db:clear": "prisma db execute --file prisma/clear-data.sql",
     "db:nuke": "prisma db execute --file prisma/nuke-public.sql"
   },

@@ -8,6 +8,7 @@ This file is the **entry point for Cursor and other AI assistants** working in t
 |---------|------|------|
 | **API** | `api-ts-prisma/` | Hono + Prisma 7 + PostgreSQL (Supabase) + Redis |
 | **Web** | `frontend-fitora/` | Next.js 16 App Router + TanStack Query + next-intl |
+| **Admin** | `admin-fitora/` | Backoffice (port 3000) — ADMIN / SUPER_ADMIN only |
 
 > **Important:** The active frontend is **`frontend-fitora/`**, not `frontend/`. CI may still reference a legacy `frontend/` job — treat `frontend-fitora/` as canonical.
 
@@ -69,6 +70,7 @@ Request → routes → middleware → controller → service → Prisma/Redis
 |---------|----------|
 | API | `pnpm lint`, `pnpm build` (from `api-ts-prisma/`) |
 | Frontend | `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` (from `frontend-fitora/`) |
+| Admin | `pnpm lint`, `pnpm typecheck`, `pnpm build` (from `admin-fitora/`) |
 
 ## Change discipline
 

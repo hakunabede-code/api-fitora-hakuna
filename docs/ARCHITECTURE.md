@@ -108,6 +108,16 @@ All paths below are under **`/api/v1`** (prefix with `APP_URL`). Full tables als
 | GET | `/enums` | `authenticate` |
 | GET | `/stats` | `authenticate`, `requireVerifiedEmail`, roles **`ADMIN`** or **`SUPER_ADMIN`** |
 
+### Admin — `/admin`
+
+All routes: `authenticate`, `requireVerifiedEmail`, **`ADMIN`** or **`SUPER_ADMIN`**.
+
+| Method | Path | Notes |
+|--------|------|--------|
+| GET | `/admin/dashboard` | Platform stats (same data as `/stats`) |
+| GET | `/admin/users` | Paginated user list (`page`, `limit`, `search`, `type`, `status`) |
+| PATCH | `/admin/users/:userId` | Update `status`; `type` requires **`SUPER_ADMIN`** |
+
 ### Auth — `/auth`
 
 | Method | Path | Notes |
