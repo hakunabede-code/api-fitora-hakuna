@@ -1,16 +1,38 @@
 import { createMiddleware } from 'hono/factory'
+import type { Context } from 'hono'
 import type { Ratelimit } from '@upstash/ratelimit'
-import { authLimiter, loginHintLimiter, apiLimiter } from '../config/ratelimit.js'
+import { authLimiter, loginHintLimiter, apiLimiter, torabotLimiter } from '../config/ratelimit.js'
 import type { AppEnv } from '../types/context.js'
 import logger from '../config/logger.js'
 
-const getIdentifier = (c: { req: { header: (name: string) => string | undefined } }): string =>
+type KeyResolver = (c: Context<AppEnv>) => string
+
+const ipIdentifier: KeyResolver = (c) =>
   c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
 
-const createRateLimitMiddleware = (limiter: Ratelimit, message = 'Too many requests, please try again later') =>
+/**
+ * User-keyed identifier for authenticated routes. Falls back to IP so that a
+ * misordered middleware chain (rate-limit before authenticate) still returns a
+ * usable bucket instead of hammering the shared `unknown` key.
+ */
+const userIdentifier: KeyResolver = (c) => {
+  const user = c.get('user')
+  return user?.userId ?? `ip:${ipIdentifier(c)}`
+}
+
+interface RateLimitOptions {
+  message?: string
+  keyResolver?: KeyResolver
+}
+
+const createRateLimitMiddleware = (
+  limiter: Ratelimit,
+  { message = 'Too many requests, please try again later', keyResolver = ipIdentifier }: RateLimitOptions = {},
+) =>
   createMiddleware<AppEnv>(async (c, next): Promise<Response | void> => {
+    const key = keyResolver(c)
     try {
-      const { success, limit, remaining, reset, pending } = await limiter.limit(getIdentifier(c))
+      const { success, limit, remaining, reset, pending } = await limiter.limit(key)
       void pending
 
       c.header('RateLimit-Limit', String(limit))
@@ -29,19 +51,25 @@ const createRateLimitMiddleware = (limiter: Ratelimit, message = 'Too many reque
       }
       await next()
     } catch (err) {
-      logger.error({ err, identifier: getIdentifier(c) }, 'Rate limiter unavailable — allowing request')
+      logger.error({ err, identifier: key }, 'Rate limiter unavailable — allowing request')
       await next()
     }
   })
 
-export const authRateLimit = createRateLimitMiddleware(
-  authLimiter,
-  'Too many attempts, please try again in 15 minutes',
-)
+export const authRateLimit = createRateLimitMiddleware(authLimiter, {
+  message: 'Too many attempts, please try again in 15 minutes',
+})
 
-export const loginHintRateLimit = createRateLimitMiddleware(loginHintLimiter, 'Too many requests')
+export const loginHintRateLimit = createRateLimitMiddleware(loginHintLimiter, {
+  message: 'Too many requests',
+})
 
-export const apiRateLimit = createRateLimitMiddleware(
-  apiLimiter,
-  'Too many requests, please try again later',
-)
+export const apiRateLimit = createRateLimitMiddleware(apiLimiter, {
+  message: 'Too many requests, please try again later',
+})
+
+/** Per-user rate limit for Gemini-backed Torabot chat. Requires `authenticate` first. */
+export const torabotRateLimit = createRateLimitMiddleware(torabotLimiter, {
+  message: 'Too many Torabot requests — please wait a moment and try again.',
+  keyResolver: userIdentifier,
+})

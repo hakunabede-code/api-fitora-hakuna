@@ -11,6 +11,7 @@ import { idempotency } from './middleware/idempotency.middleware.js'
 import { errorHandler } from './middleware/errorHandler.middleware.js'
 import { env } from './config/env.js'
 import { isShuttingDown } from './config/shutdownState.js'
+import logger from './config/logger.js'
 import api from './routes/index.js'
 
 const app = new Hono<AppEnv>()
@@ -66,6 +67,8 @@ app.use('*', httpLogger)
 const corsOrigins = env.FRONTEND_URL
   ? env.FRONTEND_URL.split(',').map((o) => o.trim()).filter(Boolean)
   : ['http://localhost:3000', 'http://localhost:5173']
+
+logger.info({ corsOrigins }, 'CORS allow-list resolved from FRONTEND_URL')
 
 app.use('*', cors({
   origin: corsOrigins,

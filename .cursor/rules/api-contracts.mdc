@@ -1,16 +1,16 @@
 ---
-description: API ↔ frontend contract — envelopes, paths, and sync requirements
-globs: api-ts-prisma/src/routes/**,api-ts-prisma/src/validations/**,frontend-fitora/lib/api/**
+description: API ↔ frontend + admin contract — envelopes, paths, and sync requirements
+globs: api-ts-prisma/src/routes/**,api-ts-prisma/src/validations/**,frontend-fitora/lib/api/**,admin-fitora/src/services/**
 alwaysApply: false
 ---
 
 # API contract sync
 
-When changing an endpoint, update **all** layers:
+When changing an endpoint, update **all** consuming layers:
 
 1. `api-ts-prisma/src/routes/` + `validations/` + `services/`
-2. `frontend-fitora/lib/api/{domain}-api.ts`
-3. Related hook in `frontend-fitora/hooks/`
+2. `frontend-fitora/lib/api/{domain}-api.ts` + related hook in `frontend-fitora/hooks/`
+3. `admin-fitora/src/services/{domain}.service.ts` (only if admin surfaces the endpoint)
 4. `docs/ARCHITECTURE.md` route table
 
 ## Response envelope

@@ -50,3 +50,20 @@ export const apiLimiter = new Ratelimit({
   ),
   prefix: 'rl:api', // Redis key: rl:api:<identifier>
 })
+
+/**
+ * Per-user rate limit for the Torabot / Gemini path.
+ *
+ * Rationale: Gemini calls cost money and share a single Google project quota.
+ * Global IP-keyed limits do not protect against a single authenticated user
+ * spamming the endpoint from multiple IPs, and free-tier Gemini caps out
+ * quickly. Keyed on `userId` in the middleware.
+ */
+export const torabotLimiter = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(
+    env.RATE_LIMIT_TORABOT_MAX,
+    toWindow(env.RATE_LIMIT_TORABOT_WINDOW_MS),
+  ),
+  prefix: 'rl:torabot',
+})

@@ -390,7 +390,8 @@ model ChatbotMessage {
   userId    String   @map("user_id") @db.Uuid
   user      User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
   role      String   @map("role") @db.VarChar(20)
-  content   String   @db.Text
+  /** Torabot replies cap around 768 output tokens (~3k chars); user messages capped in Zod. 8k gives headroom without unbounded storage. */
+  content   String   @db.VarChar(8000)
   createdAt DateTime @default(now()) @map("created_at")
 
   @@index([userId, createdAt])
@@ -498,12 +499,14 @@ model TrainerProfile {
   userId          String        @unique @map("user_id") @db.Uuid
   user            User          @relation(fields: [userId], references: [userId], onDelete: Cascade)
 
-  tagline         String?       @map("tagline")
-  bio             String?       @map("bio")
+  /** Zod caps at 120 chars trimmed; VarChar(200) gives whitespace/emoji headroom. */
+  tagline         String?       @map("tagline") @db.VarChar(200)
+  /** Zod caps at 500 chars; VarChar(1000) covers emoji/multibyte expansion. */
+  bio             String?       @map("bio") @db.VarChar(1000)
   yearsExp        Int?          @map("years_exp")
   specializations String[]      @map("specializations")
-  gymName         String?       @map("gym_name")
-  area            String?       @map("area")
+  gymName         String?       @map("gym_name") @db.VarChar(120)
+  area            String?       @map("area") @db.VarChar(120)
   offersOnline    Boolean       @default(false) @map("offers_online")
   offersInPerson  Boolean       @default(true) @map("offers_in_person")
   languages       String[]      @map("languages")

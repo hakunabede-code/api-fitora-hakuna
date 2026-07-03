@@ -107,6 +107,24 @@ const envSchema = z.object({
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional().default(''),
   /** Log every SQL query to stdout (profiling / slow-query discovery). Avoid `true` in production under heavy load. */
   PRISMA_LOG_QUERIES: z.preprocess((v) => v === 'true' || v === '1', z.boolean()).default(false),
+  /**
+   * Feature flag — enable the (simulated) trainer payment endpoint.
+   * Default `false`: `POST /trainer/me/payment` returns 501 until a real payment gateway is wired.
+   * Never set to `true` in production until webhook-verified payments exist.
+   */
+  TRAINER_PAYMENTS_ENABLED: z.preprocess(
+    (v) => v === 'true' || v === '1',
+    z.boolean(),
+  ).default(false),
+  /** Google Gemini API key (Torabot / FitBot). Leave empty to force template-mode responses. */
+  GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional().default(''),
+  /** Fallback env name for the Gemini key (matches Google SDK examples). */
+  GEMINI_API_KEY: z.string().optional().default(''),
+  /** Gemini model id (default: gemini-2.0-flash). */
+  GEMINI_MODEL: z.string().min(1).default('gemini-2.0-flash'),
+  /** Per-user Torabot / Gemini rate limit — protects Gemini spend. */
+  RATE_LIMIT_TORABOT_MAX: z.coerce.number().int().positive().default(20),
+  RATE_LIMIT_TORABOT_WINDOW_MS: z.coerce.number().int().positive().default(60 * 60 * 1000),
 })
 
 const result = envSchema.safeParse(process.env)
@@ -116,3 +134,31 @@ if (!result.success) {
 }
 
 export const env = result.data
+
+/**
+ * Boot-time posture warnings. These are non-fatal — the app still starts — but
+ * surface silent mis-configurations that are otherwise invisible until an
+ * incident. Keep these strictly informational; anything security-critical must
+ * go through the Zod schema and refuse to boot.
+ */
+if (env.NODE_ENV === 'production') {
+  if (!env.EMAIL_OTP_PEPPER) {
+    logger.warn(
+      'EMAIL_OTP_PEPPER is not set — falling back to SUPABASE_SERVICE_KEY as the OTP hash pepper. ' +
+        'Rotating the Supabase service key will invalidate all pending email verification OTPs. ' +
+        'Set an explicit EMAIL_OTP_PEPPER (32+ random chars) in production.',
+    )
+  }
+  if (!env.GOOGLE_GENERATIVE_AI_API_KEY && !env.GEMINI_API_KEY) {
+    logger.warn(
+      'Gemini API key is not set (GOOGLE_GENERATIVE_AI_API_KEY / GEMINI_API_KEY empty) — ' +
+        'Torabot will respond in template mode only.',
+    )
+  }
+  if (env.TRAINER_PAYMENTS_ENABLED) {
+    logger.warn(
+      'TRAINER_PAYMENTS_ENABLED=true — trainer payment endpoint is LIVE. ' +
+        'Confirm a real payment gateway webhook is wired before accepting production traffic.',
+    )
+  }
+}

@@ -99,8 +99,16 @@ export async function sendWebPushToUser(userId: string, payload: WebPushPayload)
     return { sent: 0, failed: 0 }
   }
 
+  /**
+   * Cap fan-out at the 25 most recent devices per user. A single user with
+   * many browser tabs / installed apps was previously loading every row into
+   * memory and sending web-push to all of them. LRU by `createdAt` keeps the
+   * newest active devices; stale subscriptions expire naturally on 410 Gone.
+   */
   const rows = await prisma.pushSubscription.findMany({
     where: { userId },
+    orderBy: { createdAt: 'desc' },
+    take: 25,
   })
   const eligible = rows.filter((row) => isPushSubscriptionEligibleForSend(row.origin))
 

@@ -14,14 +14,14 @@ const { Pool } = pg
 
 
 
+/**
+ * Runtime pool URL. Prefer an explicit direct URL when provided (useful for
+ * local dev when the pooler port is blocked); fall back to `DATABASE_URL`
+ * which is expected to be the Supabase transaction pooler in production.
+ */
 function runtimeDatabaseUrl(): string {
-
-  if (process.env.RENDER === 'true') return env.DATABASE_URL
-
   const d = env.DATABASE_URL_DIRECT?.trim() ?? ''
-
   return d.length > 0 ? d : env.DATABASE_URL
-
 }
 
 
@@ -56,9 +56,12 @@ function createPgPool(): pg.Pool {
 
     raw.includes('supabase.co') || raw.includes('pooler.supabase.com')
 
-  const defaultMax = process.env.RENDER === 'true' ? 5 : 10
-
-  const max = env.PG_POOL_MAX ?? defaultMax
+  /**
+   * Default pool max. Supabase's transaction pooler on the free tier caps at
+   * ~15 connections total across all clients — 10 leaves headroom for
+   * migrations and adhoc scripts. Override with `PG_POOL_MAX` per deploy tier.
+   */
+  const max = env.PG_POOL_MAX ?? 10
 
   if (!isSupabase) {
 

@@ -34,6 +34,19 @@ export async function invalidateFollowDiscoveryCaches(userId: string): Promise<v
   ])
 }
 
+/**
+ * Cap on per-follower cache invalidation fan-out. Popular accounts (creators
+ * with 5k+ followers) previously produced O(followers) `SCAN`s per post write.
+ * We now invalidate the author + a bounded slice of the most recently active
+ * followers. The remaining followers still see up-to-date content via:
+ *   - the public feed timeline flush (`invalidatePublicFeedCaches`) for PUBLIC
+ *     visibility posts, and
+ *   - natural TTL expiry on their `feed:<userId>:*` cache keys.
+ * If sustained real-time freshness across huge audiences is needed, move this
+ * to an async fan-out worker.
+ */
+const FOLLOWER_INVALIDATION_MAX = 200
+
 export async function invalidateFeedAfterPostWrite(
   authorUserId: string,
   visibility: 'PUBLIC' | 'FRIENDS' | 'PRIVATE',
@@ -42,8 +55,21 @@ export async function invalidateFeedAfterPostWrite(
     const followerRows = await db.follow.findMany({
       where: { followingId: authorUserId },
       select: { followerId: true },
+      orderBy: { createdAt: 'desc' },
+      take: FOLLOWER_INVALIDATION_MAX + 1,
     })
-    const userIds = [authorUserId, ...followerRows.map((r) => r.followerId)]
+
+    const wasCapped = followerRows.length > FOLLOWER_INVALIDATION_MAX
+    const bounded = wasCapped ? followerRows.slice(0, FOLLOWER_INVALIDATION_MAX) : followerRows
+
+    if (wasCapped) {
+      logger.info(
+        { authorUserId, cap: FOLLOWER_INVALIDATION_MAX },
+        'Feed cache fan-out capped; remaining followers rely on TTL / public feed flush',
+      )
+    }
+
+    const userIds = [authorUserId, ...bounded.map((r) => r.followerId)]
     await invalidateFeedCachesForUsers(userIds)
     if (visibility === 'PUBLIC') {
       await Promise.allSettled([

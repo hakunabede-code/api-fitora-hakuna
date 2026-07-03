@@ -430,17 +430,32 @@ export async function createMessage(
   }
 
   try {
-    const row = await db.message.create({
-      data: {
-        userId,
-        roomId,
-        content: storedContent,
-        clientMessageId: normalizedClientMessageId,
-        replyToId: replyToId || undefined,
-      },
-      include: messageWithReplyInclude,
+    /**
+     * Insert + update-last-read must succeed or fail together. Previously a DB
+     * error on `bumpMemberLastRead` (e.g. transient pool exhaustion) left the
+     * message persisted while the sender's `lastReadAt` diverged, showing the
+     * user their own message as "unread". Broadcast + notifications stay
+     * outside the transaction — they are fail-open by design.
+     */
+    const row = await db.$transaction(async (tx) => {
+      const created = await tx.message.create({
+        data: {
+          userId,
+          roomId,
+          content: storedContent,
+          clientMessageId: normalizedClientMessageId,
+          replyToId: replyToId || undefined,
+        },
+        include: messageWithReplyInclude,
+      })
+      await tx.$executeRaw`
+        UPDATE chat_room_members
+        SET last_read_at = ${new Date()}
+        WHERE room_id = ${roomId}
+          AND user_id = ${userId}
+      `
+      return created
     })
-    await bumpMemberLastRead(roomId, userId)
     await safeBroadcastToRoom(roomId, REALTIME_EVENTS.CHAT_INSERT, row)
     await fanoutChatRoomActivity(roomId, userId)
     void notifyChatMessageRecipients(roomId, userId, row).catch((err) => {

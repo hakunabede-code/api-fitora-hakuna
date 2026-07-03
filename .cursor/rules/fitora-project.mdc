@@ -20,7 +20,7 @@ Read `api-ts-prisma/AGENTS.md` and `api-ts-prisma/docs/AI_STANDARDS.md` before n
 1. Minimize scope — touch only files required for the task
 2. Match existing patterns in the same layer (read neighbors first)
 3. Never commit `.env` or secrets
-4. Update `api-ts-prisma/docs/ARCHITECTURE.md` (BE) or `frontend-fitora/docs/` (FE) when changing architecture
+4. Update `api-ts-prisma/docs/ARCHITECTURE.md` (BE), `frontend-fitora/docs/` (FE), or `admin-fitora/README.md` (admin) when changing architecture
 5. Create git commits only when the user explicitly asks
 
 ## API contract
@@ -28,8 +28,10 @@ Read `api-ts-prisma/AGENTS.md` and `api-ts-prisma/docs/AI_STANDARDS.md` before n
 - Base: `/api/v1` on API origin (`NEXT_PUBLIC_API_URL`)
 - Envelope: `{ statusCode, success, message, data?, meta?, links? }`
 - Error codes: `SCREAMING_SNAKE_STATUS`
+- Prod CORS: API `FRONTEND_URL` is **comma-separated** — must include both web + admin origins
 
 ## Quality gates
 
-- API: `pnpm lint && pnpm build` in `api-ts-prisma/`
+- API: `pnpm lint && pnpm test && pnpm build` in `api-ts-prisma/`
 - Frontend: `pnpm lint && pnpm typecheck && pnpm test && pnpm build` in `frontend-fitora/`
+- Admin: `pnpm lint && pnpm typecheck && pnpm build` in `admin-fitora/`

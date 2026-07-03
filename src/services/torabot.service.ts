@@ -1,20 +1,19 @@
 import { GoogleGenAI, type Content } from '@google/genai'
 import { db } from '../repositories/base.repository.js'
+import { env } from '../config/env.js'
 import logger from '../config/logger.js'
 
 const TORABOT_SYSTEM = `You are Torabot, the in-app fitness coach for FITORA. Be concise (aim under 180 words unless the user asks for detail). You help with running, cycling, strength, recovery, sleep, and everyday nutrition — not medical diagnosis. If asked your name or identity, say you are Torabot. If a question is off-topic, answer briefly and steer back to fitness.`
 
-/** `gemini-1.5-flash` (unversioned) returns 404 on current Gemini API — use 2.x. Override with GEMINI_MODEL. */
-const DEFAULT_MODEL = 'gemini-2.0-flash'
 const HISTORY_TURNS = 12
 
 function envModel(): string {
-  return process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL
+  return env.GEMINI_MODEL.trim()
 }
 
 function geminiApiKey(): string | undefined {
-  const a = process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim()
-  const b = process.env.GEMINI_API_KEY?.trim()
+  const a = env.GOOGLE_GENERATIVE_AI_API_KEY.trim()
+  const b = env.GEMINI_API_KEY.trim()
   return a || b || undefined
 }
 
