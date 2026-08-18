@@ -1,0 +1,71 @@
+name: CI
+
+# Lives in THIS repo so GitHub actually runs it. The previous copy sat in the
+# parent `fullstack-fitora/` folder, which is not a git repository — it was
+# never tracked by any remote and therefore never executed.
+on:
+  push:
+    branches: [main, master, dev]
+  pull_request:
+    branches: [main, master, dev]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: API (lint, test, generate, build)
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: test
+      PORT: 4000
+      APP_URL: http://localhost:4000
+      FRONTEND_URL: http://localhost:3000
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+      DIRECT_URL: postgresql://ci:ci@127.0.0.1:5432/ci?schema=public
+      SUPABASE_URL: https://ci-placeholder.supabase.co
+      SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ci-placeholder-anon-key
+      SUPABASE_SERVICE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ci-placeholder-service-key
+      UPSTASH_REDIS_REST_URL: https://ci-placeholder.upstash.io
+      UPSTASH_REDIS_REST_TOKEN: ci-placeholder-upstash-token
+      API_DOCS_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Prisma generate
+        run: pnpm db:generate
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test
+
+      - name: Typecheck (build)
+        run: pnpm build
+
+      # Guards the migration connection string that silently hung a Railway
+      # deploy: transaction pooler (6543) cannot hold Prisma's advisory lock.
+      - name: Reject transaction-pooler DIRECT_URL
+        env:
+          DIRECT_URL: postgresql://postgres.ci:pw@ci.pooler.supabase.com:6543/postgres?pgbouncer=true
+          DATABASE_URL: postgresql://postgres.ci:pw@ci.pooler.supabase.com:6543/postgres?pgbouncer=true
+        run: |
+          if node scripts/ensure-db-env.mjs 2>/dev/null; then
+            echo "::error::ensure-db-env.mjs accepted a transaction-pooler URL for migrations"
+            exit 1
+          fi
+          echo "Guard correctly rejected the transaction pooler."

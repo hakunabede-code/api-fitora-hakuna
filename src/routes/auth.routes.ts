@@ -3,7 +3,7 @@ import type { AppEnv } from '../types/context.js'
 import * as authController from '../controllers/auth.controller.js'
 import { validateZod } from '../middleware/validateZod.middleware.js'
 import { authenticate } from '../middleware/auth.middleware.js'
-import { authRateLimit, loginHintRateLimit } from '../middleware/rateLimit.middleware.js'
+import { authRateLimit, credentialsRateLimit, loginHintRateLimit } from '../middleware/rateLimit.middleware.js'
 import {
   registerSchema,
   loginSchema,
@@ -23,17 +23,17 @@ import { timeout } from '../middleware/timeout.middleware.js'
 
 const auth = new Hono<AppEnv>()
 
-auth.post('/register', authRateLimit, validateZod(registerSchema, 'body'), authController.register)
-auth.post('/login', authRateLimit, validateZod(loginSchema, 'body'), timeout(10_000), authController.login)
+auth.post('/register', credentialsRateLimit, validateZod(registerSchema, 'body'), authController.register)
+auth.post('/login', credentialsRateLimit, validateZod(loginSchema, 'body'), timeout(10_000), authController.login)
 auth.post('/login-hint', loginHintRateLimit, validateZod(loginHintSchema, 'body'), authController.loginHint)
 auth.post('/oauth-session', authRateLimit, validateZod(oauthSessionSchema, 'body'), authController.oauthSession)
 auth.post('/refresh', authRateLimit, validateZod(refreshSchema, 'body'), authController.refresh)
 auth.post('/logout', authenticate, authController.logout)
 
-auth.post('/resend-verification', authRateLimit, validateZod(resendVerificationSchema, 'body'), authController.resendVerification)
-auth.post('/forgot-password', authRateLimit, validateZod(forgotPasswordSchema, 'body'), authController.forgotPassword)
-auth.post('/verify-email', authRateLimit, validateZod(verifyEmailSchema, 'body'), authController.verifyEmail)
-auth.post('/reset-password', authRateLimit, validateZod(resetPasswordSchema, 'body'), authController.resetPassword)
+auth.post('/resend-verification', credentialsRateLimit, validateZod(resendVerificationSchema, 'body'), authController.resendVerification)
+auth.post('/forgot-password', credentialsRateLimit, validateZod(forgotPasswordSchema, 'body'), authController.forgotPassword)
+auth.post('/verify-email', credentialsRateLimit, validateZod(verifyEmailSchema, 'body'), authController.verifyEmail)
+auth.post('/reset-password', credentialsRateLimit, validateZod(resetPasswordSchema, 'body'), authController.resetPassword)
 auth.get('/me', authenticate, authController.getMe)
 auth.patch('/me', authenticate, validateZod(updateMeSchema, 'body'), authController.updateMe)
 auth.patch('/me/profile', authenticate, validateZod(updateProfileSchema, 'body'), authController.updateProfile)
