@@ -13,6 +13,7 @@ import * as progressShellService from '../services/progress-shell.service.js'
 import * as notificationsShellService from '../services/notifications-shell.service.js'
 import * as logFoodShellService from '../services/log-food-shell.service.js'
 import * as savedLikedShellService from '../services/saved-liked-shell.service.js'
+import { assertCanAccessDocumentOwner } from '../helpers/resourceAccess.js'
 
 export const getDashboardShell = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
@@ -101,7 +102,12 @@ export const patchMyDocument = async (c: Context<AppEnv>): Promise<Response> => 
   const { originalName } = c.get('validatedBody') as { originalName: string }
   const user = c.get('user')
 
-  const doc = await documentsService.updateDocumentOriginalName(documentId, originalName, user.userId)
+  const doc = await documentsService.updateDocumentOriginalName(
+    documentId,
+    originalName,
+    user.userId,
+    user.type,
+  )
   return response(c, 200, 'Document updated successfully', await documentsService.serializeDocument(doc))
 }
 
@@ -110,9 +116,7 @@ export const deleteMyDocument = async (c: Context<AppEnv>): Promise<Response> =>
   const user = c.get('user')
 
   const doc = await documentsService.getDocumentById(documentId)
-  if (doc.userId !== user.userId) {
-    throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND_404')
-  }
+  await assertCanAccessDocumentOwner(user.type, user.userId, doc.userId)
 
   await documentsService.removeStoredFile(doc)
   await documentsService.softDeleteDocument(documentId)

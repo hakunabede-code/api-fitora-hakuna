@@ -7,6 +7,13 @@
     "outDir": "dist",
     "rootDir": "src",
     "strict": true,
+    /**
+     * Indexing an array or record yields `T | undefined`. This codebase walks a
+     * lot of GPS point arrays, feed pages and split() results where an
+     * out-of-range read is a real possibility, and without this flag those read
+     * as `T` and fail at runtime instead of compile time.
+     */
+    "noUncheckedIndexedAccess": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,

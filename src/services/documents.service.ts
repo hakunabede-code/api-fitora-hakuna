@@ -12,6 +12,8 @@ import { uploadToStorage, deleteFromStorage } from '../services/storage/storage.
 import logger from '../config/logger.js'
 import { getCachedSignedUrl } from '../redis/signedUrlCache.js'
 import type { UploadedFile } from '../types/context.js'
+import { assertCanAccessDocumentOwner } from '../helpers/resourceAccess.js'
+import type { UserType } from '@prisma/client'
 
 const SIGNED_URL_TTL_SEC = 3600
 
@@ -141,17 +143,18 @@ export const getDocumentById = async (documentId: string) => {
 export const updateDocumentOriginalName = async (
   documentId: string,
   originalName: string,
-  ownerUserId: string,
+  actorUserId: string,
+  actorType: UserType,
 ) => {
   const doc = await getDocumentById(documentId)
-  if (doc.userId !== ownerUserId) {
-    throw new AppError('Document not found', 404, 'DOCUMENT_NOT_FOUND_404')
-  }
+  await assertCanAccessDocumentOwner(actorType, actorUserId, doc.userId)
   const updated = await documentRepository.update({
     where: { documentId },
     data: { originalName },
   })
-  await invalidateCachesAfterDocumentChange(ownerUserId, doc.category)
+  // Invalidate the OWNER's caches, which is not necessarily the actor when an
+  // admin renames someone else's document.
+  await invalidateCachesAfterDocumentChange(doc.userId, doc.category)
   return updated
 }
 
