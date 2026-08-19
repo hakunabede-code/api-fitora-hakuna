@@ -1,4 +1,5 @@
 import { env } from '../config/env.js'
+import { allowedFrontendOrigins } from './frontendOrigin.js'
 
 const LOCAL_DEV_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
@@ -14,12 +15,6 @@ export function isLocalDevPushOrigin(origin: string | null | undefined): boolean
   } catch {
     return false
   }
-}
-
-export function allowedFrontendOrigins(): string[] {
-  return env.FRONTEND_URL.split(',')
-    .map((o) => normalizeOrigin(o))
-    .filter(Boolean)
 }
 
 /** Whether this browser origin may register web push against this API deployment. */

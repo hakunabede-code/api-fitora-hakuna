@@ -10,6 +10,7 @@ import { apiRateLimit } from './middleware/rateLimit.middleware.js'
 import { idempotency } from './middleware/idempotency.middleware.js'
 import { errorHandler } from './middleware/errorHandler.middleware.js'
 import { env } from './config/env.js'
+import { allowedFrontendOrigins } from './helpers/frontendOrigin.js'
 import { isShuttingDown } from './config/shutdownState.js'
 import logger from './config/logger.js'
 import api from './routes/index.js'
@@ -64,9 +65,9 @@ if (useLooseSecurityHeaders) {
 app.use('*', compress({ threshold: 1024 }))
 app.use('*', httpLogger)
 
-const corsOrigins = env.FRONTEND_URL
-  ? env.FRONTEND_URL.split(',').map((o) => o.trim()).filter(Boolean)
-  : ['http://localhost:3000', 'http://localhost:5173']
+const parsedOrigins = allowedFrontendOrigins()
+const corsOrigins =
+  parsedOrigins.length > 0 ? parsedOrigins : ['http://localhost:3000', 'http://localhost:5173']
 
 logger.info({ corsOrigins }, 'CORS allow-list resolved from FRONTEND_URL')
 

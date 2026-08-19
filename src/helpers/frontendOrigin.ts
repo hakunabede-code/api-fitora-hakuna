@@ -8,8 +8,22 @@ export function getPrimaryFrontendOrigin(): string {
   return env.FRONTEND_URL.split(',')[0]?.trim().replace(/\/$/, '') || 'http://localhost:3000'
 }
 
-function allowedFrontendOrigins(): string[] {
-  return env.FRONTEND_URL.split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean)
+/**
+ * Canonical parse of `FRONTEND_URL` — the single definition of "which browser
+ * origins does this deployment trust".
+ *
+ * Trailing slashes are stripped because a browser `Origin` header never carries
+ * one, so `https://app.example.com/` pasted into the env would silently match
+ * nothing. Three separate parsers of this variable used to exist and only two
+ * did that, the odd one out being the copy driving CORS.
+ *
+ * Consumed by: CORS allow-list (`app.ts`), push delivery eligibility
+ * (`pushOrigin.ts`), and email link base resolution below.
+ */
+export function allowedFrontendOrigins(): string[] {
+  return env.FRONTEND_URL.split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean)
 }
 
 /**
