@@ -5,6 +5,23 @@
 | **API (backend)** | `api-ts-prisma/` | This folder |
 | **Web (frontend)** | `frontend-fitora/` | [`../../frontend-fitora/docs/README.md`](../../frontend-fitora/docs/README.md) |
 
+## Audits and migration runbooks
+
+These four lived in the parent `fullstack-fitora/` working folder, which is not
+a git repository — so the production migration runbook, the same-site plan and
+the whole audit trail had no version control and no backup anywhere. They now
+live here, in the package the doc hub already designates as the monorepo hub.
+
+Cross-repo references inside them use absolute GitHub URLs rather than relative
+paths, because a relative path cannot leave the repository it sits in.
+
+| Doc | Purpose |
+|-----|---------|
+| [`FITORA_AUDIT_AND_PLAN.md`](./FITORA_AUDIT_AND_PLAN.md) | Audit findings across all three packages + execution roadmap |
+| [`SUPABASE_MIGRATION.md`](./SUPABASE_MIGRATION.md) | Prod cutover runbook for moving to a new Supabase project |
+| [`SAME_SITE_API.md`](./SAME_SITE_API.md) | Staged plan to route the API same-site and drop the localStorage refresh token |
+| [`MONOREPO_MIGRATION.md`](./MONOREPO_MIGRATION.md) | Planned pnpm workspace + shared `packages/*` extraction |
+
 ## Monorepo (shared)
 
 | Doc | Purpose |

@@ -39,3 +39,16 @@ export const patchAdminUser = async (c: Context<AppEnv>): Promise<Response> => {
   )
   return response(c, 200, 'User updated successfully', updated)
 }
+
+/** Super-admin only; the route enforces it and the service re-checks. */
+export const deleteAdminUser = async (c: Context<AppEnv>): Promise<Response> => {
+  const { userId: targetUserId } = c.get('validatedParams') as { userId: string }
+  const actor = c.get('user')!
+
+  const deleted = await adminService.softDeleteAdminUser(
+    actor.userId,
+    actor.type,
+    targetUserId,
+  )
+  return response(c, 200, 'User deleted successfully', deleted)
+}

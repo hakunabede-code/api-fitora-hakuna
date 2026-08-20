@@ -3,6 +3,7 @@ import type { AppEnv } from '../types/context.js'
 import { authenticate, authorize, requireVerifiedEmail } from '../middleware/auth.middleware.js'
 import { validateZod } from '../middleware/validateZod.middleware.js'
 import {
+  deleteAdminUser,
   getAdminDashboard,
   listAdminUsers,
   patchAdminUser,
@@ -24,6 +25,19 @@ admin.patch(
   validateZod(adminUserIdParamsSchema, 'params'),
   validateZod(adminUpdateUserBodySchema, 'body'),
   patchAdminUser,
+)
+
+/**
+ * Deletion is super-admin only. `authorize('SUPER_ADMIN')` stacks on top of the
+ * router-wide `authorize('ADMIN', 'SUPER_ADMIN')` above, so a plain ADMIN is
+ * rejected with 403 before the handler runs. The service re-checks the role
+ * rather than trusting this line.
+ */
+admin.delete(
+  '/users/:userId',
+  authorize('SUPER_ADMIN'),
+  validateZod(adminUserIdParamsSchema, 'params'),
+  deleteAdminUser,
 )
 
 export default admin

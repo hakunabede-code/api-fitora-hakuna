@@ -114,3 +114,72 @@ export async function updateAdminUser(
     },
   })
 }
+
+
+/**
+ * Soft-delete a user. **Super admin only** — the route enforces this too, but a
+ * service that grants irreversible-looking power should not depend on its
+ * caller getting the middleware right.
+ *
+ * Soft, not hard: `deletedAt` is already indexed and checked on every
+ * authenticated request (`auth.middleware.ts`), so setting it locks the account
+ * out on the very next call. A hard delete would cascade through posts,
+ * activities, comments and messages with no way back — that is a data-retention
+ * decision, not a moderation action.
+ *
+ * `status` drops to `INACTIVE` alongside it so anything reading status without
+ * checking `deletedAt` still sees a disabled account.
+ */
+export async function softDeleteAdminUser(
+  actorUserId: string,
+  actorType: UserType,
+  targetUserId: string,
+) {
+  if (actorType !== 'SUPER_ADMIN') {
+    throw new AppError('Only super admins can delete users', 403, 'FORBIDDEN_403')
+  }
+
+  if (targetUserId === actorUserId) {
+    throw new AppError('You cannot delete your own account', 403, 'FORBIDDEN_403')
+  }
+
+  const target = await userRepository.findUnique({
+    where: { userId: targetUserId },
+    select: { userId: true, type: true, deletedAt: true },
+  })
+
+  if (!target || target.deletedAt) {
+    throw new AppError('User not found', 404, 'USER_NOT_FOUND_404')
+  }
+
+  /**
+   * Deleting the last super admin would leave nobody able to assign roles or
+   * delete users ever again — an unrecoverable lockout, since role changes are
+   * themselves super-admin-only.
+   */
+  if (target.type === 'SUPER_ADMIN') {
+    const remaining = await userRepository.count({
+      where: { type: 'SUPER_ADMIN', deletedAt: null, userId: { not: targetUserId } },
+    })
+    if (remaining === 0) {
+      throw new AppError(
+        'Cannot delete the last super admin',
+        409,
+        'LAST_SUPER_ADMIN_409',
+      )
+    }
+  }
+
+  return userRepository.update({
+    where: { userId: targetUserId },
+    data: { deletedAt: new Date(), status: 'INACTIVE' },
+    select: {
+      userId: true,
+      username: true,
+      name: true,
+      type: true,
+      status: true,
+      deletedAt: true,
+    },
+  })
+}
