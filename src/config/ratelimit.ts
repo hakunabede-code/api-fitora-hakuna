@@ -10,9 +10,9 @@ const toWindow = (ms: number): Duration =>
   `${Math.max(1, Math.floor(ms / 1000))} s` as Duration
 
 /**
- * Limits login, signup, and OAuth attempts
- * Prevents brute force attacks
- * Example: max 10 attempts per 15 minutes per IP
+ * Credential attempts (login, signup, password reset, verification) keyed per
+ * IP + email: one account cannot be guessed at, yet many people behind one
+ * shared IP each get their own budget.
  */
 export const authLimiter = new Ratelimit({
   redis,
@@ -21,6 +21,27 @@ export const authLimiter = new Ratelimit({
     toWindow(env.RATE_LIMIT_AUTH_WINDOW_MS) // per window
   ),
   prefix: 'rl:auth', // Redis key: rl:auth:<identifier>
+})
+
+/**
+ * Coarse per-IP cap on credential routes, across every email. Pairs with
+ * `authLimiter` (keyed per IP + email) — see `credentialsRateLimit`.
+ */
+export const authIpLimiter = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(env.RATE_LIMIT_AUTH_IP_MAX, toWindow(env.RATE_LIMIT_AUTH_WINDOW_MS)),
+  prefix: 'rl:auth-ip',
+})
+
+/**
+ * Session continuity (`/auth/refresh`, `/auth/oauth-session`). Its own bucket:
+ * these run on every app open, and sharing the login budget used to lock whole
+ * offices out (and sign people out) after a few page loads.
+ */
+export const sessionLimiter = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(env.RATE_LIMIT_SESSION_MAX, toWindow(env.RATE_LIMIT_AUTH_WINDOW_MS)),
+  prefix: 'rl:session',
 })
 
 /**

@@ -46,7 +46,13 @@ const envSchema = z.object({
   APP_TIMEZONE_LABEL: z.string().min(1).default('Malaysia time'),
   UPSTASH_REDIS_REST_URL: z.string().min(1, 'UPSTASH_REDIS_REST_URL is required'),
   UPSTASH_REDIS_REST_TOKEN: z.string().min(1, 'UPSTASH_REDIS_REST_TOKEN is required'),
+  /** Attempts per (IP, email) on credential routes — what stops guessing one account's password. */
   RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(10),
+  /** Attempts per IP across all emails on credential routes — stops spraying many accounts, but
+   *  high enough that a whole office / campus / mobile-carrier NAT can sign in at once. */
+  RATE_LIMIT_AUTH_IP_MAX: z.coerce.number().int().positive().default(100),
+  /** Session refresh / OAuth bridge calls per IP. Every app open refreshes, so this is generous. */
+  RATE_LIMIT_SESSION_MAX: z.coerce.number().int().positive().default(300),
   RATE_LIMIT_AUTH_WINDOW_MS: z.coerce.number().int().positive().default(900_000),
   RATE_LIMIT_LOGIN_HINT_MAX: z.coerce.number().int().positive().default(20),
   RATE_LIMIT_LOGIN_HINT_WINDOW_MS: z.coerce.number().int().positive().default(900_000),

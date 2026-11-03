@@ -1,14 +1,51 @@
+import { createHash } from 'node:crypto'
 import { createMiddleware } from 'hono/factory'
 import type { Context } from 'hono'
 import type { Ratelimit } from '@upstash/ratelimit'
-import { authLimiter, loginHintLimiter, apiLimiter, torabotLimiter } from '../config/ratelimit.js'
+import {
+  authIpLimiter,
+  authLimiter,
+  loginHintLimiter,
+  apiLimiter,
+  sessionLimiter,
+  torabotLimiter,
+} from '../config/ratelimit.js'
 import type { AppEnv } from '../types/context.js'
 import logger from '../config/logger.js'
 
-type KeyResolver = (c: Context<AppEnv>) => string
+type KeyResolver = (c: Context<AppEnv>) => string | Promise<string>
 
-const ipIdentifier: KeyResolver = (c) =>
-  c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown'
+/**
+ * The caller's IP. Render sits behind Cloudflare, which sets `CF-Connecting-IP`
+ * itself (a client cannot override it); the leftmost `X-Forwarded-For` entry is
+ * client-supplied and only a fallback for other hosts and local dev.
+ */
+export function clientIp(c: Context<AppEnv>): string {
+  return (
+    c.req.header('cf-connecting-ip')?.trim() ||
+    c.req.header('true-client-ip')?.trim() ||
+    c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
+    'unknown'
+  )
+}
+
+const ipIdentifier: KeyResolver = (c) => clientIp(c)
+
+/**
+ * IP + the email in the JSON body (hashed — no addresses in Redis keys). Falls
+ * back to IP alone for bodies without one (e.g. reset by token).
+ */
+const ipEmailIdentifier: KeyResolver = async (c) => {
+  let email = ''
+  try {
+    const body = (await c.req.json()) as { email?: unknown }
+    if (typeof body?.email === 'string') email = body.email.trim().toLowerCase()
+  } catch {
+    // Not JSON — the validator will reject it after us.
+  }
+  const ip = clientIp(c)
+  return email ? `${ip}:${createHash('sha256').update(email).digest('hex').slice(0, 24)}` : ip
+}
 
 /**
  * User-keyed identifier for authenticated routes. Falls back to IP so that a
@@ -47,7 +84,7 @@ const createRateLimitMiddleware = (
   }: RateLimitOptions = {},
 ) =>
   createMiddleware<AppEnv>(async (c, next): Promise<Response | void> => {
-    const key = keyResolver(c)
+    const key = await keyResolver(c)
     try {
       const { success, limit, remaining, reset, pending } = await limiter.limit(key)
       void pending
@@ -88,21 +125,38 @@ const createRateLimitMiddleware = (
   })
 
 /**
- * Fail-open auth limiter. Use for session-continuity routes (`/auth/refresh`,
- * `/auth/oauth-session`) where a Redis outage must not sign everyone out.
+ * Session continuity (`/auth/refresh`, `/auth/oauth-session`): its own generous
+ * per-IP bucket (`rl:session`), fail-open so a Redis outage never signs anyone
+ * out. Deliberately separate from the credential budget below.
  */
-export const authRateLimit = createRateLimitMiddleware(authLimiter, {
-  message: 'Too many attempts, please try again in 15 minutes',
+export const authRateLimit = createRateLimitMiddleware(sessionLimiter, {
+  message: 'Too many requests, please try again shortly',
+})
+
+const credentialsPerAccount = createRateLimitMiddleware(authLimiter, {
+  message: 'Too many attempts for this account, please try again in 15 minutes',
+  keyResolver: ipEmailIdentifier,
+  failClosed: true,
+})
+
+const credentialsPerIp = createRateLimitMiddleware(authIpLimiter, {
+  message: 'Too many attempts from this network, please try again in 15 minutes',
+  failClosed: true,
 })
 
 /**
- * Fail-closed limiter for credential-guessing routes. Shares the `rl:auth`
- * bucket with `authRateLimit`, so the per-IP budget is the same — only the
- * Redis-outage behaviour differs.
+ * Credential-guessing routes (login, register, reset, verify). Two layers, both
+ * fail-closed: a wide per-IP cap (stops spraying many accounts) and a tight
+ * per-IP-per-email cap (stops guessing one account). People sharing an IP —
+ * an office, campus or carrier NAT — no longer share one small budget.
  */
-export const credentialsRateLimit = createRateLimitMiddleware(authLimiter, {
-  message: 'Too many attempts, please try again in 15 minutes',
-  failClosed: true,
+export const credentialsRateLimit = createMiddleware<AppEnv>(async (c, next) => {
+  let passedIp = false
+  const ipResult = await credentialsPerIp(c, async () => {
+    passedIp = true
+  })
+  if (!passedIp) return ipResult as Response
+  return credentialsPerAccount(c, next)
 })
 
 export const loginHintRateLimit = createRateLimitMiddleware(loginHintLimiter, {
