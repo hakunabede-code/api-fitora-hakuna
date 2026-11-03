@@ -3,6 +3,7 @@ import type { AppEnv } from '../types/context.js'
 import { buildPagination } from '../helpers/pagination.js'
 import { response } from '../helpers/response.js'
 import * as adminService from '../services/admin.service.js'
+import * as publicFeedService from '../services/publicFeed.service.js'
 
 export const getAdminDashboard = async (c: Context<AppEnv>): Promise<Response> => {
   const stats = await adminService.getAdminDashboard()
@@ -51,4 +52,18 @@ export const deleteAdminUser = async (c: Context<AppEnv>): Promise<Response> => 
     targetUserId,
   )
   return response(c, 200, 'User deleted successfully', deleted)
+}
+
+export const listAdminPosts = async (c: Context<AppEnv>): Promise<Response> => {
+  const q = c.get('validatedQuery') as { page: number; limit: number; search?: string; featured?: boolean }
+  const { items, total, page, limit } = await publicFeedService.listPostsForCuration(q)
+  const { meta, links } = buildPagination(c, page, limit, total)
+  return response(c, 200, 'Posts retrieved successfully', items, null, [], meta, links)
+}
+
+export const patchAdminPostFeatured = async (c: Context<AppEnv>): Promise<Response> => {
+  const { postId } = c.get('validatedParams') as { postId: string }
+  const { featured } = c.get('validatedBody') as { featured: boolean }
+  const updated = await publicFeedService.setPostFeatured(postId, featured)
+  return response(c, 200, featured ? 'Post featured' : 'Post unfeatured', updated)
 }

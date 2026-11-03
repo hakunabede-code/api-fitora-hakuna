@@ -1,0 +1,25 @@
+# Render's free plan sleeps a service after ~15 min without traffic, and the
+# first request after that waits 30–60 s for a cold start. Pinging /health every
+# 10 min keeps it awake (one always-on service fits the 750 free hours/month)
+# and keeps the DB pool and Redis connection warm too.
+#
+# GitHub only runs schedules from the default branch, and may delay them under
+# load — this narrows cold starts, it cannot guarantee zero.
+name: keep-warm
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping API health
+        env:
+          API_URL: ${{ vars.KEEP_WARM_URL || 'https://api-fitora-rnn2.onrender.com/api/v1/health' }}
+        run: |
+          curl --silent --show-error --max-time 90 --retry 2 --retry-delay 5 \
+            --output /dev/null --write-out "status %{http_code} in %{time_total}s\n" "$API_URL"
