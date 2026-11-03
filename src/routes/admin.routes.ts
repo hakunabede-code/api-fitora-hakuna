@@ -4,13 +4,18 @@ import { authenticate, authorize, requireVerifiedEmail } from '../middleware/aut
 import { validateZod } from '../middleware/validateZod.middleware.js'
 import {
   deleteAdminUser,
+  createAdminAccount,
+  deleteAdminPost,
   getAdminDashboard,
   listAdminPosts,
   listAdminUsers,
+  patchAdminPost,
   patchAdminPostFeatured,
   patchAdminUser,
 } from '../controllers/admin.controller.js'
 import {
+  adminCreateAccountBodySchema,
+  adminEditPostBodySchema,
   adminPostFeaturedBodySchema,
   adminPostIdParamsSchema,
   adminPostsQuerySchema,
@@ -25,6 +30,14 @@ admin.use('*', authenticate, requireVerifiedEmail, authorize('ADMIN', 'SUPER_ADM
 
 admin.get('/dashboard', getAdminDashboard)
 admin.get('/posts', validateZod(adminPostsQuerySchema, 'query'), listAdminPosts)
+admin.patch(
+  '/posts/:postId',
+  validateZod(adminPostIdParamsSchema, 'params'),
+  validateZod(adminEditPostBodySchema, 'body'),
+  patchAdminPost,
+)
+admin.delete('/posts/:postId', validateZod(adminPostIdParamsSchema, 'params'), deleteAdminPost)
+admin.post('/users', validateZod(adminCreateAccountBodySchema, 'body'), createAdminAccount)
 admin.patch(
   '/posts/:postId/featured',
   validateZod(adminPostIdParamsSchema, 'params'),
