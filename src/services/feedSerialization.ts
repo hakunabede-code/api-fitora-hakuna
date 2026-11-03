@@ -1,4 +1,5 @@
 import type { Prisma, UserType } from '@prisma/client'
+import { routePrivacyRadiusMeters, trimRoutePathEnds } from '../helpers/routePrivacy.js'
 
 /** Prisma select shared by feed + profile post lists (`route` thinned before JSON). */
 export const feedListActivitySelect = {
@@ -73,13 +74,20 @@ function downsampleLatLngPath(points: [number, number][], maxPoints: number): [n
   return out
 }
 
+/** Point cap for a non-owner's activity detail map (feed lists use the default). */
+export const DETAIL_ROUTE_MAX_POINTS = 1000
+
 /**
  * Feed-safe `activity.route` JSON: keeps id/name/source hints and caps GPS arrays
  * so list endpoints stay responsive.
+ *
+ * Pass `privacySeed` (the activity id) whenever the viewer is not the owner: the
+ * ends of each path are then trimmed — see `helpers/routePrivacy.ts`.
  */
 export function thinActivityRouteForFeedJson(
   route: Prisma.JsonValue | null | undefined,
   maxPathPoints = DEFAULT_FEED_ROUTE_MAX_POINTS,
+  privacySeed?: string,
 ): Prisma.JsonValue | null {
   if (route == null) return null
   if (typeof route !== 'object' || Array.isArray(route)) return route
@@ -94,7 +102,11 @@ export function thinActivityRouteForFeedJson(
   for (const key of ['path', 'routePath', 'trackedPath'] as const) {
     const v = o[key]
     if (!Array.isArray(v)) continue
-    const pts = parseLatLngTuples(v)
+    const parsed = parseLatLngTuples(v)
+    const pts =
+      privacySeed === undefined
+        ? parsed
+        : trimRoutePathEnds(parsed, routePrivacyRadiusMeters(privacySeed))
     if (pts.length >= 2) {
       next[key] = downsampleLatLngPath(pts, maxPathPoints)
     }
@@ -105,11 +117,11 @@ export function thinActivityRouteForFeedJson(
 
 export function serializeActivityForFeedList<
   A extends { route: Prisma.JsonValue | null } | null,
->(activity: A): A {
+>(activity: A, privacySeed?: string): A {
   if (!activity) return activity
   return {
     ...activity,
-    route: thinActivityRouteForFeedJson(activity.route),
+    route: thinActivityRouteForFeedJson(activity.route, DEFAULT_FEED_ROUTE_MAX_POINTS, privacySeed),
   } as A
 }
 
@@ -119,11 +131,12 @@ export function serializeActivityForFeedWithViewer<
 >(activity: A, viewerUserId: string) {
   if (!activity) return null
   const canOpenDetail = activityCanOpenDetail(activity, viewerUserId)
+  const isOwner = activity.userId === viewerUserId
   const { isPublic: _isPublic, userId: _userId, ...rest } = activity
   void _isPublic
   void _userId
   return {
-    ...serializeActivityForFeedList(rest as A),
+    ...serializeActivityForFeedList(rest as A, isOwner ? undefined : activity.id),
     canOpenDetail,
   }
 }

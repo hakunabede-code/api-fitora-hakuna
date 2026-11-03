@@ -8,7 +8,11 @@ import {
 } from './cacheInvalidation.service.js'
 import { startOfWeekUTC, upsertWeeklyStatsFromActivities } from './weeklyStats.service.js'
 import logger from '../config/logger.js'
-import { serializeActivityForFeedList } from './feedSerialization.js'
+import {
+  DETAIL_ROUTE_MAX_POINTS,
+  serializeActivityForFeedList,
+  thinActivityRouteForFeedJson,
+} from './feedSerialization.js'
 
 function canManageAll(userType: UserType) {
   return userType === 'ADMIN' || userType === 'SUPER_ADMIN'
@@ -72,7 +76,9 @@ export async function listActivities(
       db.activity.count({ where: { isPublic: true } }),
     ])
     return {
-      items: rows.map((row) => serializeActivityForFeedList(row)),
+      items: rows.map((row) =>
+        serializeActivityForFeedList(row, row.userId === actorUserId ? undefined : row.id),
+      ),
       total,
     }
   }
@@ -165,7 +171,11 @@ export async function getActivityById(id: string, actorUserId: string, actorType
   if (!canSee) {
     throw new AppError('Activity not found', 404, 'ACTIVITY_NOT_FOUND_404')
   }
-  return row
+  if (row.userId === actorUserId || canManageAll(actorType)) return row
+  return {
+    ...row,
+    route: thinActivityRouteForFeedJson(row.route, DETAIL_ROUTE_MAX_POINTS, row.id) ?? {},
+  }
 }
 
 export async function updateActivity(
