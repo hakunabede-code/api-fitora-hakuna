@@ -5,10 +5,15 @@ import { validateZod } from '../middleware/validateZod.middleware.js'
 import {
   deleteAdminUser,
   getAdminDashboard,
+  listAdminPosts,
   listAdminUsers,
+  patchAdminPostFeatured,
   patchAdminUser,
 } from '../controllers/admin.controller.js'
 import {
+  adminPostFeaturedBodySchema,
+  adminPostIdParamsSchema,
+  adminPostsQuerySchema,
   adminUpdateUserBodySchema,
   adminUserIdParamsSchema,
   adminUsersQuerySchema,
@@ -19,6 +24,13 @@ const admin = new Hono<AppEnv>()
 admin.use('*', authenticate, requireVerifiedEmail, authorize('ADMIN', 'SUPER_ADMIN'))
 
 admin.get('/dashboard', getAdminDashboard)
+admin.get('/posts', validateZod(adminPostsQuerySchema, 'query'), listAdminPosts)
+admin.patch(
+  '/posts/:postId/featured',
+  validateZod(adminPostIdParamsSchema, 'params'),
+  validateZod(adminPostFeaturedBodySchema, 'body'),
+  patchAdminPostFeatured,
+)
 admin.get('/users', validateZod(adminUsersQuerySchema, 'query'), listAdminUsers)
 admin.patch(
   '/users/:userId',
