@@ -151,16 +151,27 @@ export async function getPublicPost(postId: string) {
 
 /* ---------------------------------------------------------------- admin -- */
 
-export async function listPostsForCuration(query: {
+/** Drop the cached reel so admin changes show up on the next guest request. */
+export async function invalidatePublicFeed(): Promise<void> {
+  await cacheDel(PUBLIC_FEED_IDS_KEY).catch(() => {})
+}
+
+/**
+ * Every post, for moderation and curation. `featured` narrows to (not) picked
+ * posts — those are public by definition; `visibility` filters the rest.
+ */
+export async function listPostsForAdmin(query: {
   page: number
   limit: number
   featured?: boolean
+  visibility?: 'PUBLIC' | 'FRIENDS' | 'PRIVATE'
   search?: string
 }) {
   const where: Prisma.PostWhereInput = {
-    ...publicPostWhere,
+    ...(query.featured !== undefined ? publicPostWhere : {}),
     ...(query.featured === true ? { featuredAt: { not: null } } : {}),
     ...(query.featured === false ? { featuredAt: null } : {}),
+    ...(query.visibility ? { visibility: query.visibility } : {}),
     ...(query.search
       ? {
           OR: [
@@ -176,7 +187,17 @@ export async function listPostsForCuration(query: {
       orderBy: query.featured === true ? { featuredAt: 'desc' } : { createdAt: 'desc' },
       skip: (query.page - 1) * query.limit,
       take: query.limit,
-      select: publicPostSelect,
+      select: {
+        id: true,
+        content: true,
+        imageUrl: true,
+        visibility: true,
+        createdAt: true,
+        featuredAt: true,
+        activityId: true,
+        user: { select: { username: true, name: true, status: true, deletedAt: true } },
+        _count: { select: { likes: true, comments: true, reports: true } },
+      },
     }),
     db.post.count({ where }),
   ])
@@ -186,12 +207,18 @@ export async function listPostsForCuration(query: {
       id: row.id,
       content: row.content,
       imageUrl: imageUrls[idx] ?? null,
+      visibility: row.visibility,
       createdAt: row.createdAt,
       featuredAt: row.featuredAt,
-      author: { username: row.user.username, name: row.user.name },
-      hasRoute: row.activity != null,
+      author: {
+        username: row.user.username,
+        name: row.user.name,
+        active: row.user.status === 'ACTIVE' && row.user.deletedAt == null,
+      },
+      hasRoute: row.activityId != null,
       likes: row._count.likes,
       comments: row._count.comments,
+      reports: row._count.reports,
     })),
     total,
     page: query.page,
@@ -209,6 +236,6 @@ export async function setPostFeatured(postId: string, featured: boolean) {
     data: { featuredAt: featured ? new Date() : null },
     select: { id: true, featuredAt: true },
   })
-  await cacheDel(PUBLIC_FEED_IDS_KEY).catch(() => {})
+  await invalidatePublicFeed()
   return updated
 }
