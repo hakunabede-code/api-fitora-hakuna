@@ -112,6 +112,8 @@ const envSchema = z.object({
   OTEL_SERVICE_NAME: z.string().min(1).default('api-fitora'),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional().default(''),
   /** Log every SQL query to stdout (profiling / slow-query discovery). Avoid `true` in production under heavy load. */
+  /** Staff must pass 2FA before any admin route. Only turn off to recover from a Supabase MFA outage. */
+  REQUIRE_STAFF_MFA: z.preprocess((v) => v === undefined || v === 'true' || v === '1', z.boolean()),
   PRISMA_LOG_QUERIES: z.preprocess((v) => v === 'true' || v === '1', z.boolean()).default(false),
   /**
    * Feature flag — enable the (simulated) trainer payment endpoint.

@@ -5,6 +5,8 @@ import { isAccessTokenBlacklisted } from '../redis/accessTokenBlacklist.js'
 import { resolveAuthUserForToken } from '../redis/authTokenCache.js'
 import { ensureDbUser } from '../services/auth/bootstrap.js'
 import { deriveUsernameFromIdentity } from '../services/auth/username.js'
+import { accessTokenPassedMfa } from '../services/auth/staffMfa.service.js'
+import { env } from '../config/env.js'
 import type { AppEnv } from '../types/context.js'
 
 /**
@@ -13,6 +15,10 @@ import type { AppEnv } from '../types/context.js'
  * to do it. Staff who want to use the app do so with a normal, personal account.
  */
 const ADMIN_ACCOUNT_PATHS = /^\/api\/v1\/(admin|auth|stats|enums)(\/|$)/
+
+/** All staff can do before 2FA: see who they are, sign out, and complete 2FA. */
+const allowedBeforeMfa = (method: string, path: string) =>
+  /^\/api\/v1\/auth\/(mfa\/|logout$)/.test(path) || (method === 'GET' && path === '/api/v1/auth/me')
 
 export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
   const header = c.req.header('Authorization')
@@ -48,8 +54,13 @@ export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
     throw new AppError('Account is not active', 403, 'ACCOUNT_INACTIVE_403')
   }
 
-  if ((dbUser.type === 'ADMIN' || dbUser.type === 'SUPER_ADMIN') && !ADMIN_ACCOUNT_PATHS.test(c.req.path)) {
-    throw new AppError('Admin accounts cannot use the Fitora app. Please use the admin site.', 403, 'ADMIN_ACCOUNT_APP_FORBIDDEN_403')
+  if (dbUser.type === 'ADMIN' || dbUser.type === 'SUPER_ADMIN') {
+    if (!ADMIN_ACCOUNT_PATHS.test(c.req.path)) {
+      throw new AppError('Admin accounts cannot use the Fitora app. Please use the admin site.', 403, 'ADMIN_ACCOUNT_APP_FORBIDDEN_403')
+    }
+    if (env.REQUIRE_STAFF_MFA && !accessTokenPassedMfa(token) && !allowedBeforeMfa(c.req.method, c.req.path)) {
+      throw new AppError('Complete 2FA to continue', 403, 'MFA_REQUIRED_403')
+    }
   }
 
   const fullName = dbUser.name ?? null

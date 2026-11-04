@@ -79,6 +79,29 @@ describe('the last super admin', () => {
   })
 })
 
+describe('staff accounts', () => {
+  const target = (type: string) => ({ userId: 'other', type, status: 'ACTIVE', deletedAt: null })
+
+  it.each(['ADMIN', 'SUPER_ADMIN'])('a team member cannot change a %s account', async (type) => {
+    m.userFindUnique.mockResolvedValue(target(type))
+    await expect(updateAdminUser('me', 'ADMIN', 'other', { status: 'SUSPENDED' })).rejects.toMatchObject({ statusCode: 403 })
+    expect(m.userUpdate).not.toHaveBeenCalled()
+  })
+
+  it('a team member can still suspend a member', async () => {
+    m.userFindUnique.mockResolvedValue(target('ATHLETE'))
+    m.userUpdate.mockResolvedValue({ userId: 'other' })
+    await updateAdminUser('me', 'ADMIN', 'other', { status: 'SUSPENDED' })
+    expect(m.userUpdate).toHaveBeenCalled()
+  })
+
+  it('nobody can grant super admin through the API, not even a super admin', async () => {
+    m.userFindUnique.mockResolvedValue(target('ADMIN'))
+    await expect(updateAdminUser('me', 'SUPER_ADMIN', 'other', { type: 'SUPER_ADMIN' })).rejects.toMatchObject({ statusCode: 403 })
+    expect(m.userUpdate).not.toHaveBeenCalled()
+  })
+})
+
 describe('account details', () => {
   const authUser = {
     email: 'runner@fitora.test',
@@ -102,9 +125,18 @@ describe('account details', () => {
 })
 
 describe('sendPasswordReset', () => {
-  it('re-checks the role, not just the route', async () => {
+  it.each(['ADMIN', 'SUPER_ADMIN'])('a team member cannot reach a %s account', async (type) => {
+    m.userFindUnique.mockResolvedValue({ userId: 'u1', username: 'staff', type, deletedAt: null })
     await expect(sendPasswordReset('ADMIN', 'u1')).rejects.toMatchObject({ statusCode: 403 })
     expect(m.forgotPassword).not.toHaveBeenCalled()
+  })
+
+  it('a team member can help a locked-out member', async () => {
+    m.userFindUnique.mockResolvedValue({ userId: 'u1', username: 'runner', type: 'ATHLETE', deletedAt: null })
+    m.getUserById.mockResolvedValue({ data: { user: { email: 'runner@fitora.test' } }, error: null })
+    const out = await sendPasswordReset('ADMIN', 'u1')
+    expect(m.forgotPassword).toHaveBeenCalledWith('runner@fitora.test')
+    expect(JSON.stringify(out)).not.toContain('fitora.test')
   })
 
   it('uses the normal reset email with no origin, so the link opens the member app', async () => {

@@ -7,6 +7,7 @@ import * as publicFeedService from '../services/publicFeed.service.js'
 import * as adminContentService from '../services/adminContent.service.js'
 import * as adminAccountsService from '../services/adminAccounts.service.js'
 import * as adminAuditService from '../services/adminAudit.service.js'
+import * as staffMfaService from '../services/auth/staffMfa.service.js'
 import * as adminReportsService from '../services/adminReports.service.js'
 import * as adminTrainersService from '../services/adminTrainers.service.js'
 import { findAuthUserByEmail } from '../services/auth/authUserLookup.js'
@@ -82,9 +83,10 @@ export const listAdminPosts = async (c: Context<AppEnv>): Promise<Response> => {
     limit: number
     search?: string
     featured?: boolean
+    hidden?: boolean
     visibility?: 'PUBLIC' | 'FRIENDS' | 'PRIVATE'
   }
-  const { items, total, page, limit } = await publicFeedService.listPostsForAdmin(q)
+  const { items, total, page, limit } = await publicFeedService.listPostsForAdmin({ ...q, actorType: c.get('user')!.type })
   const { meta, links } = buildPagination(c, page, limit, total)
   return response(c, 200, 'Posts retrieved successfully', items, null, [], meta, links)
 }
@@ -107,6 +109,15 @@ export const patchAdminPost = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 200, 'Post updated', updated)
 }
 
+export const patchAdminPostHidden = async (c: Context<AppEnv>): Promise<Response> => {
+  const { postId } = c.get('validatedParams') as { postId: string }
+  const { hidden } = c.get('validatedBody') as { hidden: boolean }
+  const updated = await adminContentService.setPostHidden(c.get('user')!, postId, hidden)
+  const author = await adminReportsService.postAuthorUsername(postId)
+  await audit(c, hidden ? 'POST_HIDDEN' : 'POST_UNHIDDEN', 'POST', postId, `${hidden ? 'Hid' : 'Unhid'} a post by @${author}`)
+  return response(c, 200, hidden ? 'Post hidden' : 'Post visible again', updated)
+}
+
 export const deleteAdminPost = async (c: Context<AppEnv>): Promise<Response> => {
   const { postId } = c.get('validatedParams') as { postId: string }
   const author = await adminReportsService.postAuthorUsername(postId)
@@ -120,7 +131,6 @@ export const createAdminAccount = async (c: Context<AppEnv>): Promise<Response> 
     email: string
     username: string
     name?: string
-    password: string
     type: 'ATHLETE' | 'ADMIN'
   }
   const created = await adminContentService.createAccount(c.get('user')!, body)
@@ -129,6 +139,14 @@ export const createAdminAccount = async (c: Context<AppEnv>): Promise<Response> 
 }
 
 /** Super-admin only; the route enforces it and the service re-checks. */
+export const resetAdminUserMfa = async (c: Context<AppEnv>): Promise<Response> => {
+  const { userId } = c.get('validatedParams') as { userId: string }
+  const result = await staffMfaService.resetMfa(c.get('user')!.type, userId)
+  await audit(c, 'USER_MFA_RESET', 'USER', userId, `Reset 2FA for account ${userId}`)
+  return response(c, 200, '2FA reset', result)
+}
+
+/** Team members may only reach members; the service enforces it. */
 export const sendAdminPasswordReset = async (c: Context<AppEnv>): Promise<Response> => {
   const { userId } = c.get('validatedParams') as { userId: string }
   const target = await adminAccountsService.sendPasswordReset(c.get('user')!.type, userId)

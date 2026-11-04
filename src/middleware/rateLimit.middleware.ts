@@ -167,6 +167,13 @@ export const apiRateLimit = createRateLimitMiddleware(apiLimiter, {
   message: 'Too many requests, please try again later',
 })
 
+/** A 6-digit code is guessable without a tight limit. Per user, so it follows them across networks. */
+export const mfaRateLimit = createRateLimitMiddleware(authLimiter, {
+  message: 'Too many attempts, please try again in 15 minutes',
+  keyResolver: userIdentifier,
+  failClosed: true,
+})
+
 /** Per-user rate limit for Gemini-backed Torabot chat. Requires `authenticate` first. */
 export const torabotRateLimit = createRateLimitMiddleware(torabotLimiter, {
   message: 'Too many Torabot requests — please wait a moment and try again.',

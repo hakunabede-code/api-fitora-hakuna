@@ -1,3 +1,4 @@
+import type { UserType } from '@prisma/client'
 import type { Prisma } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
@@ -31,6 +32,7 @@ const PUBLIC_FEED_IDS_TTL_SEC = 300
 
 const publicPostWhere: Prisma.PostWhereInput = {
   visibility: 'PUBLIC',
+  hiddenAt: null,
   user: { status: 'ACTIVE', deletedAt: null },
 }
 
@@ -164,20 +166,32 @@ export async function listPostsForAdmin(query: {
   page: number
   limit: number
   featured?: boolean
+  hidden?: boolean
   visibility?: 'PUBLIC' | 'FRIENDS' | 'PRIVATE'
   search?: string
+  actorType: UserType
 }) {
+  // Team members only see friends-only and private posts once someone has
+  // reported them (or staff have already hidden them).
+  const staffCanSee: Prisma.PostWhereInput =
+    query.actorType === 'SUPER_ADMIN'
+      ? {}
+      : { OR: [{ visibility: 'PUBLIC' }, { reports: { some: {} } }, { hiddenAt: { not: null } }] }
   const where: Prisma.PostWhereInput = {
+    ...staffCanSee,
+    ...(query.hidden ? { hiddenAt: { not: null } } : {}),
     ...(query.featured !== undefined ? publicPostWhere : {}),
     ...(query.featured === true ? { featuredAt: { not: null } } : {}),
     ...(query.featured === false ? { featuredAt: null } : {}),
     ...(query.visibility ? { visibility: query.visibility } : {}),
     ...(query.search
       ? {
-          OR: [
-            { content: { contains: query.search, mode: 'insensitive' } },
-            { user: { username: { contains: query.search, mode: 'insensitive' } } },
-          ],
+          AND: {
+            OR: [
+              { content: { contains: query.search, mode: 'insensitive' } },
+              { user: { username: { contains: query.search, mode: 'insensitive' } } },
+            ],
+          },
         }
       : {}),
   }
@@ -194,6 +208,7 @@ export async function listPostsForAdmin(query: {
         visibility: true,
         createdAt: true,
         featuredAt: true,
+        hiddenAt: true,
         activityId: true,
         user: { select: { username: true, name: true, status: true, deletedAt: true } },
         _count: { select: { likes: true, comments: true, reports: true } },
@@ -210,6 +225,7 @@ export async function listPostsForAdmin(query: {
       visibility: row.visibility,
       createdAt: row.createdAt,
       featuredAt: row.featuredAt,
+      hiddenAt: row.hiddenAt,
       author: {
         username: row.user.username,
         name: row.user.name,

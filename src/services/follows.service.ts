@@ -585,6 +585,8 @@ export async function listPublicPostsByUsername(
     db.post.findMany({
       where: {
         visibility: { in: allowedVisibilities },
+        // Hidden by staff: only its author still sees it.
+        AND: [{ OR: [{ hiddenAt: null }, ...(viewerUserId ? [{ userId: viewerUserId }] : [])] }],
         OR: [
           { userId: user.userId },
           {
@@ -622,6 +624,8 @@ export async function listPublicPostsByUsername(
     db.post.count({
       where: {
         visibility: { in: allowedVisibilities },
+        // Hidden by staff: only its author still sees it.
+        AND: [{ OR: [{ hiddenAt: null }, ...(viewerUserId ? [{ userId: viewerUserId }] : [])] }],
         OR: [
           { userId: user.userId },
           {

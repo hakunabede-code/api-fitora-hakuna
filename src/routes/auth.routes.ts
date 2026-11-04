@@ -1,9 +1,11 @@
 import { Hono } from 'hono'
+import { z } from 'zod'
 import type { AppEnv } from '../types/context.js'
 import * as authController from '../controllers/auth.controller.js'
 import { validateZod } from '../middleware/validateZod.middleware.js'
-import { authenticate } from '../middleware/auth.middleware.js'
-import { authRateLimit, credentialsRateLimit, loginHintRateLimit } from '../middleware/rateLimit.middleware.js'
+import { authenticate, authorize } from '../middleware/auth.middleware.js'
+import { mfaEnroll, mfaStatus, mfaVerify } from '../controllers/staffMfa.controller.js'
+import { authRateLimit, credentialsRateLimit, loginHintRateLimit, mfaRateLimit } from '../middleware/rateLimit.middleware.js'
 import {
   registerSchema,
   loginSchema,
@@ -21,6 +23,8 @@ import {
 import { updateProfileSchema } from '../validations/profileValidation.js'
 import { timeout } from '../middleware/timeout.middleware.js'
 
+const mfaVerifySchema = z.object({ code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code') })
+
 const auth = new Hono<AppEnv>()
 
 auth.post('/register', credentialsRateLimit, validateZod(registerSchema, 'body'), authController.register)
@@ -34,6 +38,9 @@ auth.post('/resend-verification', credentialsRateLimit, validateZod(resendVerifi
 auth.post('/forgot-password', credentialsRateLimit, validateZod(forgotPasswordSchema, 'body'), authController.forgotPassword)
 auth.post('/verify-email', credentialsRateLimit, validateZod(verifyEmailSchema, 'body'), authController.verifyEmail)
 auth.post('/reset-password', credentialsRateLimit, validateZod(resetPasswordSchema, 'body'), authController.resetPassword)
+auth.get('/mfa/status', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), mfaStatus)
+auth.post('/mfa/enroll', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), mfaRateLimit, mfaEnroll)
+auth.post('/mfa/verify', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), mfaRateLimit, validateZod(mfaVerifySchema, 'body'), mfaVerify)
 auth.get('/me', authenticate, authController.getMe)
 auth.patch('/me', authenticate, validateZod(updateMeSchema, 'body'), authController.updateMe)
 auth.patch('/me/profile', authenticate, validateZod(updateProfileSchema, 'body'), authController.updateProfile)

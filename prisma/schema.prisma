@@ -254,6 +254,8 @@ model Post {
   /** Reverse-geocoded label from composer (e.g. city, country). */
   locationLabel String?        @map("location_label") @db.VarChar(280)
   /** Set by an admin to show this post in the signed-out Explore feed. */
+  /** Set by staff: visible to the author only. */
+  hiddenAt   DateTime? @map("hidden_at")
   featuredAt DateTime?      @map("featured_at")
   createdAt  DateTime       @default(now()) @map("created_at")
   updatedAt  DateTime       @updatedAt @map("updated_at")
@@ -267,6 +269,7 @@ model Post {
   @@index([visibility, createdAt(sort: Desc), id])
   @@index([userId, visibility, createdAt(sort: Desc), id])
   @@index([featuredAt(sort: Desc)])
+  @@index([hiddenAt])
   @@map("posts")
 }
 

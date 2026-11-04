@@ -120,10 +120,11 @@ function buildFollowingFeedWhere(viewerUserId: string): Prisma.PostWhereInput {
 }
 
 async function canViewerAccessPostVisibility(
-  post: { userId: string; visibility: 'PUBLIC' | 'FRIENDS' | 'PRIVATE' },
+  post: { userId: string; visibility: 'PUBLIC' | 'FRIENDS' | 'PRIVATE'; hiddenAt: Date | null },
   viewerUserId: string,
 ): Promise<boolean> {
   if (post.userId === viewerUserId) return true
+  if (post.hiddenAt) return false
   if (post.visibility === 'PUBLIC') return true
   if (post.visibility === 'PRIVATE') return false
   const [viewerFollowsAuthor, authorFollowsViewer] = await Promise.all([
@@ -142,7 +143,7 @@ async function canViewerAccessPostVisibility(
 async function assertViewerCanAccessPost(postId: string, viewerUserId: string) {
   const post = await db.post.findUnique({
     where: { id: postId },
-    select: { id: true, userId: true, visibility: true },
+    select: { id: true, userId: true, visibility: true, hiddenAt: true },
   })
   if (!post) {
     throw new AppError('Post not found', 404, 'POST_NOT_FOUND_404')
@@ -158,8 +159,9 @@ function buildPostVisibilityWhere(viewerUserId: string): Prisma.PostWhereInput {
   return {
     OR: [
       { userId: viewerUserId },
-      { visibility: 'PUBLIC' },
+      { hiddenAt: null, visibility: 'PUBLIC' },
       {
+        hiddenAt: null,
         visibility: 'FRIENDS',
         user: {
           followers: { some: { followerId: viewerUserId } },
@@ -288,6 +290,7 @@ async function listExploreRoutePostsUncached(viewerUserId: string, page: number,
     INNER JOIN public.users u ON u.user_id = p.user_id
     ${likeJoin}
     WHERE p.visibility = 'PUBLIC'::"PostVisibility"
+      AND p.hidden_at IS NULL
       AND p.activity_id IS NOT NULL
       AND u.deleted_at IS NULL
       AND a.is_public = true
@@ -376,7 +379,7 @@ async function listPostsUncached(
           AND: [buildFollowingFeedWhere(viewerUserId), visibilityWhere, excludeOwnPrivateFromFeed],
         }
       : {
-          AND: [{ visibility: 'PUBLIC' }, excludeOwnPrivateFromFeed],
+          AND: [{ visibility: 'PUBLIC', hiddenAt: null }, excludeOwnPrivateFromFeed],
         }
 
   const trimmedCursor = query.cursor?.trim()
@@ -720,6 +723,9 @@ export async function getPost(
     throw new AppError('Post not found', 404, 'POST_NOT_FOUND_404')
   }
   const isOwner = row.userId === viewerUserId
+  if (row.hiddenAt && !isOwner) {
+    throw new AppError('Post not found', 404, 'POST_NOT_FOUND_404')
+  }
   const isPublic = row.visibility === 'PUBLIC'
   const isFriends = row.visibility === 'FRIENDS'
   if (!isOwner && !isPublic) {

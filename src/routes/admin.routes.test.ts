@@ -17,6 +17,12 @@ const listAdminActions = vi.fn()
 const findAuthUserByEmail = vi.fn()
 const dismissReports = vi.fn()
 const updateAdminUser = vi.fn()
+const editPost = vi.fn()
+const removePost = vi.fn()
+const createAccount = vi.fn()
+const setPostHidden = vi.fn()
+const listPostsForAdmin = vi.fn()
+const resetMfa = vi.fn()
 
 vi.mock('../redis/accessTokenBlacklist.js', () => ({ isAccessTokenBlacklisted: async () => false }))
 vi.mock('../redis/authTokenCache.js', () => ({
@@ -48,8 +54,19 @@ vi.mock('../services/adminTrainers.service.js', () => ({
   listTrainers: vi.fn(async () => ({ items: [], total: 0, page: 1, limit: 20 })),
   changeTrainerStatus: vi.fn(),
 }))
-vi.mock('../services/adminContent.service.js', () => ({}))
-vi.mock('../services/publicFeed.service.js', () => ({}))
+vi.mock('../services/adminContent.service.js', () => ({
+  editPost: (...a: unknown[]) => editPost(...a),
+  removePost: (...a: unknown[]) => removePost(...a),
+  createAccount: (...a: unknown[]) => createAccount(...a),
+  setPostHidden: (...a: unknown[]) => setPostHidden(...a),
+}))
+vi.mock('../services/publicFeed.service.js', () => ({
+  listPostsForAdmin: (...a: unknown[]) => listPostsForAdmin(...a),
+}))
+vi.mock('../services/auth/staffMfa.service.js', () => ({
+  accessTokenPassedMfa: () => true,
+  resetMfa: (...a: unknown[]) => resetMfa(...a),
+}))
 
 const { default: adminRoutes } = await import('./admin.routes.js')
 const { errorHandler } = await import('../middleware/errorHandler.middleware.js')
@@ -75,6 +92,12 @@ beforeEach(() => {
   withAccountDetails.mockImplementation(async (users: object[]) => users.map((u) => ({ ...u, email: 'runner@fitora.test' })))
   listAdminActions.mockResolvedValue({ items: [], total: 0, page: 1, limit: 50 })
   sendPasswordReset.mockResolvedValue({ userId: USER_ID, username: 'runner' })
+  editPost.mockResolvedValue({ id: 'p1' })
+  removePost.mockResolvedValue({ id: 'p1' })
+  setPostHidden.mockResolvedValue({ id: 'p1', hiddenAt: new Date() })
+  createAccount.mockResolvedValue({ userId: USER_ID, username: 'runner', type: 'ATHLETE', inviteSent: true })
+  listPostsForAdmin.mockResolvedValue({ items: [], total: 0, page: 1, limit: 20 })
+  resetMfa.mockResolvedValue({ removed: 1 })
 })
 
 describe('user emails', () => {
@@ -105,14 +128,32 @@ describe('user emails', () => {
 })
 
 describe('super-admin only routes', () => {
-  it.each([
+  it.each<[string, string, object?]>([
     ['/activity-log', 'GET'],
-    [`/users/${USER_ID}/password-reset`, 'POST'],
-  ])('%s refuses a plain admin', async (path, method) => {
-    const res = await call('ADMIN', path, { method })
+    [`/users/${USER_ID}/reset-mfa`, 'POST'],
+    ['/posts/p1', 'PATCH', { content: 'rewritten' }],
+    ['/posts/p1', 'DELETE'],
+    ['/users', 'POST', { email: 'a@fitora.test', username: 'someone', type: 'ATHLETE' }],
+    [`/users/${USER_ID}`, 'DELETE'],
+  ])('%s (%s) refuses a plain admin', async (path, method, body) => {
+    const res = await call('ADMIN', path, { method, ...(body ? { body: JSON.stringify(body) } : {}) })
     expect(res.status).toBe(403)
-    expect(sendPasswordReset).not.toHaveBeenCalled()
-    expect(listAdminActions).not.toHaveBeenCalled()
+    for (const fn of [listAdminActions, resetMfa, editPost, removePost, createAccount]) expect(fn).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['/posts/p1', 'PATCH', { content: 'rewritten' }, editPost],
+    ['/posts/p1', 'DELETE', undefined, removePost],
+    ['/users', 'POST', { email: 'a@fitora.test', username: 'someone', type: 'ATHLETE' }, createAccount],
+    [`/users/${USER_ID}/reset-mfa`, 'POST', undefined, resetMfa],
+  ])('%s (%s) works for a super admin', async (path, method, body, service) => {
+    await call('SUPER_ADMIN', path as string, { method: method as string, ...(body ? { body: JSON.stringify(body) } : {}) })
+    expect(service).toHaveBeenCalled()
+  })
+
+  it('a new account can no longer be given a password', async () => {
+    await call('SUPER_ADMIN', '/users', { method: 'POST', body: JSON.stringify({ email: 'a@fitora.test', username: 'someone', type: 'ADMIN', password: 'Str0ng!pass' }) })
+    expect(createAccount.mock.calls[0]![1]).not.toHaveProperty('password')
   })
 
   it('the activity log opens for a super admin', async () => {
@@ -129,6 +170,24 @@ describe('shared admin routes', () => {
   it.each(['ATHLETE', 'TRAINER'])('%s cannot', async (type) => {
     expect((await call(type, '/reports')).status).toBe(403)
     expect((await call(type, '/trainers')).status).toBe(403)
+  })
+})
+
+describe('what a team member can do', () => {
+  it('hides and unhides posts', async () => {
+    const res = await call('ADMIN', '/posts/p1/hidden', { method: 'PATCH', body: JSON.stringify({ hidden: true }) })
+    expect(res.status).toBe(200)
+    expect(recordAdminAction.mock.calls[0]![1]).toMatchObject({ action: 'POST_HIDDEN', targetId: 'p1' })
+  })
+
+  it('sends a reset for a member, and the service gets to check who the target is', async () => {
+    await call('ADMIN', `/users/${USER_ID}/password-reset`, { method: 'POST' })
+    expect(sendPasswordReset).toHaveBeenCalledWith('ADMIN', USER_ID)
+  })
+
+  it('the post list knows who is asking, so it can limit private posts', async () => {
+    await call('ADMIN', '/posts')
+    expect(listPostsForAdmin.mock.calls[0]![0]).toMatchObject({ actorType: 'ADMIN' })
   })
 })
 
