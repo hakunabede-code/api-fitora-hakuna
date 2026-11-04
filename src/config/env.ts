@@ -67,6 +67,8 @@ const envSchema = z.object({
   EMAIL_OTP_PEPPER: z.string().optional().default(''),
   EMAIL_OTP_TTL_SEC: z.coerce.number().int().positive().default(900),
   PASSWORD_RESET_TTL_SEC: z.coerce.number().int().positive().default(3600),
+  /** New-account invite link. Longer than a reset: nobody is waiting for an email they did not ask for. */
+  ACCOUNT_INVITE_TTL_SEC: z.coerce.number().int().positive().default(86400),
   REDIS_REFRESH_FP_TTL_SEC: z.coerce.number().int().positive().default(2_592_000),
   /** Cache window for Supabase signed URLs (keep below storage signed URL TTL). */
   REDIS_SIGNED_URL_CACHE_TTL_SEC: z.coerce.number().int().positive().default(3000),
@@ -112,6 +114,8 @@ const envSchema = z.object({
   OTEL_SERVICE_NAME: z.string().min(1).default('api-fitora'),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().optional().default(''),
   /** Log every SQL query to stdout (profiling / slow-query discovery). Avoid `true` in production under heavy load. */
+  /** Staff must pass 2FA before any admin route. Only turn off to recover from a Supabase MFA outage. */
+  REQUIRE_STAFF_MFA: z.preprocess((v) => v === undefined || v === 'true' || v === '1', z.boolean()),
   PRISMA_LOG_QUERIES: z.preprocess((v) => v === 'true' || v === '1', z.boolean()).default(false),
   /**
    * Feature flag — enable the (simulated) trainer payment endpoint.

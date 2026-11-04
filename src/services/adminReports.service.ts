@@ -2,18 +2,19 @@ import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import { batchResolvePostImageUrls } from './postImageUrl.service.js'
 
-/** Posts with at least one open report, most recently reported first. */
+/** Posts with at least one open report, most recently reported first. Hiding a post deals with its reports. */
 export async function listReportedPosts(query: { page: number; limit: number }) {
   const { page, limit } = query
   const [groups, total] = await Promise.all([
     db.postReport.groupBy({
       by: ['postId'],
+      where: { post: { hiddenAt: null } },
       _max: { createdAt: true },
       orderBy: { _max: { createdAt: 'desc' } },
       skip: (page - 1) * limit,
       take: limit,
     }),
-    db.post.count({ where: { reports: { some: {} } } }),
+    db.post.count({ where: { hiddenAt: null, reports: { some: {} } } }),
   ])
 
   const postIds = groups.map((g) => g.postId)

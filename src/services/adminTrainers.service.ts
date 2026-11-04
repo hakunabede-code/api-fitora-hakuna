@@ -1,9 +1,9 @@
-import type { TrainerStatus } from '@prisma/client'
+import type { TrainerStatus, UserType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import { invalidateProfileMeCache } from './auth/profile.service.js'
 
-export type TrainerAction = 'SUSPEND' | 'REJECT' | 'REINSTATE'
+export type TrainerAction = 'APPROVE' | 'SUSPEND' | 'REJECT' | 'REINSTATE'
 
 export async function listTrainers(query: { page: number; limit: number; status?: TrainerStatus; search?: string }) {
   const { page, limit, status, search } = query
@@ -59,8 +59,16 @@ export async function listTrainers(query: { page: number; limit: number; status?
  * both move together. A suspended or rejected trainer becomes a normal member
  * (their account and profile stay). Reinstating someone who never paid puts them
  * back to `PENDING`, so they finish the normal flow instead of skipping it.
+ *
+ * Approving is **super admin only**: trainers deal with members directly, so
+ * letting someone in is a bigger call than taking them out. It also sets `paidAt`,
+ * because that is what makes a trainer active across the API and the app today.
+ * While there is no payment gateway it means "activated", not "money received".
  */
-export async function changeTrainerStatus(userId: string, action: TrainerAction, reason?: string) {
+export async function changeTrainerStatus(actorType: UserType, userId: string, action: TrainerAction, reason?: string) {
+  if (action === 'APPROVE' && actorType !== 'SUPER_ADMIN') {
+    throw new AppError('Only a super admin can approve trainers', 403, 'FORBIDDEN_403')
+  }
   const profile = await db.trainerProfile.findUnique({
     where: { userId },
     select: { status: true, paidAt: true, user: { select: { username: true } } },
@@ -68,6 +76,7 @@ export async function changeTrainerStatus(userId: string, action: TrainerAction,
   if (!profile) throw new AppError('Trainer not found', 404, 'TRAINER_PROFILE_NOT_FOUND_404')
 
   const allowedFrom: Record<TrainerAction, TrainerStatus[]> = {
+    APPROVE: ['PENDING'],
     SUSPEND: ['APPROVED'],
     REJECT: ['PENDING'],
     REINSTATE: ['SUSPENDED', 'REJECTED'],
@@ -78,7 +87,9 @@ export async function changeTrainerStatus(userId: string, action: TrainerAction,
 
   const now = new Date()
   const data =
-    action === 'SUSPEND'
+    action === 'APPROVE'
+      ? { status: 'APPROVED' as const, approvedAt: now, paidAt: profile.paidAt ?? now }
+      : action === 'SUSPEND'
       ? { status: 'SUSPENDED' as const }
       : action === 'REJECT'
         ? { status: 'REJECTED' as const, rejectedAt: now, rejectedReason: reason ?? null }

@@ -22,7 +22,7 @@ export const adminTrainersQuerySchema = z.object({
 })
 
 export const adminTrainerStatusBodySchema = z.object({
-  action: z.enum(['SUSPEND', 'REJECT', 'REINSTATE']),
+  action: z.enum(['APPROVE', 'SUSPEND', 'REJECT', 'REINSTATE']),
   reason: z.string().trim().max(500).optional(),
 })
 
@@ -50,6 +50,10 @@ export const adminPostsQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(50).optional().default(20),
   search: z.string().trim().max(100).optional(),
   visibility: z.enum(['PUBLIC', 'FRIENDS', 'PRIVATE']).optional(),
+  hidden: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
   featured: z
     .enum(['true', 'false'])
     .optional()
@@ -58,6 +62,10 @@ export const adminPostsQuerySchema = z.object({
 
 export const adminPostIdParamsSchema = z.object({
   postId: z.string().trim().min(1).max(40),
+})
+
+export const adminPostHiddenBodySchema = z.object({
+  hidden: z.boolean(),
 })
 
 export const adminPostFeaturedBodySchema = z.object({
@@ -73,17 +81,9 @@ export const adminEditPostBodySchema = z
     message: 'Nothing to update',
   })
 
-/** Same password rules as self-registration. */
 export const adminCreateAccountBodySchema = z.object({
   email: z.string().trim().toLowerCase().email('Invalid email format'),
   username: usernameFieldSchema,
   name: z.string().trim().max(200).optional(),
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters')
-    .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
-    .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
-    .regex(/[0-9]/, 'Password must contain at least one digit')
-    .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character'),
   type: z.enum(['ATHLETE', 'ADMIN']),
 })

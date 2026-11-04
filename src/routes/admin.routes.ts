@@ -15,6 +15,8 @@ import {
   listAdminUsers,
   patchAdminPost,
   patchAdminPostFeatured,
+  patchAdminPostHidden,
+  resetAdminUserMfa,
   patchAdminTrainerStatus,
   patchAdminUser,
   sendAdminPasswordReset,
@@ -24,6 +26,7 @@ import {
   adminCreateAccountBodySchema,
   adminEditPostBodySchema,
   adminPostFeaturedBodySchema,
+  adminPostHiddenBodySchema,
   adminPostIdParamsSchema,
   adminPostsQuerySchema,
   adminReportsQuerySchema,
@@ -51,19 +54,31 @@ admin.patch(
 admin.get('/activity-log', authorize('SUPER_ADMIN'), validateZod(adminActivityLogQuerySchema, 'query'), listAdminActivityLog)
 admin.post(
   '/users/:userId/password-reset',
-  authorize('SUPER_ADMIN'),
   validateZod(adminUserIdParamsSchema, 'params'),
   sendAdminPasswordReset,
+)
+admin.post(
+  '/users/:userId/reset-mfa',
+  authorize('SUPER_ADMIN'),
+  validateZod(adminUserIdParamsSchema, 'params'),
+  resetAdminUserMfa,
+)
+admin.patch(
+  '/posts/:postId/hidden',
+  validateZod(adminPostIdParamsSchema, 'params'),
+  validateZod(adminPostHiddenBodySchema, 'body'),
+  patchAdminPostHidden,
 )
 admin.get('/posts', validateZod(adminPostsQuerySchema, 'query'), listAdminPosts)
 admin.patch(
   '/posts/:postId',
+  authorize('SUPER_ADMIN'),
   validateZod(adminPostIdParamsSchema, 'params'),
   validateZod(adminEditPostBodySchema, 'body'),
   patchAdminPost,
 )
-admin.delete('/posts/:postId', validateZod(adminPostIdParamsSchema, 'params'), deleteAdminPost)
-admin.post('/users', validateZod(adminCreateAccountBodySchema, 'body'), createAdminAccount)
+admin.delete('/posts/:postId', authorize('SUPER_ADMIN'), validateZod(adminPostIdParamsSchema, 'params'), deleteAdminPost)
+admin.post('/users', authorize('SUPER_ADMIN'), validateZod(adminCreateAccountBodySchema, 'body'), createAdminAccount)
 admin.patch(
   '/posts/:postId/featured',
   validateZod(adminPostIdParamsSchema, 'params'),

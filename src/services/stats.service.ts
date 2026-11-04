@@ -17,7 +17,7 @@ async function getDashboardStatsUncached() {
   const [totalAthletes, totalTrainers, openReports, totalAdmins, totalActivities, totalPosts, activeUsers] = await Promise.all([
     userRepository.count({ where: { type: 'ATHLETE', deletedAt: null } }),
     userRepository.count({ where: { type: 'TRAINER', deletedAt: null } }),
-    db.post.count({ where: { reports: { some: {} } } }),
+    db.post.count({ where: { hiddenAt: null, reports: { some: {} } } }),
     userRepository.count({
       where: { type: { in: ['ADMIN', 'SUPER_ADMIN'] }, deletedAt: null },
     }),

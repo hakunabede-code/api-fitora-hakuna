@@ -14,6 +14,7 @@ import {
   storePasswordResetToken,
 } from '../../redis/passwordResetToken.js'
 import { findAuthUserByEmail } from './authUserLookup.js'
+import { sendAccountInviteEmail } from '../email/accountInvite.email.js'
 import { sendPasswordResetLinkEmail } from '../email/passwordReset.email.js'
 import { userRepository } from '../../repositories/user.repository.js'
 import { describeUserAgent } from '../../helpers/clientDevice.js'
@@ -110,6 +111,23 @@ export const forgotPassword = async (
   }
 
   await forgotPasswordViaSupabase(emailNorm, opts)
+}
+
+/**
+ * Welcome email for an account staff created, with a link to choose a password.
+ * Awaited, unlike a forgotten-password email, so the admin can be told if it failed.
+ * No request origin: the link goes to the member app, not the admin site.
+ */
+export async function sendAccountInvite(email: string, userId: string, recipientName: string | null): Promise<void> {
+  const emailNorm = email.trim().toLowerCase()
+  if (resend && env.FROM_EMAIL?.trim()) {
+    const raw = generatePasswordResetRawToken()
+    await storePasswordResetToken(raw, userId, env.ACCOUNT_INVITE_TTL_SEC)
+    const inviteUrl = `${resolvePublicWebBaseForEmailLinks()}/reset-password?token=${raw}`
+    const sent = await sendAccountInviteEmail({ to: email, recipientName, inviteUrl, teamName: env.EMAIL_SECURITY_TEAM_NAME })
+    if (sent) return
+  }
+  await forgotPasswordViaSupabase(emailNorm)
 }
 
 export const resetPasswordWithToken = async (token: string, newPassword: string) => {

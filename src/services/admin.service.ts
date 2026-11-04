@@ -77,8 +77,10 @@ export async function updateAdminUser(
     throw new AppError('Only super admins can change user roles', 403, 'FORBIDDEN_403')
   }
 
-  if (body.type === 'SUPER_ADMIN' && actorType !== 'SUPER_ADMIN') {
-    throw new AppError('Only super admins can assign super admin', 403, 'FORBIDDEN_403')
+  // Never through this API, even for a super admin: a stolen session must not be
+  // able to mint a second one. If it is ever needed, it is done in Supabase directly.
+  if (body.type === 'SUPER_ADMIN' && target.type !== 'SUPER_ADMIN') {
+    throw new AppError('Super admin cannot be granted from here', 403, 'FORBIDDEN_403')
   }
 
   if (target.type === 'SUPER_ADMIN' && body.type !== undefined && body.type !== 'SUPER_ADMIN') {
@@ -102,11 +104,9 @@ export async function updateAdminUser(
     throw new AppError('You cannot remove your own admin access', 403, 'FORBIDDEN_403')
   }
 
-  if (
-    actorType === 'ADMIN' &&
-    target.type === 'SUPER_ADMIN'
-  ) {
-    throw new AppError('You cannot modify a super admin', 403, 'FORBIDDEN_403')
+  // Team members moderate members, not each other.
+  if (actorType === 'ADMIN' && ADMIN_ROLES.includes(target.type)) {
+    throw new AppError('Only a super admin can change staff accounts', 403, 'FORBIDDEN_403')
   }
 
   return userRepository.update({
