@@ -14,8 +14,11 @@ export function generatePasswordResetRawToken(): string {
   return crypto.randomBytes(32).toString('hex')
 }
 
-export async function storePasswordResetToken(rawToken: string, userId: string): Promise<void> {
-  const ttl = env.PASSWORD_RESET_TTL_SEC
+export async function storePasswordResetToken(
+  rawToken: string,
+  userId: string,
+  ttl: number = env.PASSWORD_RESET_TTL_SEC,
+): Promise<void> {
   try {
     await redis.set(keyForRawToken(rawToken), userId, { ex: ttl })
   } catch (e) {

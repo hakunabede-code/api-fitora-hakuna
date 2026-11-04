@@ -179,7 +179,7 @@ export const listAdminTrainers = async (c: Context<AppEnv>): Promise<Response> =
 export const patchAdminTrainerStatus = async (c: Context<AppEnv>): Promise<Response> => {
   const { userId } = c.get('validatedParams') as { userId: string }
   const { action, reason } = c.get('validatedBody') as { action: adminTrainersService.TrainerAction; reason?: string }
-  const updated = await adminTrainersService.changeTrainerStatus(userId, action, reason)
+  const updated = await adminTrainersService.changeTrainerStatus(c.get('user')!.type, userId, action, reason)
   await audit(c, `TRAINER_${action}`, 'TRAINER', userId, `${action.charAt(0)}${action.slice(1).toLowerCase()} trainer @${updated.username}: now ${updated.status}`)
   return response(c, 200, 'Trainer updated', updated)
 }

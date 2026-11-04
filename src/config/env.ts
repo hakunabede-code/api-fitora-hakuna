@@ -67,6 +67,8 @@ const envSchema = z.object({
   EMAIL_OTP_PEPPER: z.string().optional().default(''),
   EMAIL_OTP_TTL_SEC: z.coerce.number().int().positive().default(900),
   PASSWORD_RESET_TTL_SEC: z.coerce.number().int().positive().default(3600),
+  /** New-account invite link. Longer than a reset: nobody is waiting for an email they did not ask for. */
+  ACCOUNT_INVITE_TTL_SEC: z.coerce.number().int().positive().default(86400),
   REDIS_REFRESH_FP_TTL_SEC: z.coerce.number().int().positive().default(2_592_000),
   /** Cache window for Supabase signed URLs (keep below storage signed URL TTL). */
   REDIS_SIGNED_URL_CACHE_TTL_SEC: z.coerce.number().int().positive().default(3000),

@@ -157,7 +157,7 @@ describe('changeTrainerStatus', () => {
 
   it('suspending removes the trainer role, so they leave the directory', async () => {
     m.profileFindUnique.mockResolvedValue(profile('APPROVED'))
-    const out = await changeTrainerStatus('u1', 'SUSPEND')
+    const out = await changeTrainerStatus('SUPER_ADMIN', 'u1', 'SUSPEND')
     expect(out.status).toBe('SUSPENDED')
     expect(m.dbUserUpdateMany).toHaveBeenCalledWith({ where: { userId: 'u1', type: 'TRAINER' }, data: { type: 'ATHLETE' } })
     expect(m.invalidateProfile).toHaveBeenCalledWith('u1')
@@ -165,25 +165,55 @@ describe('changeTrainerStatus', () => {
 
   it('reinstating someone who paid makes them a trainer again', async () => {
     m.profileFindUnique.mockResolvedValue(profile('SUSPENDED'))
-    const out = await changeTrainerStatus('u1', 'REINSTATE')
+    const out = await changeTrainerStatus('SUPER_ADMIN', 'u1', 'REINSTATE')
     expect(out.status).toBe('APPROVED')
     expect(m.dbUserUpdateMany).toHaveBeenCalledWith({ where: { userId: 'u1', type: 'ATHLETE' }, data: { type: 'TRAINER' } })
   })
 
   it('reinstating someone who never paid only reopens their application', async () => {
     m.profileFindUnique.mockResolvedValue(profile('REJECTED', null))
-    const out = await changeTrainerStatus('u1', 'REINSTATE')
+    const out = await changeTrainerStatus('SUPER_ADMIN', 'u1', 'REINSTATE')
     expect(out.status).toBe('PENDING')
     expect(m.dbUserUpdateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: { type: 'TRAINER' } }))
   })
 
+  it('a super admin can approve a pending trainer with no payment gateway', async () => {
+    m.profileFindUnique.mockResolvedValue(profile('PENDING', null))
+    const out = await changeTrainerStatus('SUPER_ADMIN', 'u1', 'APPROVE')
+    expect(out.status).toBe('APPROVED')
+    const data = m.profileUpdate.mock.calls[0]![0].data
+    expect(data.paidAt).toBeInstanceOf(Date)
+    expect(data.approvedAt).toBeInstanceOf(Date)
+    expect(m.dbUserUpdateMany).toHaveBeenCalledWith({ where: { userId: 'u1', type: 'ATHLETE' }, data: { type: 'TRAINER' } })
+  })
+
+  it('approving keeps a real payment date if there is one', async () => {
+    const paidAt = new Date('2026-01-01')
+    m.profileFindUnique.mockResolvedValue(profile('PENDING', paidAt))
+    await changeTrainerStatus('SUPER_ADMIN', 'u1', 'APPROVE')
+    expect(m.profileUpdate.mock.calls[0]![0].data.paidAt).toBe(paidAt)
+  })
+
+  it('a team member cannot approve, even past the screen', async () => {
+    m.profileFindUnique.mockResolvedValue(profile('PENDING', null))
+    await expect(changeTrainerStatus('ADMIN', 'u1', 'APPROVE')).rejects.toMatchObject({ statusCode: 403 })
+    expect(m.transaction).not.toHaveBeenCalled()
+  })
+
+  it('a team member can still suspend and reject', async () => {
+    m.profileFindUnique.mockResolvedValue(profile('APPROVED'))
+    await expect(changeTrainerStatus('ADMIN', 'u1', 'SUSPEND')).resolves.toMatchObject({ status: 'SUSPENDED' })
+  })
+
   it.each([
+    ['APPROVE', 'APPROVED'],
+    ['APPROVE', 'SUSPENDED'],
     ['SUSPEND', 'PENDING'],
     ['REJECT', 'APPROVED'],
     ['REINSTATE', 'APPROVED'],
   ] as const)('refuses to %s someone who is %s', async (action, status) => {
     m.profileFindUnique.mockResolvedValue(profile(status))
-    await expect(changeTrainerStatus('u1', action)).rejects.toMatchObject({ errorCode: 'TRAINER_STATUS_CONFLICT_409' })
+    await expect(changeTrainerStatus('SUPER_ADMIN', 'u1', action)).rejects.toMatchObject({ errorCode: 'TRAINER_STATUS_CONFLICT_409' })
     expect(m.transaction).not.toHaveBeenCalled()
   })
 })

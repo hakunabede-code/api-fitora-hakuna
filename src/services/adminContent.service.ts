@@ -4,7 +4,7 @@ import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import logger from '../config/logger.js'
 import { supabaseAdmin } from '../config/supabase.js'
-import { forgotPassword } from './auth/passwordReset.service.js'
+import { sendAccountInvite } from './auth/passwordReset.service.js'
 import { invalidateFeedCachesForPostEngagement } from './cacheInvalidation.service.js'
 import * as postsService from './posts.service.js'
 import { invalidatePublicFeed } from './publicFeed.service.js'
@@ -132,7 +132,7 @@ export async function createAccount(
       select: { userId: true, username: true, name: true, type: true, status: true, createdAt: true, updatedAt: true },
     })
     logger.info({ actor: actor.userId, created: row.userId, type: row.type }, 'admin created account')
-    const inviteSent = await forgotPassword(body.email).then(
+    const inviteSent = await sendAccountInvite(body.email, row.userId, row.name).then(
       () => true,
       (err: unknown) => {
         logger.error({ err, created: row.userId }, 'account invite email failed')

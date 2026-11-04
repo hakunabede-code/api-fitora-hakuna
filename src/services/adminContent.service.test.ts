@@ -16,7 +16,7 @@ const deleteUser = vi.fn()
 const updatePost = vi.fn()
 const deletePost = vi.fn()
 const invalidatePublicFeed = vi.fn()
-const forgotPassword = vi.fn()
+const sendAccountInvite = vi.fn()
 const postFindUnique = vi.fn()
 const invalidateFeed = vi.fn()
 
@@ -31,7 +31,7 @@ vi.mock('../config/supabase.js', () => ({
     auth: { admin: { createUser: (...a: unknown[]) => createUser(...a), deleteUser: (...a: unknown[]) => deleteUser(...a) } },
   },
 }))
-vi.mock('./auth/passwordReset.service.js', () => ({ forgotPassword: (...a: unknown[]) => forgotPassword(...a) }))
+vi.mock('./auth/passwordReset.service.js', () => ({ sendAccountInvite: (...a: unknown[]) => sendAccountInvite(...a) }))
 vi.mock('./cacheInvalidation.service.js', () => ({ invalidateFeedCachesForPostEngagement: (...a: unknown[]) => invalidateFeed(...a) }))
 vi.mock('./posts.service.js', () => ({
   updatePost: (...a: unknown[]) => updatePost(...a),
@@ -55,8 +55,8 @@ beforeEach(() => {
   userCreate.mockImplementation(({ data }) => Promise.resolve({ ...data, createdAt: new Date(), updatedAt: new Date() }))
   updatePost.mockResolvedValue({ id: 'p1', content: 'x', visibility: 'PRIVATE' })
   invalidatePublicFeed.mockResolvedValue(undefined)
-  forgotPassword.mockReset()
-  forgotPassword.mockResolvedValue(undefined)
+  sendAccountInvite.mockReset()
+  sendAccountInvite.mockResolvedValue(undefined)
   postFindUnique.mockReset()
   invalidateFeed.mockReset()
 })
@@ -65,7 +65,7 @@ describe('createAccount', () => {
   it('lets a super admin create a confirmed admin account and emails them the link', async () => {
     const out = await createAccount(SUPER, NEW)
     expect(createUser).toHaveBeenCalledWith(expect.objectContaining({ email: NEW.email, email_confirm: true }))
-    expect(forgotPassword).toHaveBeenCalledWith(NEW.email)
+    expect(sendAccountInvite).toHaveBeenCalledWith(NEW.email, 'auth-1', null)
     expect(out.inviteSent).toBe(true)
     expect(userCreate.mock.calls[0]![0].data).toMatchObject({ userId: 'auth-1', username: 'new_admin', type: 'ADMIN' })
     expect(out.type).toBe('ADMIN')
@@ -87,7 +87,7 @@ describe('createAccount', () => {
   })
 
   it('keeps the account if the email fails, and says so', async () => {
-    forgotPassword.mockRejectedValue(new Error('smtp down'))
+    sendAccountInvite.mockRejectedValue(new Error('smtp down'))
     const out = await createAccount(SUPER, NEW)
     expect(out.inviteSent).toBe(false)
     expect(deleteUser).not.toHaveBeenCalled()

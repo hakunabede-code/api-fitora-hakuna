@@ -22,7 +22,7 @@ export const adminTrainersQuerySchema = z.object({
 })
 
 export const adminTrainerStatusBodySchema = z.object({
-  action: z.enum(['SUSPEND', 'REJECT', 'REINSTATE']),
+  action: z.enum(['APPROVE', 'SUSPEND', 'REJECT', 'REINSTATE']),
   reason: z.string().trim().max(500).optional(),
 })
 
