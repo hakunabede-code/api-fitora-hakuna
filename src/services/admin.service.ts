@@ -15,8 +15,10 @@ export async function listAdminUsers(query: {
   search?: string
   type?: UserType
   status?: UserStatus
+  /** Set when a super admin searched for an exact email that belongs to this user. */
+  emailMatchUserId?: string
 }) {
-  const { page, limit, search, type, status } = query
+  const { page, limit, search, type, status, emailMatchUserId } = query
   const skip = (page - 1) * limit
 
   const where = {
@@ -28,6 +30,7 @@ export async function listAdminUsers(query: {
           OR: [
             { username: { contains: search, mode: 'insensitive' as const } },
             { name: { contains: search, mode: 'insensitive' as const } },
+            ...(emailMatchUserId ? [{ userId: emailMatchUserId }] : []),
           ],
         }
       : {}),
@@ -76,6 +79,15 @@ export async function updateAdminUser(
 
   if (body.type === 'SUPER_ADMIN' && actorType !== 'SUPER_ADMIN') {
     throw new AppError('Only super admins can assign super admin', 403, 'FORBIDDEN_403')
+  }
+
+  if (target.type === 'SUPER_ADMIN' && body.type !== undefined && body.type !== 'SUPER_ADMIN') {
+    const others = await userRepository.count({
+      where: { type: 'SUPER_ADMIN', deletedAt: null, userId: { not: targetUserId } },
+    })
+    if (others === 0) {
+      throw new AppError('Promote another super admin first: this is the last one', 409, 'LAST_SUPER_ADMIN_409')
+    }
   }
 
   if (targetUserId === actorUserId && body.status === 'SUSPENDED') {

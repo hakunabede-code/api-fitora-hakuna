@@ -6,19 +6,29 @@ import {
   deleteAdminUser,
   createAdminAccount,
   deleteAdminPost,
+  dismissAdminReports,
   getAdminDashboard,
+  listAdminActivityLog,
   listAdminPosts,
+  listAdminReports,
+  listAdminTrainers,
   listAdminUsers,
   patchAdminPost,
   patchAdminPostFeatured,
+  patchAdminTrainerStatus,
   patchAdminUser,
+  sendAdminPasswordReset,
 } from '../controllers/admin.controller.js'
 import {
+  adminActivityLogQuerySchema,
   adminCreateAccountBodySchema,
   adminEditPostBodySchema,
   adminPostFeaturedBodySchema,
   adminPostIdParamsSchema,
   adminPostsQuerySchema,
+  adminReportsQuerySchema,
+  adminTrainersQuerySchema,
+  adminTrainerStatusBodySchema,
   adminUpdateUserBodySchema,
   adminUserIdParamsSchema,
   adminUsersQuerySchema,
@@ -29,6 +39,22 @@ const admin = new Hono<AppEnv>()
 admin.use('*', authenticate, requireVerifiedEmail, authorize('ADMIN', 'SUPER_ADMIN'))
 
 admin.get('/dashboard', getAdminDashboard)
+admin.get('/reports', validateZod(adminReportsQuerySchema, 'query'), listAdminReports)
+admin.delete('/posts/:postId/reports', validateZod(adminPostIdParamsSchema, 'params'), dismissAdminReports)
+admin.get('/trainers', validateZod(adminTrainersQuerySchema, 'query'), listAdminTrainers)
+admin.patch(
+  '/trainers/:userId/status',
+  validateZod(adminUserIdParamsSchema, 'params'),
+  validateZod(adminTrainerStatusBodySchema, 'body'),
+  patchAdminTrainerStatus,
+)
+admin.get('/activity-log', authorize('SUPER_ADMIN'), validateZod(adminActivityLogQuerySchema, 'query'), listAdminActivityLog)
+admin.post(
+  '/users/:userId/password-reset',
+  authorize('SUPER_ADMIN'),
+  validateZod(adminUserIdParamsSchema, 'params'),
+  sendAdminPasswordReset,
+)
 admin.get('/posts', validateZod(adminPostsQuerySchema, 'query'), listAdminPosts)
 admin.patch(
   '/posts/:postId',

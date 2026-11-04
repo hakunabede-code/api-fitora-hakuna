@@ -9,6 +9,29 @@ export const adminUsersQuerySchema = z.object({
   status: z.enum(['ACTIVE', 'INACTIVE', 'SUSPENDED']).optional(),
 })
 
+export const adminReportsQuerySchema = z.object({
+  page: z.coerce.number().int().positive().optional().default(1),
+  limit: z.coerce.number().int().positive().max(50).optional().default(20),
+})
+
+export const adminTrainersQuerySchema = z.object({
+  page: z.coerce.number().int().positive().optional().default(1),
+  limit: z.coerce.number().int().positive().max(50).optional().default(20),
+  search: z.string().trim().max(100).optional(),
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED']).optional(),
+})
+
+export const adminTrainerStatusBodySchema = z.object({
+  action: z.enum(['SUSPEND', 'REJECT', 'REINSTATE']),
+  reason: z.string().trim().max(500).optional(),
+})
+
+export const adminActivityLogQuerySchema = z.object({
+  page: z.coerce.number().int().positive().optional().default(1),
+  limit: z.coerce.number().int().positive().max(100).optional().default(50),
+  targetType: z.enum(['USER', 'POST', 'TRAINER']).optional(),
+})
+
 export const adminUserIdParamsSchema = z.object({
   userId: z.string().uuid(),
 })

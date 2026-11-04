@@ -325,6 +325,22 @@ model PostSave {
   @@map("post_reposts")
 }
 
+/// Who did what in the backoffice. No relation to User: history outlives accounts.
+model AdminAuditLog {
+  id            String   @id @default(cuid()) @map("id")
+  actorUserId   String   @map("actor_user_id") @db.Uuid
+  actorUsername String?  @map("actor_username") @db.VarChar(255)
+  action        String   @map("action") @db.VarChar(64)
+  targetType    String   @map("target_type") @db.VarChar(32)
+  targetId      String?  @map("target_id") @db.VarChar(64)
+  summary       String   @map("summary") @db.VarChar(500)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt(sort: Desc)])
+  @@index([targetType, createdAt(sort: Desc)])
+  @@map("admin_audit_log")
+}
+
 enum PostVisibility {
   PUBLIC
   FRIENDS
