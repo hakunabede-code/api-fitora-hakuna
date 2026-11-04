@@ -7,6 +7,13 @@ import { ensureDbUser } from '../services/auth/bootstrap.js'
 import { deriveUsernameFromIdentity } from '../services/auth/username.js'
 import type { AppEnv } from '../types/context.js'
 
+/**
+ * Everything an admin account may reach; the rest of the API is the member app.
+ * Default-deny, so a new app route is closed to admins without anyone remembering
+ * to do it. Staff who want to use the app do so with a normal, personal account.
+ */
+const ADMIN_ACCOUNT_PATHS = /^\/api\/v1\/(admin|auth|stats|enums)(\/|$)/
+
 export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
   const header = c.req.header('Authorization')
   if (!header?.startsWith('Bearer ')) {
@@ -39,6 +46,10 @@ export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
 
   if (dbUser.status !== 'ACTIVE') {
     throw new AppError('Account is not active', 403, 'ACCOUNT_INACTIVE_403')
+  }
+
+  if ((dbUser.type === 'ADMIN' || dbUser.type === 'SUPER_ADMIN') && !ADMIN_ACCOUNT_PATHS.test(c.req.path)) {
+    throw new AppError('Admin accounts cannot use the Fitora app. Please use the admin site.', 403, 'ADMIN_ACCOUNT_APP_FORBIDDEN_403')
   }
 
   const fullName = dbUser.name ?? null
