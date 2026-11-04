@@ -69,15 +69,17 @@ export async function enrollMfa(userId: string, accessToken: string) {
   // A setup someone walked away from, otherwise it blocks starting again.
   await Promise.all(factors.map((f) => supabaseAdmin.auth.admin.mfa.deleteFactor({ id: f.id, userId })))
 
-  const result = await callSupabaseAuth<{ id: string; totp: { qr_code: string; secret: string } }>('/factors', accessToken, {
+  const result = await callSupabaseAuth<{ id: string; totp: { qr_code: string; secret: string; uri: string } }>('/factors', accessToken, {
     factor_type: 'totp',
     friendly_name: 'Fitora admin',
   })
   if (!result.ok) throw new AppError('Could not start 2FA setup', 502, 'MFA_UNAVAILABLE_502')
-  const { qr_code: qr, secret } = result.data.totp
+  const { qr_code: qr, secret, uri } = result.data.totp
   return {
     qrCode: qr.startsWith('data:') ? qr : `data:image/svg+xml;utf8,${encodeURIComponent(qr)}`,
     secret,
+    /** Opens the authenticator directly: a phone cannot scan its own screen. */
+    uri,
   }
 }
 

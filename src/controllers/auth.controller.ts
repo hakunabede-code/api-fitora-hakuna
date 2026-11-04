@@ -18,7 +18,13 @@ export const login = async (c: Context<AppEnv>): Promise<Response> => {
   const data = c.get('validatedBody') as { email: string; password: string }
   const result = await authService.login(data)
   setRefreshCookie(c, result.refreshToken)
-  return response(c, 200, 'Login successful', { accessToken: result.accessToken, user: result.user })
+  // Also in the body: phones commonly block this cookie, because the site and the
+  // API are on different domains. `/auth/refresh` accepts the token either way.
+  return response(c, 200, 'Login successful', {
+    accessToken: result.accessToken,
+    refreshToken: result.refreshToken,
+    user: result.user,
+  })
 }
 
 export const oauthSession = async (c: Context<AppEnv>): Promise<Response> => {
