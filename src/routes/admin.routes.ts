@@ -7,10 +7,12 @@ import {
   createAdminAccount,
   deleteAdminPost,
   dismissAdminReports,
+  dismissAdminUserReports,
   getAdminDashboard,
   listAdminActivityLog,
   listAdminPosts,
   listAdminReports,
+  listAdminUserReports,
   listAdminTrainers,
   listAdminUsers,
   patchAdminPost,
@@ -44,6 +46,8 @@ admin.use('*', authenticate, requireVerifiedEmail, authorize('ADMIN', 'SUPER_ADM
 admin.get('/dashboard', getAdminDashboard)
 admin.get('/reports', validateZod(adminReportsQuerySchema, 'query'), listAdminReports)
 admin.delete('/posts/:postId/reports', validateZod(adminPostIdParamsSchema, 'params'), dismissAdminReports)
+admin.get('/reports/users', validateZod(adminReportsQuerySchema, 'query'), listAdminUserReports)
+admin.delete('/users/:userId/reports', validateZod(adminUserIdParamsSchema, 'params'), dismissAdminUserReports)
 admin.get('/trainers', validateZod(adminTrainersQuerySchema, 'query'), listAdminTrainers)
 admin.patch(
   '/trainers/:userId/status',

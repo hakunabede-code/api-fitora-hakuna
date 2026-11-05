@@ -169,6 +169,20 @@ export const dismissAdminReports = async (c: Context<AppEnv>): Promise<Response>
   return response(c, 200, 'Reports dismissed', result)
 }
 
+export const listAdminUserReports = async (c: Context<AppEnv>): Promise<Response> => {
+  const q = c.get('validatedQuery') as { page: number; limit: number }
+  const { items, total, page, limit } = await adminReportsService.listReportedUsers(q)
+  const { meta, links } = buildPagination(c, page, limit, total)
+  return response(c, 200, 'Profile reports retrieved successfully', items, null, [], meta, links)
+}
+
+export const dismissAdminUserReports = async (c: Context<AppEnv>): Promise<Response> => {
+  const { userId } = c.get('validatedParams') as { userId: string }
+  const result = await adminReportsService.dismissUserReports(userId)
+  await audit(c, 'USER_REPORTS_DISMISSED', 'USER', userId, `Dismissed ${result.dismissed} report(s) on @${result.username ?? 'unknown'}`)
+  return response(c, 200, 'Reports dismissed', { userId: result.userId, dismissed: result.dismissed })
+}
+
 export const listAdminTrainers = async (c: Context<AppEnv>): Promise<Response> => {
   const q = c.get('validatedQuery') as Parameters<typeof adminTrainersService.listTrainers>[0]
   const { items, total, page, limit } = await adminTrainersService.listTrainers(q)

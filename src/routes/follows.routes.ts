@@ -11,6 +11,7 @@ import {
   followListQuerySchema,
   publicProfileParamsSchema,
   followStatusParamsSchema,
+  reportUserBodySchema,
 } from '../validations/follows.validation.js'
 
 const follows = new Hono<AppEnv>()
@@ -73,6 +74,12 @@ follows.get(
 )
 follows.post('/:targetUserId', validateZod(followTargetParamsSchema, 'params'), ctrl.followUser)
 follows.delete('/:targetUserId', validateZod(followTargetParamsSchema, 'params'), ctrl.unfollowUser)
+follows.post(
+  '/:targetUserId/report',
+  validateZod(followTargetParamsSchema, 'params'),
+  validateZod(reportUserBodySchema, 'body'),
+  ctrl.reportUser,
+)
 follows.get(
   '/is-following/:userId',
   validateZod(followStatusParamsSchema, 'params'),

@@ -5,6 +5,7 @@ import { buildPagination } from '../helpers/pagination.js'
 import * as followsService from '../services/follows.service.js'
 import * as profileShellService from '../services/profile-shell.service.js'
 import * as messagesService from '../services/messages.service.js'
+import * as userReportsService from '../services/userReports.service.js'
 import { setCacheHeader } from '../helpers/cacheHeader.js'
 
 export const followUser = async (c: Context<AppEnv>): Promise<Response> => {
@@ -19,6 +20,16 @@ export const followUser = async (c: Context<AppEnv>): Promise<Response> => {
   }
   const message =
     result.status === 'already' ? 'You are already following this user.' : 'Now following this user.'
+  return response(c, 200, message, result)
+}
+
+export const reportUser = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { targetUserId } = c.get('validatedParams') as { targetUserId: string }
+  const body = c.get('validatedBody') as { category: string; details?: string | null }
+  const result = await userReportsService.reportUser(targetUserId, user.userId, body)
+  const message =
+    result.status === 'duplicate' ? 'You already reported this profile.' : 'Thanks — we received your report.'
   return response(c, 200, message, result)
 }
 
