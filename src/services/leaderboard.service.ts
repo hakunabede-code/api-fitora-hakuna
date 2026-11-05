@@ -93,6 +93,7 @@ function scoreSql(metric: LeaderboardMetric) {
     : Prisma.sql`COALESCE(a.total_km, 0)`
 }
 
+/** The board is public, so it only counts activities their owner made public. */
 async function queryLeaderboardTop(
   metric: LeaderboardMetric,
   limit: number,
@@ -108,7 +109,8 @@ async function queryLeaderboardTop(
         SUM(act.calories)::double precision AS total_cal,
         COUNT(*)::int AS activities
       FROM public.activities act
-      WHERE act.started_at >= ${start}
+      WHERE act.is_public = true
+        AND act.started_at >= ${start}
         AND act.started_at < ${end}
       GROUP BY act.user_id
     ),
@@ -164,7 +166,8 @@ async function queryLeaderboardViewer(
         SUM(act.calories)::double precision AS total_cal,
         COUNT(*)::int AS activities
       FROM public.activities act
-      WHERE act.started_at >= ${start}
+      WHERE act.is_public = true
+        AND act.started_at >= ${start}
         AND act.started_at < ${end}
       GROUP BY act.user_id
     ),
