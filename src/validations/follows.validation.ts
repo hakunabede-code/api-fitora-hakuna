@@ -5,6 +5,11 @@ export const followTargetParamsSchema = z.object({
   targetUserId: z.string().uuid(),
 })
 
+export const reportUserBodySchema = z.object({
+  category: z.enum(['spam', 'harassment', 'hate', 'violence', 'nudity', 'misinformation', 'other']),
+  details: z.string().trim().max(1000).optional().nullable(),
+})
+
 export const followListParamsSchema = z.object({
   userId: z.string().uuid(),
 })

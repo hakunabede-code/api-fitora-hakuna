@@ -16,6 +16,7 @@ const recordAdminAction = vi.fn()
 const listAdminActions = vi.fn()
 const findAuthUserByEmail = vi.fn()
 const dismissReports = vi.fn()
+const dismissUserReports = vi.fn()
 const updateAdminUser = vi.fn()
 const editPost = vi.fn()
 const removePost = vi.fn()
@@ -48,6 +49,8 @@ vi.mock('../services/adminAudit.service.js', () => ({
 vi.mock('../services/adminReports.service.js', () => ({
   listReportedPosts: vi.fn(async () => ({ items: [], total: 0, page: 1, limit: 20 })),
   dismissReports: (...a: unknown[]) => dismissReports(...a),
+  listReportedUsers: vi.fn(async () => ({ items: [], total: 0, page: 1, limit: 20 })),
+  dismissUserReports: (...a: unknown[]) => dismissUserReports(...a),
   postAuthorUsername: async () => 'author',
 }))
 vi.mock('../services/adminTrainers.service.js', () => ({
@@ -164,11 +167,13 @@ describe('super-admin only routes', () => {
 describe('shared admin routes', () => {
   it.each(['ADMIN', 'SUPER_ADMIN'])('%s can work the report and trainer queues', async (type) => {
     expect((await call(type, '/reports')).status).toBe(200)
+    expect((await call(type, '/reports/users')).status).toBe(200)
     expect((await call(type, '/trainers')).status).toBe(200)
   })
 
   it.each(['ATHLETE', 'TRAINER'])('%s cannot', async (type) => {
     expect((await call(type, '/reports')).status).toBe(403)
+    expect((await call(type, '/reports/users')).status).toBe(403)
     expect((await call(type, '/trainers')).status).toBe(403)
   })
 })
@@ -212,6 +217,16 @@ describe('activity log entries', () => {
     dismissReports.mockResolvedValue({ postId: 'p1', dismissed: 2 })
     await call('ADMIN', '/posts/p1/reports', { method: 'DELETE' })
     expect(recordAdminAction.mock.calls[0]![1]).toMatchObject({ action: 'REPORTS_DISMISSED', targetId: 'p1' })
+  })
+
+  it('records dismissed profile reports by username only', async () => {
+    dismissUserReports.mockResolvedValue({ userId: USER_ID, dismissed: 3, username: 'runner' })
+    await call('ADMIN', `/users/${USER_ID}/reports`, { method: 'DELETE' })
+    expect(recordAdminAction.mock.calls[0]![1]).toMatchObject({
+      action: 'USER_REPORTS_DISMISSED',
+      targetId: USER_ID,
+      summary: 'Dismissed 3 report(s) on @runner',
+    })
   })
 
   it('records nothing when the action fails', async () => {

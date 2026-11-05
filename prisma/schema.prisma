@@ -101,6 +101,8 @@ model User {
   comments         Comment[]
   postLikes        PostLike[]
   postReports      PostReport[]
+  reportsFiled     UserReport[]     @relation("UserReportReporter")
+  reportsReceived  UserReport[]     @relation("UserReportTarget")
   messages         Message[]
   chatRoomsCreated ChatRoom[]       @relation("ChatRoomCreator")
   chatRoomMembers  ChatRoomMember[]
@@ -286,6 +288,22 @@ model PostReport {
   @@unique([postId, reporterUserId])
   @@index([postId])
   @@map("post_reports")
+}
+
+/// A member reporting another member's profile. One open report per pair.
+model UserReport {
+  id             String   @id @default(cuid()) @map("id")
+  reportedUserId String   @map("reported_user_id") @db.Uuid
+  reportedUser   User     @relation("UserReportTarget", fields: [reportedUserId], references: [userId], onDelete: Cascade)
+  reporterUserId String   @map("reporter_user_id") @db.Uuid
+  reporter       User     @relation("UserReportReporter", fields: [reporterUserId], references: [userId], onDelete: Cascade)
+  category       String   @map("category") @db.VarChar(64)
+  details        String?  @map("details") @db.VarChar(1000)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@unique([reportedUserId, reporterUserId])
+  @@index([reportedUserId])
+  @@map("user_reports")
 }
 
 model Comment {
