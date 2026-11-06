@@ -93,7 +93,10 @@ function scoreSql(metric: LeaderboardMetric) {
     : Prisma.sql`COALESCE(a.total_km, 0)`
 }
 
-/** The board is public, so it only counts activities their owner made public. */
+/**
+ * The board is public, so it only counts activities their owner made public, by
+ * accounts in good standing. Filtered before ranking so removed accounts leave no gap.
+ */
 async function queryLeaderboardTop(
   metric: LeaderboardMetric,
   limit: number,
@@ -109,9 +112,12 @@ async function queryLeaderboardTop(
         SUM(act.calories)::double precision AS total_cal,
         COUNT(*)::int AS activities
       FROM public.activities act
+      JOIN public.users owner ON owner.user_id = act.user_id
       WHERE act.is_public = true
         AND act.started_at >= ${start}
         AND act.started_at < ${end}
+        AND owner.deleted_at IS NULL
+        AND owner.status = 'ACTIVE'
       GROUP BY act.user_id
     ),
     ranked AS (
@@ -166,9 +172,12 @@ async function queryLeaderboardViewer(
         SUM(act.calories)::double precision AS total_cal,
         COUNT(*)::int AS activities
       FROM public.activities act
+      JOIN public.users owner ON owner.user_id = act.user_id
       WHERE act.is_public = true
         AND act.started_at >= ${start}
         AND act.started_at < ${end}
+        AND owner.deleted_at IS NULL
+        AND owner.status = 'ACTIVE'
       GROUP BY act.user_id
     ),
     ranked AS (
@@ -230,6 +239,37 @@ async function queryLeaderboardViewer(
       }
 }
 
+async function getLeaderboardTop(
+  period: LeaderboardPeriod,
+  metric: LeaderboardMetric,
+  limit: number,
+): Promise<{ payload: LeaderboardTopPayload; cache: 'HIT' | 'MISS' }> {
+  const { start, end } = rangeForPeriod(period)
+  const cacheKey = `${CACHE_PREFIX}leaderboard:top:${period}:${metric}:${limit}:${start.toISOString()}`
+  const hit = await cacheGet<LeaderboardTopPayload>(cacheKey)
+  if (hit != null) return { payload: hit, cache: 'HIT' }
+
+  const payload: LeaderboardTopPayload = {
+    period,
+    metric,
+    rangeStart: start.toISOString(),
+    rangeEnd: end.toISOString(),
+    top: await queryLeaderboardTop(metric, limit, start, end),
+  }
+  await cacheSet(cacheKey, payload, env.CACHE_LEADERBOARD_TTL_SEC)
+  return { payload, cache: 'MISS' }
+}
+
+/** The board for someone without an account: the same ranking, with no "your place". */
+export async function getPublicLeaderboard(
+  period: LeaderboardPeriod,
+  metric: LeaderboardMetric,
+  limit: number,
+): Promise<LeaderboardTopPayload> {
+  const { payload } = await getLeaderboardTop(period, metric, limit)
+  return payload
+}
+
 export async function getLeaderboard(
   period: LeaderboardPeriod,
   metric: LeaderboardMetric,
@@ -242,48 +282,21 @@ export async function getLeaderboard(
   }
 
   const { start, end } = rangeForPeriod(period)
-  const rangeKey = start.toISOString()
+  const viewerCacheKey = `${CACHE_PREFIX}leaderboard:viewer:${period}:${metric}:${viewerUserId}:${start.toISOString()}`
 
-  const topCacheKey = `${CACHE_PREFIX}leaderboard:top:${period}:${metric}:${limit}:${rangeKey}`
-  const viewerCacheKey = `${CACHE_PREFIX}leaderboard:viewer:${period}:${metric}:${viewerUserId}:${rangeKey}`
-
-  const [topHit, viewerHit] = await Promise.all([
-    cacheGet<LeaderboardTopPayload>(topCacheKey),
+  const [{ payload, cache: topCache }, viewerHit] = await Promise.all([
+    getLeaderboardTop(period, metric, limit),
     cacheGet<LeaderboardViewerPayload>(viewerCacheKey),
   ])
 
-  let topPayload = topHit
-  let viewerPayload = viewerHit
-  let cache: 'HIT' | 'MISS' = topHit != null && viewerHit != null ? 'HIT' : 'MISS'
-
-  if (topPayload == null) {
-    const top = await queryLeaderboardTop(metric, limit, start, end)
-    topPayload = {
-      period,
-      metric,
-      rangeStart: start.toISOString(),
-      rangeEnd: end.toISOString(),
-      top,
-    }
-    await cacheSet(topCacheKey, topPayload, env.CACHE_LEADERBOARD_TTL_SEC)
-    cache = 'MISS'
-  }
-
-  if (viewerPayload == null) {
-    viewerPayload = await queryLeaderboardViewer(metric, viewerUserId, start, end)
-    await cacheSet(viewerCacheKey, viewerPayload, env.CACHE_LEADERBOARD_TTL_SEC)
-    cache = 'MISS'
+  let viewer = viewerHit
+  if (viewer == null) {
+    viewer = await queryLeaderboardViewer(metric, viewerUserId, start, end)
+    await cacheSet(viewerCacheKey, viewer, env.CACHE_LEADERBOARD_TTL_SEC)
   }
 
   return {
-    data: {
-      period: topPayload.period,
-      metric: topPayload.metric,
-      rangeStart: topPayload.rangeStart,
-      rangeEnd: topPayload.rangeEnd,
-      top: topPayload.top,
-      viewer: viewerPayload,
-    },
-    cache,
+    data: { ...payload, viewer },
+    cache: topCache === 'HIT' && viewerHit != null ? 'HIT' : 'MISS',
   }
 }

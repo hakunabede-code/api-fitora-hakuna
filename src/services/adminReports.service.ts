@@ -1,6 +1,6 @@
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
-import { batchResolvePostImageUrls } from './postImageUrl.service.js'
+import { batchResolvePostImages } from './postImageUrl.service.js'
 
 /** Posts with at least one open report, most recently reported first. Hiding a post deals with its reports. */
 export async function listReportedPosts(query: { page: number; limit: number }) {
@@ -24,6 +24,7 @@ export async function listReportedPosts(query: { page: number; limit: number }) 
       id: true,
       content: true,
       imageUrl: true,
+      imageUrl2: true,
       visibility: true,
       createdAt: true,
       activityId: true,
@@ -40,18 +41,18 @@ export async function listReportedPosts(query: { page: number; limit: number }) 
       },
     },
   })
-  const imageUrls = await batchResolvePostImageUrls(rows.map((r) => r.imageUrl))
-  const byId = new Map(rows.map((row, idx) => [row.id, { row, imageUrl: imageUrls[idx] ?? null }]))
+  const images = await batchResolvePostImages(rows)
+  const byId = new Map(rows.map((row, idx) => [row.id, { row, images: images[idx] }]))
 
   const items = postIds.flatMap((id) => {
     const found = byId.get(id)
     if (!found) return []
-    const { row, imageUrl } = found
+    const { row, images: postImages } = found
     return [
       {
         id: row.id,
         content: row.content,
-        imageUrl,
+        ...postImages,
         visibility: row.visibility,
         createdAt: row.createdAt,
         hasRoute: row.activityId != null,

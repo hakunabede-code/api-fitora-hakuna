@@ -42,6 +42,7 @@ export const createPost = async (c: Context<AppEnv>): Promise<Response> => {
     content: string
     activityId?: string | null
     imageUrl?: string | null
+    imageUrl2?: string | null
     visibility?: 'public' | 'friends' | 'private'
     locationLabel?: string | null
   }
@@ -85,6 +86,7 @@ export const updatePost = async (c: Context<AppEnv>): Promise<Response> => {
   const body = c.get('validatedBody') as {
     content?: string
     imageUrl?: string | null
+    imageUrl2?: string | null
     visibility?: 'public' | 'friends' | 'private'
   }
   const row = await postsService.updatePost(id, user.userId, user.type, body)

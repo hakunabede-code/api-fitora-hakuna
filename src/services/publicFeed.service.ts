@@ -5,7 +5,7 @@ import { AppError } from '../errors/AppError.js'
 import { CACHE_PREFIX, cacheDel, cacheGet, cacheSet } from '../helpers/cache.js'
 import logger from '../config/logger.js'
 import { profilePictureDocs } from './auth/userPayload.js'
-import { batchResolvePostImageUrls } from './postImageUrl.service.js'
+import { batchResolvePostImages } from './postImageUrl.service.js'
 import {
   feedListActivitySelect,
   serializeActivityForFeedWithViewer,
@@ -41,6 +41,7 @@ const publicPostSelect = {
   userId: true,
   content: true,
   imageUrl: true,
+  imageUrl2: true,
   locationLabel: true,
   createdAt: true,
   featuredAt: true,
@@ -98,7 +99,7 @@ async function curatedPostIds(): Promise<string[]> {
 }
 
 async function serializePublicPosts(rows: PublicPostRow[]) {
-  const imageUrls = await batchResolvePostImageUrls(rows.map((r) => r.imageUrl))
+  const images = await batchResolvePostImages(rows)
   return rows.map((row, idx) => {
     const { _count, featuredAt, userId: _userId, ...rest } = row
     void _userId
@@ -108,7 +109,7 @@ async function serializePublicPosts(rows: PublicPostRow[]) {
       user: toPostAuthorUser(row.user),
       // Detail pages need an account; the reel shows the summary card only.
       activity: activity ? { ...activity, canOpenDetail: false } : null,
-      imageUrl: imageUrls[idx] ?? null,
+      ...images[idx],
       featured: featuredAt != null,
       _count: { likes: _count.likes, comments: _count.comments, saves: 0 },
       likedByMe: false,
@@ -205,6 +206,7 @@ export async function listPostsForAdmin(query: {
         id: true,
         content: true,
         imageUrl: true,
+        imageUrl2: true,
         visibility: true,
         createdAt: true,
         featuredAt: true,
@@ -216,12 +218,12 @@ export async function listPostsForAdmin(query: {
     }),
     db.post.count({ where }),
   ])
-  const imageUrls = await batchResolvePostImageUrls(rows.map((r) => r.imageUrl))
+  const images = await batchResolvePostImages(rows)
   return {
     items: rows.map((row, idx) => ({
       id: row.id,
       content: row.content,
-      imageUrl: imageUrls[idx] ?? null,
+      ...images[idx],
       visibility: row.visibility,
       createdAt: row.createdAt,
       featuredAt: row.featuredAt,

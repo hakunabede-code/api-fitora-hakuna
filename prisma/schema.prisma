@@ -253,6 +253,8 @@ model Post {
   visibility PostVisibility @default(PUBLIC) @map("visibility")
   content    String         @db.Text
   imageUrl   String?        @map("image_url") @db.VarChar(500)
+  /** A post holds up to two photos. Never set unless `imageUrl` is. */
+  imageUrl2  String?        @map("image_url_2") @db.VarChar(500)
   /** Reverse-geocoded label from composer (e.g. city, country). */
   locationLabel String?        @map("location_label") @db.VarChar(280)
   /** Set by an admin to show this post in the signed-out Explore feed. */
