@@ -11,13 +11,14 @@ const createPostFieldsSchema = z.object({
   content: z.string().trim().max(5000).default(''),
   activityId: z.string().min(1).optional().nullable(),
   imageUrl: postImageUrlSchema.optional().nullable(),
+  imageUrl2: postImageUrlSchema.optional().nullable(),
   visibility: z.enum(['public', 'friends', 'private']).optional().default('public'),
   locationLabel: z.string().trim().max(280).optional().nullable(),
 })
 
 export const createPostBodySchema = createPostFieldsSchema.superRefine((data, ctx) => {
   const hasContent = data.content.length > 0
-  const hasImage = Boolean(data.imageUrl?.trim())
+  const hasImage = Boolean(data.imageUrl?.trim() || data.imageUrl2?.trim())
   const hasActivity = Boolean(data.activityId?.trim())
   if (!hasContent && !hasImage && !hasActivity) {
     ctx.addIssue({
@@ -33,6 +34,7 @@ export const updatePostBodySchema = z.object({
   content: z.string().trim().max(5000).optional(),
   activityId: z.string().min(1).optional().nullable(),
   imageUrl: postImageUrlSchema.optional().nullable(),
+  imageUrl2: postImageUrlSchema.optional().nullable(),
   visibility: z.enum(['public', 'friends', 'private']).optional(),
   locationLabel: z.string().trim().max(280).optional().nullable(),
 })

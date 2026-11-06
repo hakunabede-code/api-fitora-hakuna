@@ -38,9 +38,8 @@ vi.mock('../helpers/cache.js', async (original) => ({
   cacheSet: async () => {},
 }))
 vi.mock('./postImageUrl.service.js', () => ({
-  batchResolvePostImageUrls: async () => [],
-  resolvePostImageUrl: async () => null,
-  normalizeIncomingPostImageUrl: () => undefined,
+  batchResolvePostImages: async () => [],
+  normalizePostImages: () => ({ imageUrl: null, imageUrl2: null }),
 }))
 
 const postsService = await import('./posts.service.js')

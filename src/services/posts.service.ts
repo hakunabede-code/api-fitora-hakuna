@@ -22,11 +22,7 @@ function logFeedPerf(label: string, ms: number, extra?: Record<string, unknown>)
 import { encodePostCursor, decodePostCursor } from '../helpers/feedCursor.js'
 import { profilePictureDocs } from './auth/userPayload.js'
 import { loadViewerFollowsAuthors } from './follows.service.js'
-import {
-  batchResolvePostImageUrls,
-  normalizeIncomingPostImageUrl,
-  resolvePostImageUrl,
-} from './postImageUrl.service.js'
+import { batchResolvePostImages, normalizePostImages } from './postImageUrl.service.js'
 import {
   feedListActivitySelect,
   serializeActivityForFeedWithViewer,
@@ -176,6 +172,7 @@ type FeedPostRow = {
   likes: { id: string }[]
   saves: { id: string }[]
   imageUrl: string | null
+  imageUrl2: string | null
   userId: string
   user: Parameters<typeof toPostAuthorUser>[0]
   activity: FeedListActivityRow | null
@@ -207,12 +204,12 @@ async function mapFeedPostRows(
   viewerUserId: string,
   followingSet: Set<string>,
 ) {
-  const imageUrls = await batchResolvePostImageUrls(rows.map((r) => r.imageUrl))
+  const images = await batchResolvePostImages(rows)
   return rows.map(({ likes, saves, ...row }, idx) => ({
     ...row,
     user: toPostAuthorUser(row.user),
     activity: serializeActivityForFeedWithViewer(row.activity, viewerUserId),
-    imageUrl: imageUrls[idx] ?? null,
+    ...images[idx],
     likedByMe: likes.length > 0,
     repostedByMe: saves.length > 0,
     viewerFollowsAuthor:
@@ -540,14 +537,14 @@ export async function listSavedPosts(
     viewerUserId,
     posts.map((p) => p.userId),
   )
-  const imageUrls = await batchResolvePostImageUrls(posts.map((p) => p.imageUrl))
+  const images = await batchResolvePostImages(posts)
   const items = posts.map((post, idx) => {
     const { likes, ...row } = post
     return {
       ...row,
       user: toPostAuthorUser(row.user),
       activity: serializeActivityForFeedWithViewer(row.activity, viewerUserId),
-      imageUrl: imageUrls[idx] ?? null,
+      ...images[idx],
       likedByMe: likes.length > 0,
       repostedByMe: true,
       viewerFollowsAuthor:
@@ -603,14 +600,14 @@ export async function listLikedPosts(
     viewerUserId,
     posts.map((p) => p.userId),
   )
-  const imageUrls = await batchResolvePostImageUrls(posts.map((p) => p.imageUrl))
+  const images = await batchResolvePostImages(posts)
   const items = posts.map((post, idx) => {
     const { saves, ...row } = post
     return {
       ...row,
       user: toPostAuthorUser(row.user),
       activity: serializeActivityForFeedWithViewer(row.activity, viewerUserId),
-      imageUrl: imageUrls[idx] ?? null,
+      ...images[idx],
       likedByMe: true,
       repostedByMe: saves.length > 0,
       viewerFollowsAuthor:
@@ -627,6 +624,7 @@ export async function createPost(
     content: string
     activityId?: string | null
     imageUrl?: string | null
+    imageUrl2?: string | null
     visibility?: 'public' | 'friends' | 'private'
     locationLabel?: string | null
   },
@@ -640,7 +638,7 @@ export async function createPost(
       : data.visibility === 'private'
         ? 'PRIVATE'
         : 'PUBLIC'
-  const normalizedImageUrl = normalizeIncomingPostImageUrl(data.imageUrl)
+  const postImages = normalizePostImages(data.imageUrl, data.imageUrl2)
   const locationLabel =
     typeof data.locationLabel === 'string' && data.locationLabel.trim()
       ? data.locationLabel.trim().slice(0, 280)
@@ -664,7 +662,7 @@ export async function createPost(
           userId,
           content: data.content,
           activityId: data.activityId ?? undefined,
-          imageUrl: normalizedImageUrl,
+          ...postImages,
           visibility: normalizedVisibility,
           locationLabel,
         },
@@ -688,11 +686,12 @@ export async function createPost(
     throw error
   }
   await invalidateFeedAfterPostWrite(userId, row.visibility)
+  const [images] = await batchResolvePostImages([row])
   return {
     ...row,
     user: toPostAuthorUser(row.user),
     activity: serializeActivityForFeedWithViewer(row.activity, userId),
-    imageUrl: await resolvePostImageUrl(row.imageUrl),
+    ...images,
   }
 }
 
@@ -781,10 +780,11 @@ export async function getPost(
       : null
 
   const { likes, ...rest } = row
+  const [images] = await batchResolvePostImages([rest])
   return {
     ...rest,
     user: toPostAuthorUser(rest.user),
-    imageUrl: await resolvePostImageUrl(rest.imageUrl),
+    ...images,
     likedByMe: likes.length > 0,
     comments: [...commentSlice]
       .reverse()
@@ -801,6 +801,7 @@ export async function updatePost(
   data: {
     content?: string
     imageUrl?: string | null
+    imageUrl2?: string | null
     visibility?: 'public' | 'friends' | 'private'
   },
 ) {
@@ -816,8 +817,11 @@ export async function updatePost(
     where: { id },
     data: {
       ...(typeof data.content === 'string' ? { content: data.content } : {}),
-      ...(data.imageUrl !== undefined
-        ? { imageUrl: normalizeIncomingPostImageUrl(data.imageUrl) ?? null }
+      ...(data.imageUrl !== undefined || data.imageUrl2 !== undefined
+        ? normalizePostImages(
+            data.imageUrl !== undefined ? data.imageUrl : existing.imageUrl,
+            data.imageUrl2 !== undefined ? data.imageUrl2 : existing.imageUrl2,
+          )
         : {}),
       ...(data.visibility !== undefined
         ? {
@@ -850,11 +854,12 @@ export async function updatePost(
   })
   await invalidateFeedAfterPostWrite(existing.userId, row.visibility)
   const { likes, saves, ...rest } = row
+  const [images] = await batchResolvePostImages([row])
   return {
     ...rest,
     user: toPostAuthorUser(rest.user),
     activity: serializeActivityForFeedWithViewer(rest.activity, actorUserId),
-    imageUrl: await resolvePostImageUrl(row.imageUrl),
+    ...images,
     likedByMe: likes.length > 0,
     repostedByMe: saves.length > 0,
     viewerFollowsAuthor: false,

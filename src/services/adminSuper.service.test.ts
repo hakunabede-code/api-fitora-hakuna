@@ -37,7 +37,7 @@ vi.mock('../config/logger.js', () => ({ default: { error: vi.fn(), warn: vi.fn()
 vi.mock('../config/supabase.js', () => ({ supabaseAdmin: { auth: { admin: { getUserById: m.getUserById } } } }))
 vi.mock('./auth/passwordReset.service.js', () => ({ forgotPassword: m.forgotPassword }))
 vi.mock('./auth/profile.service.js', () => ({ invalidateProfileMeCache: m.invalidateProfile }))
-vi.mock('./postImageUrl.service.js', () => ({ batchResolvePostImageUrls: vi.fn() }))
+vi.mock('./postImageUrl.service.js', () => ({ batchResolvePostImages: vi.fn() }))
 vi.mock('./stats.service.js', () => ({ getDashboardStats: vi.fn() }))
 
 const { updateAdminUser } = await import('./admin.service.js')

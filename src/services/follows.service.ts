@@ -9,7 +9,7 @@ import {
   invalidateFollowDiscoveryCaches,
 } from './cacheInvalidation.service.js'
 import { profilePictureDocs } from './auth/userPayload.js'
-import { batchResolvePostImageUrls } from './postImageUrl.service.js'
+import { batchResolvePostImages } from './postImageUrl.service.js'
 import {
   feedListActivitySelect,
   serializeActivityForFeedWithViewer,
@@ -312,6 +312,33 @@ async function getSuggestionsUncached(viewerId: string, limit: number) {
   return userIds.map((id) => byId.get(id)).filter((u): u is NonNullable<typeof u> => u != null)
 }
 
+/**
+ * People to follow for someone without an account: active accounts with something
+ * public to look at, most-followed first. The same list for every guest, so it is
+ * cached as one.
+ */
+export async function listPublicSuggestions(limit: number) {
+  const cacheKey = `${CACHE_PREFIX}public-suggestions:${limit}`
+  type Suggested = ReturnType<typeof withPublicTrainerProfile<Prisma.UserGetPayload<{ select: typeof publicUserSelect }>>>
+  const hit = await cacheGet<Suggested[]>(cacheKey)
+  if (hit != null) return hit
+
+  const rows = await db.user.findMany({
+    where: {
+      deletedAt: null,
+      status: 'ACTIVE',
+      type: { in: ['ATHLETE', 'TRAINER'] },
+      posts: { some: { visibility: 'PUBLIC', hiddenAt: null } },
+    },
+    orderBy: [{ followers: { _count: 'desc' } }, { createdAt: 'desc' }],
+    take: limit,
+    select: publicUserSelect,
+  })
+  const users = rows.map(withPublicTrainerProfile)
+  await cacheSet(cacheKey, users, env.CACHE_FOLLOW_SUGGESTIONS_TTL_SEC)
+  return users
+}
+
 /** Paginated athletes the viewer does not follow — Explore People tab (not the suggestions shortcut). */
 export async function listExplorePeople(
   viewerId: string,
@@ -528,7 +555,7 @@ export async function listPublicPostsByUsername(
         },
       }),
     ])
-    const imageUrls = await batchResolvePostImageUrls(rows.map((row) => row.imageUrl))
+    const images = await batchResolvePostImages(rows)
     const items = rows.map((row, idx) => {
       const likedByMe = Array.isArray((row as { likes?: { id: string }[] }).likes)
         ? (((row as { likes?: { id: string }[] }).likes?.length ?? 0) > 0)
@@ -549,7 +576,7 @@ export async function listPublicPostsByUsername(
           rest.activity,
           viewerUserId ?? '',
         ),
-        imageUrl: imageUrls[idx] ?? null,
+        ...images[idx],
         likedByMe,
         repostedByMe,
         viewerFollowsAuthor: false,
@@ -637,7 +664,7 @@ export async function listPublicPostsByUsername(
       },
     }),
   ])
-  const imageUrls = await batchResolvePostImageUrls(rows.map((row) => row.imageUrl))
+  const images = await batchResolvePostImages(rows)
   const items = rows.map((row, idx) => {
     const likedByMe = includeLikesAndSaves && Array.isArray((row as { likes?: { id: string }[] }).likes)
       ? (((row as { likes?: { id: string }[] }).likes?.length ?? 0) > 0)
@@ -658,7 +685,7 @@ export async function listPublicPostsByUsername(
         rest.activity,
         viewerUserId ?? '',
       ),
-      imageUrl: imageUrls[idx] ?? null,
+      ...images[idx],
       likedByMe,
       repostedByMe,
       viewerFollowsAuthor: false,

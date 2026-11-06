@@ -10,3 +10,7 @@ export const publicFeedQuerySchema = z.object({
 export const publicPostIdParamsSchema = z.object({
   id: z.string().trim().min(1).max(40),
 })
+
+export const publicSuggestionsQuerySchema = z.object({
+  limit: z.coerce.number().int().positive().max(30).optional().default(10),
+})
