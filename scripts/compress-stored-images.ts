@@ -4,6 +4,8 @@
  * 2–5 MB originals, so a feed of ten posts downloaded ~20 MB.
  *
  * Dry run by default: lists what it would change and how much that saves.
+ * Files the database lists but storage no longer has are skipped, then listed
+ * at the end with where they are still used (a current avatar, a post).
  *
  * With --apply, each original is first saved under --backup (default
  * ./storage-backup, ignored by git) and only then replaced in place: same
@@ -72,18 +74,28 @@ const docs = await db.document.findMany({
     // Ours already: compressed on upload, or by an earlier run of this script.
     NOT: { mimeType: 'image/webp' },
   },
-  select: { documentId: true, category: true, filePath: true, mimeType: true },
+  select: {
+    documentId: true,
+    userId: true,
+    category: true,
+    filePath: true,
+    mimeType: true,
+    createdAt: true,
+    user: { select: { username: true } },
+  },
   orderBy: { createdAt: 'desc' },
   take: limit,
 })
 
 const totals = { before: 0, after: 0, changed: 0, kept: 0, missing: 0, failed: 0 }
+const missing: typeof docs = []
 for (const doc of docs) {
   const category = doc.category as Category
   const bucket = category === 'PROFILE_PICTURE' ? 'profiles' : 'documents'
   const download = await supabaseAdmin.storage.from(bucket).download(doc.filePath)
   if (download.error || !download.data) {
     totals.missing += 1
+    missing.push(doc)
     continue
   }
   const original = Buffer.from(await download.data.arrayBuffer())
@@ -128,4 +140,35 @@ console.log(
     `${totals.missing} missing in storage, ${totals.failed} failed.`,
 )
 console.log(`${mb(totals.before)} -> ${mb(totals.after)}`)
+
+/** Where a file that storage no longer has is still referenced. Reads only. */
+async function usedBy(doc: (typeof docs)[number]): Promise<string> {
+  const who = `@${doc.user.username ?? doc.userId}`
+  if (doc.category === 'PROFILE_PICTURE') {
+    // The newest live profile picture is the one the app shows.
+    const current = await db.document.findFirst({
+      where: { userId: doc.userId, category: 'PROFILE_PICTURE', deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+      select: { documentId: true },
+    })
+    return current?.documentId === doc.documentId
+      ? `current avatar of ${who}: shows as broken`
+      : `an older avatar of ${who}: not shown`
+  }
+  const posts = await db.post.findMany({
+    where: { OR: [{ imageUrl: { contains: doc.filePath } }, { imageUrl2: { contains: doc.filePath } }] },
+    select: { id: true },
+  })
+  return posts.length > 0
+    ? `photo in post ${posts.map((p) => p.id).join(', ')} by ${who}: shows as broken`
+    : `uploaded by ${who}, in no post: not shown`
+}
+
+if (missing.length > 0) {
+  console.log('\nIn the database but not in storage:')
+  for (const doc of missing) {
+    const bucket = doc.category === 'PROFILE_PICTURE' ? 'profiles' : 'documents'
+    console.log(`  ${bucket}/${doc.filePath}  (${doc.createdAt.toISOString().slice(0, 10)})  ${await usedBy(doc)}`)
+  }
+}
 await db.$disconnect()
