@@ -204,6 +204,8 @@ export const listActivitiesQuerySchema = z.object({
   limit: z.coerce.number().int().positive().max(100).optional().default(15),
   userId: z.string().uuid().optional(),
   publicOnly: z.coerce.boolean().optional(),
+  /** Only activities started at or after this time (the Progress chart's window). */
+  from: z.string().datetime().optional(),
 })
 
 export const ACTIVITY_LIMITS = {

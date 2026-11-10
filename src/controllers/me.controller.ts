@@ -8,7 +8,6 @@ import * as dashboardService from '../services/dashboard.service.js'
 import * as chatInboxService from '../services/chat-inbox.service.js'
 import * as connectionsShellService from '../services/connections-shell.service.js'
 import * as accountShellService from '../services/account-shell.service.js'
-import * as feedShellService from '../services/feed-shell.service.js'
 import * as progressShellService from '../services/progress-shell.service.js'
 import * as notificationsShellService from '../services/notifications-shell.service.js'
 import * as logFoodShellService from '../services/log-food-shell.service.js'
@@ -38,12 +37,6 @@ export const getAccountShell = async (c: Context<AppEnv>): Promise<Response> => 
   const { date } = c.get('validatedQuery') as { date: string }
   const data = await accountShellService.getAccountShell(user.userId, user.type, date)
   return response(c, 200, 'Account shell retrieved successfully', data)
-}
-
-export const getFeedShell = async (c: Context<AppEnv>): Promise<Response> => {
-  const user = c.get('user')
-  const data = await feedShellService.getFeedShell(user.userId)
-  return response(c, 200, 'Feed shell retrieved successfully', data)
 }
 
 export const getProgressShell = async (c: Context<AppEnv>): Promise<Response> => {

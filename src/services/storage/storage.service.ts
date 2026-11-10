@@ -5,6 +5,7 @@ import { supabaseAdmin } from '../../config/supabase.js'
 import { AppError } from '../../errors/AppError.js'
 import logger from '../../config/logger.js'
 import { supabaseFailureDetail } from '../../errors/supabaseAuthErrorMap.js'
+import { compressImage, STORED_IMAGE_EDGE } from './image-compress.js'
 
 const ALLOWED = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'] as const
 const PROFILE_ALLOWED = ['image/jpeg', 'image/png', 'image/webp'] as const
@@ -14,7 +15,12 @@ export type UploadToStorageResult = {
   path: string
   publicUrl: string | null
   mimeType: string
+  /** Bytes actually stored, after compression. */
+  size: number
 }
+
+/** Object names are random UUIDs and never rewritten, so browsers may keep them. */
+const IMMUTABLE_CACHE_SECONDS = '31536000'
 
 export async function uploadToStorage(buffer: Buffer, category: FileCategory): Promise<UploadToStorageResult> {
   if (buffer.byteLength > MAX_SIZE) {
@@ -44,11 +50,15 @@ export async function uploadToStorage(buffer: Buffer, category: FileCategory): P
 
   const bucket = category === 'PROFILE_PICTURE' ? 'profiles' : 'documents'
   const folder = category === 'PROFILE_PICTURE' ? 'avatars' : 'uploads'
-  const ext = detected.ext
-  const filename = `${folder}/${crypto.randomUUID()}.${ext}`
+  const maxEdge = STORED_IMAGE_EDGE[category]
+  const compressed = maxEdge && detected.mime.startsWith('image/') ? await compressImage(buffer, maxEdge) : null
+  const body = compressed?.buffer ?? buffer
+  const mimeType = compressed?.mime ?? detected.mime
+  const filename = `${folder}/${crypto.randomUUID()}.${compressed?.ext ?? detected.ext}`
 
-  const { error } = await supabaseAdmin.storage.from(bucket).upload(filename, buffer, {
-    contentType: detected.mime,
+  const { error } = await supabaseAdmin.storage.from(bucket).upload(filename, body, {
+    contentType: mimeType,
+    cacheControl: IMMUTABLE_CACHE_SECONDS,
     upsert: false,
   })
 
@@ -66,7 +76,7 @@ export async function uploadToStorage(buffer: Buffer, category: FileCategory): P
       ? supabaseAdmin.storage.from(bucket).getPublicUrl(filename).data.publicUrl
       : null
 
-  return { path: filename, publicUrl, mimeType: detected.mime }
+  return { path: filename, publicUrl, mimeType, size: body.length }
 }
 
 /** Public profile avatar URL from stored document row (fileUrl or profiles bucket path). */

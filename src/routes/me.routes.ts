@@ -31,7 +31,6 @@ me.get(
   validateZod(accountShellQuerySchema, 'query'),
   meController.getAccountShell,
 )
-me.get('/feed-shell', meController.getFeedShell)
 me.get('/saved-liked-shell', meController.getSavedLikedShell)
 me.get('/progress-shell', meController.getProgressShell)
 me.get('/notifications-shell', meController.getNotificationsShell)

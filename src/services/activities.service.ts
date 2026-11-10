@@ -61,7 +61,7 @@ function activityListSelect(withUser: boolean): Prisma.ActivitySelect {
 export async function listActivities(
   actorUserId: string,
   actorType: UserType,
-  query: { page: number; limit: number; userId?: string; publicOnly?: boolean },
+  query: { page: number; limit: number; userId?: string; publicOnly?: boolean; from?: string },
 ) {
   const skip = (query.page - 1) * query.limit
   if (query.publicOnly) {
@@ -87,16 +87,20 @@ export async function listActivities(
     query.userId && canManageAll(actorType) ? query.userId : actorUserId
 
   const showUser = targetUserId !== actorUserId
+  const where: Prisma.ActivityWhereInput = {
+    userId: targetUserId,
+    ...(query.from ? { startedAt: { gte: new Date(query.from) } } : {}),
+  }
 
   const [rows, total] = await Promise.all([
     db.activity.findMany({
-      where: { userId: targetUserId },
+      where,
       orderBy: { startedAt: 'desc' },
       skip,
       take: query.limit,
       select: activityListSelect(showUser),
     }),
-    db.activity.count({ where: { userId: targetUserId } }),
+    db.activity.count({ where }),
   ])
 
   return {
