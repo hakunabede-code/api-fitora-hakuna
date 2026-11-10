@@ -45,3 +45,6 @@ Thumbs.db
 # Cursor — rules & docs are committed; ephemeral IDE files are not
 .cursor/plans/
 .cursor/analyse/
+
+# Originals saved by scripts/compress-stored-images.ts
+storage-backup/

@@ -84,7 +84,6 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) �
    │  ├─ trainersDirectory.service.ts
    │  ├─ account-shell.service.ts
    │  ├─ dashboard.service.ts
-   │  ├─ feed-shell.service.ts
    │  ├─ connections-shell.service.ts
    │  ├─ profile-shell.service.ts
    │  ├─ progress-shell.service.ts

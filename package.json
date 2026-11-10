@@ -29,7 +29,8 @@
     "db:create-admin": "tsx prisma/create-admin.ts",
     "db:clear": "prisma db execute --file prisma/clear-data.sql",
     "db:nuke": "prisma db execute --file prisma/nuke-public.sql",
-    "storage:copy": "node scripts/copy-storage-buckets.mjs"
+    "storage:copy": "node scripts/copy-storage-buckets.mjs",
+    "storage:compress": "tsx scripts/compress-stored-images.ts"
   },
   "lint-staged": {
     "*.{js,ts}": "eslint"

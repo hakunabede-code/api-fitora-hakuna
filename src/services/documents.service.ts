@@ -102,7 +102,7 @@ export const createDocument = async (
     )
   }
 
-  const { path: storagePath, publicUrl, mimeType } = await uploadToStorage(buffer, category)
+  const { path: storagePath, publicUrl, mimeType, size } = await uploadToStorage(buffer, category)
   const fileName = storagePath.split('/').pop() ?? storagePath
   const fileUrl = publicUrl ?? ''
 
@@ -112,7 +112,7 @@ export const createDocument = async (
       fileName,
       originalName: file.originalname,
       mimeType,
-      fileSize: BigInt(buffer.length),
+      fileSize: BigInt(size),
       filePath: storagePath,
       fileUrl,
       category,

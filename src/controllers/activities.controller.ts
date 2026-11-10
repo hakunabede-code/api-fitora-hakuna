@@ -11,6 +11,7 @@ export const listActivities = async (c: Context<AppEnv>): Promise<Response> => {
     limit: number
     userId?: string
     publicOnly?: boolean
+    from?: string
   }
   const { items, total } = await activitiesService.listActivities(user.userId, user.type, q)
   const { meta, links } = buildPagination(c, q.page, q.limit, total)
