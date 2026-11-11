@@ -2,6 +2,7 @@ import { userRepository } from '../../repositories/user.repository.js'
 import { profileRepository } from '../../repositories/profile.repository.js'
 import { Prisma } from '@prisma/client'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
+import { broadcastRealtime } from '../../helpers/realtimeBroadcast.js'
 import { AppError } from '../../errors/AppError.js'
 import { supabaseFailureDetail } from '../../errors/supabaseAuthErrorMap.js'
 import { env } from '../../config/env.js'
@@ -177,19 +178,11 @@ export const updateMe = async (
   }
   const fresh = await getMe(userId)
   if (Object.keys(nextData).length > 0) {
-    try {
-      await supabase.channel(`user-events:${userId}`).send({
-        type: 'broadcast',
-        event: REALTIME_EVENTS.USER_IDENTITY_UPDATED,
-        payload: {
-          username: fresh.username ?? null,
-          name: fresh.name ?? null,
-          profilePictureUrl: fresh.profilePictureUrl ?? null,
-        },
-      })
-    } catch {
-      // Same pattern as follows / posts: realtime must not break profile writes.
-    }
+    await broadcastRealtime(`user-events:${userId}`, REALTIME_EVENTS.USER_IDENTITY_UPDATED, {
+      username: fresh.username ?? null,
+      name: fresh.name ?? null,
+      profilePictureUrl: fresh.profilePictureUrl ?? null,
+    })
   }
   return fresh
 }

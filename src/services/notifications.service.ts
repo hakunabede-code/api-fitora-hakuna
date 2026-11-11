@@ -1,6 +1,6 @@
 import { Prisma, type NotificationType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
-import { supabase } from '../config/supabase.js'
+import { broadcastRealtime } from '../helpers/realtimeBroadcast.js'
 import { REALTIME_EVENTS } from '../constants/realtime-events.js'
 import { resolvePublicWebBaseForEmailLinks } from '../helpers/frontendOrigin.js'
 import logger from '../config/logger.js'
@@ -130,15 +130,7 @@ async function safeBroadcastUserEvent(
   event: string,
   payload: unknown,
 ): Promise<void> {
-  try {
-    await supabase.channel(`user-events:${userId}`).send({
-      type: 'broadcast',
-      event,
-      payload,
-    })
-  } catch {
-    // Realtime failures must not break writes.
-  }
+  await broadcastRealtime(`user-events:${userId}`, event, payload)
 }
 
 export type EmitNotificationInput = {
