@@ -8,7 +8,8 @@ import { fileTypeFromBuffer } from 'file-type'
 import { uploadToStorage } from './storage/storage.service.js'
 import { supabaseFailureDetail } from '../errors/supabaseAuthErrorMap.js'
 import type { UploadedFile } from '../types/context.js'
-import { supabase, supabaseAdmin } from '../config/supabase.js'
+import { supabaseAdmin } from '../config/supabase.js'
+import { broadcastRealtime } from '../helpers/realtimeBroadcast.js'
 import { REALTIME_EVENTS } from '../constants/realtime-events.js'
 import logger from '../config/logger.js'
 import { redis } from '../config/redis.js'
@@ -24,24 +25,26 @@ export const COMMUNITY_CHAT_ROOM_ID = 'fitora-community'
 const DM_SYNC_COOLDOWN_SEC = 86_400
 const DEFAULT_ROOMS_PAGE_SIZE = 50
 
-function encodeRoomListCursor(joinedAt: Date, roomId: string): string {
-  return Buffer.from(JSON.stringify({ joinedAt: joinedAt.toISOString(), roomId }), 'utf8').toString(
+/** Inbox pages run newest activity first; the cursor is the last row's activity time and room. */
+export function encodeRoomListCursor(activityAt: Date, roomId: string): string {
+  return Buffer.from(JSON.stringify({ at: activityAt.toISOString(), roomId }), 'utf8').toString(
     'base64url',
   )
 }
 
-function decodeRoomListCursor(
-  raw: string,
-): { joinedAt: Date; roomId: string } | null {
+export function decodeRoomListCursor(raw: string): { at: Date; roomId: string } | null {
   try {
     const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as {
+      at?: string
+      /** Cursors from before the inbox was ordered by activity. */
       joinedAt?: string
       roomId?: string
     }
-    if (!parsed.joinedAt || !parsed.roomId) return null
-    const joinedAt = new Date(parsed.joinedAt)
-    if (Number.isNaN(joinedAt.getTime())) return null
-    return { joinedAt, roomId: parsed.roomId }
+    const iso = parsed.at ?? parsed.joinedAt
+    if (!iso || !parsed.roomId) return null
+    const at = new Date(iso)
+    if (Number.isNaN(at.getTime())) return null
+    return { at, roomId: parsed.roomId }
   } catch {
     return null
   }
@@ -95,15 +98,7 @@ async function safeBroadcastToRoom(
   event: ChatRoomBroadcastEvent,
   payload: unknown,
 ): Promise<void> {
-  try {
-    await supabase.channel(`chat:room:${roomId}`).send({
-      type: 'broadcast',
-      event,
-      payload,
-    })
-  } catch {
-    // Realtime failures should not fail message write operations.
-  }
+  await broadcastRealtime(`chat:room:${roomId}`, event, payload)
 }
 
 async function safeBroadcastUserEvent(
@@ -111,15 +106,7 @@ async function safeBroadcastUserEvent(
   event: string,
   payload: unknown,
 ): Promise<void> {
-  try {
-    await supabase.channel(`user-events:${userId}`).send({
-      type: 'broadcast',
-      event,
-      payload,
-    })
-  } catch {
-    // Ignore realtime failures for user-event fanout.
-  }
+  await broadcastRealtime(`user-events:${userId}`, event, payload)
 }
 
 function parseImageMessageContent(content: string): { type: 'image'; url: string } | null {
@@ -188,18 +175,43 @@ async function notifyChatMessageRecipients(
   )
 }
 
-type ChatRoomMembershipChange = 'joined' | 'left' | 'removed'
+/** What happened in a room, for members' inboxes: membership, a rename, or a new or unsent message. */
+type ChatRoomActivityChange = 'joined' | 'left' | 'removed' | 'updated' | 'message' | 'unsent'
+
+/** The inbox row's preview, in the shape `listMyRooms` returns it. */
+type ChatRoomLastMessage = {
+  text: string
+  createdAt: string
+  senderUsername: string
+  senderUserId: string
+}
+
+function lastMessageOf(row: {
+  content: string
+  createdAt: Date
+  userId: string
+  user: { username?: string | null; name?: string | null }
+}): ChatRoomLastMessage {
+  return {
+    text: chatMessagePreview(row.content, 500),
+    createdAt: row.createdAt.toISOString(),
+    senderUsername: row.user.username?.trim() || row.user.name?.trim() || 'Someone',
+    senderUserId: row.userId,
+  }
+}
 
 async function notifyChatRoomMembership(
   userId: string,
   roomId: string,
-  change: ChatRoomMembershipChange,
+  change: ChatRoomActivityChange,
   actorUserId: string,
+  lastMessage?: ChatRoomLastMessage,
 ): Promise<void> {
   await safeBroadcastUserEvent(userId, REALTIME_EVENTS.CHAT_ROOM_ACTIVITY, {
     roomId,
     actorUserId,
     change,
+    ...(lastMessage ? { lastMessage } : {}),
     at: new Date().toISOString(),
   })
 }
@@ -207,7 +219,8 @@ async function notifyChatRoomMembership(
 async function fanoutChatRoomActivity(
   roomId: string,
   actorUserId: string,
-  change: ChatRoomMembershipChange = 'left',
+  change: ChatRoomActivityChange,
+  lastMessage?: ChatRoomLastMessage,
 ): Promise<void> {
   // Skip community room — too many members, not worth the fanout cost
   if (roomId === COMMUNITY_CHAT_ROOM_ID) return
@@ -220,7 +233,7 @@ async function fanoutChatRoomActivity(
     members
       .map((m) => m.userId)
       .filter((uid) => uid !== actorUserId)
-      .map((uid) => notifyChatRoomMembership(uid, roomId, change, actorUserId)),
+      .map((uid) => notifyChatRoomMembership(uid, roomId, change, actorUserId, lastMessage)),
   )
 }
 
@@ -457,7 +470,8 @@ export async function createMessage(
       return created
     })
     await safeBroadcastToRoom(roomId, REALTIME_EVENTS.CHAT_INSERT, row)
-    await fanoutChatRoomActivity(roomId, userId)
+    // Members' inboxes show the new message straight from this, then refetch to confirm.
+    await fanoutChatRoomActivity(roomId, userId, 'message', lastMessageOf(row))
     void notifyChatMessageRecipients(roomId, userId, row).catch((err) => {
       logger.warn({ err, roomId }, 'chat message notifications failed')
     })
@@ -505,7 +519,7 @@ export async function unsendMessage(viewerUserId: string, messageId: string) {
   })
   if (didUpdate) {
     await safeBroadcastToRoom(msg.roomId, REALTIME_EVENTS.CHAT_UPDATE, updated)
-    await fanoutChatRoomActivity(msg.roomId, viewerUserId)
+    await fanoutChatRoomActivity(msg.roomId, viewerUserId, 'unsent')
   }
   return updated
 }
@@ -523,24 +537,39 @@ export async function listMyRooms(
     throw new AppError('Invalid cursor', 400, 'INVALID_CURSOR_400')
   }
 
-  const cursorWhere: Prisma.ChatRoomMemberWhereInput = cursorDecoded
-    ? {
-        OR: [
-          { joinedAt: { lt: cursorDecoded.joinedAt } },
-          {
-            AND: [
-              { joinedAt: cursorDecoded.joinedAt },
-              { roomId: { lt: cursorDecoded.roomId } },
-            ],
-          },
-        ],
-      }
-    : {}
+  /**
+   * Newest activity first, the order the inbox shows: a room's last message, or when
+   * the viewer joined if nobody has written yet. Ordering by join date instead put a
+   * busy old chat on a later page, out of sight, while it kept getting messages.
+   * Timestamps are stored as UTC without a zone, hence the `::timestamp` on the cursor.
+   */
+  type PageRow = { roomId: string; activityAt: Date }
+  const pageRows = await db.$queryRaw<PageRow[]>`
+    SELECT m.room_id AS "roomId", COALESCE(lm.created_at, m.joined_at) AS "activityAt"
+    FROM chat_room_members m
+    LEFT JOIN LATERAL (
+      SELECT msg.created_at
+      FROM messages msg
+      WHERE msg.room_id = m.room_id
+        AND msg.deleted_at IS NULL
+      ORDER BY msg.created_at DESC
+      LIMIT 1
+    ) lm ON true
+    WHERE m.user_id = ${userId}
+    ${
+      cursorDecoded
+        ? Prisma.sql`AND (COALESCE(lm.created_at, m.joined_at), m.room_id) < (${cursorDecoded.at.toISOString()}::timestamp, ${cursorDecoded.roomId})`
+        : Prisma.empty
+    }
+    ORDER BY "activityAt" DESC, m.room_id DESC
+    LIMIT ${limit + 1}
+  `
+  const hasMore = pageRows.length > limit
+  const pageRowsShown = hasMore ? pageRows.slice(0, limit) : pageRows
+  const pageOrder = new Map(pageRowsShown.map((r, i) => [r.roomId, i]))
 
-  const memberships = await db.chatRoomMember.findMany({
-    where: { userId, ...cursorWhere },
-    orderBy: [{ joinedAt: 'desc' }, { roomId: 'desc' }],
-    take: limit + 1,
+  const membershipRows = pageRowsShown.length === 0 ? [] : await db.chatRoomMember.findMany({
+    where: { userId, roomId: { in: pageRowsShown.map((r) => r.roomId) } },
     include: {
       room: {
         select: {
@@ -555,6 +584,9 @@ export async function listMyRooms(
       },
     },
   })
+  const memberships = membershipRows.sort(
+    (a, b) => (pageOrder.get(a.roomId) ?? 0) - (pageOrder.get(b.roomId) ?? 0),
+  )
 
   const dmRoomIds = [
     ...new Set(
@@ -645,10 +677,7 @@ export async function listMyRooms(
     }
   }
 
-  const hasMore = memberships.length > limit
-  const pageMemberships = hasMore ? memberships.slice(0, limit) : memberships
-
-  const items = pageMemberships.map((m) => {
+  const items = memberships.map((m) => {
     const isDm = m.room.id.startsWith('dm-')
     const peerProfilePictureUrl = isDm ? peerPictureByRoomId.get(m.room.id) ?? null : null
     const peerUsername = isDm ? peerUsernameByRoomId.get(m.room.id) ?? null : null
@@ -663,9 +692,8 @@ export async function listMyRooms(
     return { ...m, peerProfilePictureUrl, peerUsername, peerIsTrainer, lastMessage, hasUnread }
   })
 
-  const tail = pageMemberships[pageMemberships.length - 1]
-  const nextCursor =
-    hasMore && tail ? encodeRoomListCursor(tail.joinedAt, tail.room.id) : null
+  const tail = pageRowsShown[pageRowsShown.length - 1]
+  const nextCursor = hasMore && tail ? encodeRoomListCursor(tail.activityAt, tail.roomId) : null
 
   return { items, hasMore, nextCursor }
 }
@@ -783,7 +811,7 @@ export async function createRoom(
         update: {},
         create: { roomId, userId, role: 'MEMBER' },
       })
-      await fanoutChatRoomActivity(roomId, userId)
+      await fanoutChatRoomActivity(roomId, userId, 'joined')
     }
     return existingBeforeCreate
   }
@@ -814,7 +842,7 @@ export async function createRoom(
         _count: { select: { members: true } },
       },
     })
-    await fanoutChatRoomActivity(room.id, userId)
+    await fanoutChatRoomActivity(room.id, userId, 'joined')
     return room
   } catch (e) {
     const code = (e as { code?: unknown } | null)?.code
@@ -848,7 +876,7 @@ export async function createRoom(
         update: {},
         create: { roomId, userId, role: 'MEMBER' },
       })
-      await fanoutChatRoomActivity(roomId, userId)
+      await fanoutChatRoomActivity(roomId, userId, 'joined')
     }
     return existing
   }
@@ -1301,7 +1329,7 @@ export async function deleteGroupRoom(viewerUserId: string, roomId: string) {
     throw new AppError('Direct chats cannot be deleted as a group.', 400, 'CHAT_DM_DELETE_GROUP_INVALID_400')
   }
   await assertRoomModerator(viewerUserId, roomId)
-  await fanoutChatRoomActivity(roomId, viewerUserId)
+  await fanoutChatRoomActivity(roomId, viewerUserId, 'removed')
   await db.chatRoom.delete({ where: { id: roomId } })
   return { deleted: true as const }
 }
@@ -1439,7 +1467,7 @@ export async function updateGroupRoomName(
     data: { name: trimmed },
     select: { id: true, name: true },
   })
-  await fanoutChatRoomActivity(roomId, viewerUserId)
+  await fanoutChatRoomActivity(roomId, viewerUserId, 'updated')
   return room
 }
 

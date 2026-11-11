@@ -29,7 +29,7 @@ import {
   toPostAuthorUser,
   type FeedListActivityRow,
 } from './feedSerialization.js'
-import { supabase } from '../config/supabase.js'
+import { broadcastRealtime } from '../helpers/realtimeBroadcast.js'
 import { REALTIME_EVENTS } from '../constants/realtime-events.js'
 import { commentPreviewForNotification } from '../helpers/comment-content.js'
 import { actorDisplayLabel, emitNotification } from './notifications.service.js'
@@ -47,15 +47,7 @@ async function safeBroadcast(
   event: string,
   payload: unknown,
 ): Promise<void> {
-  try {
-    await supabase.channel(channelName).send({
-      type: 'broadcast',
-      event,
-      payload,
-    })
-  } catch {
-    // Realtime failures should not break primary write APIs.
-  }
+  await broadcastRealtime(channelName, event, payload)
 }
 
 async function broadcastPostEngagement(postId: string): Promise<void> {
