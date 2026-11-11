@@ -6,6 +6,8 @@
  * Dry run by default: lists what it would change and how much that saves.
  * Files the database lists but storage no longer has are skipped, then listed
  * at the end with where they are still used (a current avatar, a post).
+ * Photos linked from another site (a Google sign-in avatar is stored as its
+ * full URL) are not ours to shrink: they are only checked to still load.
  *
  * With --apply, each original is first saved under --backup (default
  * ./storage-backup, ignored by git) and only then replaced in place: same
@@ -87,9 +89,14 @@ const docs = await db.document.findMany({
   take: limit,
 })
 
+/** A full URL, not a path in our buckets: Google sign-in avatars are saved this way. */
+const isExternal = (filePath: string) => /^https?:\/\//i.test(filePath)
+const external = docs.filter((d) => isExternal(d.filePath))
+const stored = docs.filter((d) => !isExternal(d.filePath))
+
 const totals = { before: 0, after: 0, changed: 0, kept: 0, missing: 0, failed: 0 }
 const missing: typeof docs = []
-for (const doc of docs) {
+for (const doc of stored) {
   const category = doc.category as Category
   const bucket = category === 'PROFILE_PICTURE' ? 'profiles' : 'documents'
   const download = await supabaseAdmin.storage.from(bucket).download(doc.filePath)
@@ -136,10 +143,31 @@ for (const doc of docs) {
 }
 
 console.log(
-  `\n${docs.length} checked: ${totals.changed} ${apply ? 'shrunk' : 'would shrink'}, ${totals.kept} already small, ` +
+  `\n${stored.length} checked: ${totals.changed} ${apply ? 'shrunk' : 'would shrink'}, ${totals.kept} already small, ` +
     `${totals.missing} missing in storage, ${totals.failed} failed.`,
 )
 console.log(`${mb(totals.before)} -> ${mb(totals.after)}`)
+
+/** Whether a photo on another site still loads. Reads only. */
+async function loads(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+    await res.body?.cancel()
+    return res.ok
+  } catch {
+    return false
+  }
+}
+const brokenExternal: typeof docs = []
+for (const doc of external) {
+  if (!(await loads(doc.filePath))) brokenExternal.push(doc)
+}
+if (external.length > 0) {
+  console.log(
+    `${external.length} linked from another site (Google sign-in photos), not in our storage: ` +
+      `${external.length - brokenExternal.length} load, ${brokenExternal.length} broken.`,
+  )
+}
 
 /** Where a file that storage no longer has is still referenced. Reads only. */
 async function usedBy(doc: (typeof docs)[number]): Promise<string> {
@@ -169,6 +197,12 @@ if (missing.length > 0) {
   for (const doc of missing) {
     const bucket = doc.category === 'PROFILE_PICTURE' ? 'profiles' : 'documents'
     console.log(`  ${bucket}/${doc.filePath}  (${doc.createdAt.toISOString().slice(0, 10)})  ${await usedBy(doc)}`)
+  }
+}
+if (brokenExternal.length > 0) {
+  console.log('\nLinked from another site, no longer loading:')
+  for (const doc of brokenExternal) {
+    console.log(`  ${doc.filePath}  (${doc.createdAt.toISOString().slice(0, 10)})  ${await usedBy(doc)}`)
   }
 }
 await db.$disconnect()
