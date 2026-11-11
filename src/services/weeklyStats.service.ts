@@ -10,16 +10,25 @@ import {
   cacheSet,
   type CachedResult,
 } from '../helpers/cache.js'
-
-export function startOfWeekUTC(d: Date): Date {
-  const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
-  const day = x.getUTCDay()
-  const diff = (day + 6) % 7
-  x.setUTCDate(x.getUTCDate() - diff)
-  return x
-}
+import { localWeekStartDate, weekRange } from '../helpers/appCalendar.js'
 
 type WeeklyStatsCachePayload = { row: WeeklyStats | null }
+
+/** Totals for the activities that started in the local week beginning on `weekStart` (a Monday). */
+async function sumWeek(userId: string, weekStart: Date) {
+  const { start, end } = weekRange(weekStart)
+  const agg = await db.activity.aggregate({
+    where: { userId, startedAt: { gte: start, lt: end } },
+    _sum: { distance: true, calories: true, duration: true },
+    _count: true,
+  })
+  return {
+    totalKm: agg._sum.distance ?? 0,
+    totalCal: agg._sum.calories ?? 0,
+    totalTime: agg._sum.duration ?? 0,
+    activities: agg._count,
+  }
+}
 
 export async function getMyWeeklyStats(
   userId: string,
@@ -29,7 +38,7 @@ export async function getMyWeeklyStats(
   if (userType !== 'ATHLETE' && userType !== 'TRAINER' && userType !== 'ADMIN' && userType !== 'SUPER_ADMIN') {
     throw new AppError('Forbidden', 403, 'FORBIDDEN_403')
   }
-  const start = weekStart ? new Date(`${weekStart}T00:00:00.000Z`) : startOfWeekUTC(new Date())
+  const start = weekStart ? new Date(`${weekStart}T00:00:00.000Z`) : localWeekStartDate(new Date())
   const weekKey = start.toISOString().slice(0, 10)
   const cacheKey = `${CACHE_PREFIX}weekly-stats:${userId}:${weekKey}`
   const hit = await cacheGet<WeeklyStatsCachePayload>(cacheKey)
@@ -37,11 +46,17 @@ export async function getMyWeeklyStats(
     return { data: hit.row, cache: 'HIT' }
   }
 
-  const row = await db.weeklyStats.findUnique({
-    where: {
-      userId_weekStart: { userId, weekStart: start },
-    },
-  })
+  // Summed from the activities rather than read back: a stored row can be stale,
+  // and rows written before weeks followed the app's time zone used UTC weeks.
+  const totals = await sumWeek(userId, start)
+  const row =
+    totals.activities > 0
+      ? await db.weeklyStats.upsert({
+          where: { userId_weekStart: { userId, weekStart: start } },
+          create: { userId, weekStart: start, ...totals },
+          update: totals,
+        })
+      : null
   await cacheSet(cacheKey, { row } satisfies WeeklyStatsCachePayload, env.CACHE_WEEKLY_STATS_TTL_SEC)
   return { data: row, cache: 'MISS' }
 }
@@ -51,8 +66,7 @@ export async function getWeeklyStatsHistory(userId: string, userType: UserType, 
     throw new AppError('Forbidden', 403, 'FORBIDDEN_403')
   }
   const n = Math.min(Math.max(weeks, 1), 52)
-  const now = new Date()
-  const currentWeekStart = startOfWeekUTC(now)
+  const currentWeekStart = localWeekStartDate(new Date())
   const weekStarts: Date[] = []
   for (let w = n - 1; w >= 0; w--) {
     const ws = new Date(currentWeekStart)
@@ -60,19 +74,8 @@ export async function getWeeklyStatsHistory(userId: string, userType: UserType, 
     weekStarts.push(ws)
   }
 
-  const existingRows = await db.weeklyStats.findMany({
-    where: {
-      userId,
-      weekStart: { in: weekStarts },
-    },
-  })
-  const existingByWeek = new Map(
-    existingRows.map((row) => [row.weekStart.toISOString().slice(0, 10), row]),
-  )
-
-  const minWeekStart = weekStarts[0]!
-  const maxWeekEnd = new Date(weekStarts[weekStarts.length - 1]!)
-  maxWeekEnd.setUTCDate(maxWeekEnd.getUTCDate() + 7)
+  const minWeekStart = weekRange(weekStarts[0]!).start
+  const maxWeekEnd = weekRange(weekStarts[weekStarts.length - 1]!).end
 
   type AggregateRow = {
     weekStart: Date
@@ -81,9 +84,10 @@ export async function getWeeklyStatsHistory(userId: string, userType: UserType, 
     totalTime: number
     activities: bigint
   }
+  // `started_at` holds UTC without a zone: read it as UTC, then as local wall time.
   const aggregateRows = await db.$queryRaw<AggregateRow[]>(Prisma.sql`
     SELECT
-      date_trunc('week', a.started_at AT TIME ZONE 'UTC')::timestamp AS "weekStart",
+      date_trunc('week', (a.started_at AT TIME ZONE 'UTC') AT TIME ZONE ${env.APP_TIMEZONE})::date AS "weekStart",
       COALESCE(SUM(a.distance_km), 0)::double precision AS "totalKm",
       COALESCE(SUM(a.calories), 0)::double precision AS "totalCal",
       COALESCE(SUM(a.duration_sec), 0)::double precision AS "totalTime",
@@ -108,18 +112,6 @@ export async function getWeeklyStatsHistory(userId: string, userType: UserType, 
 
   for (const ws of weekStarts) {
     const weekKey = ws.toISOString().slice(0, 10)
-    const existing = existingByWeek.get(weekKey)
-    if (existing) {
-      out.push({
-        weekStart: weekKey,
-        totalKm: existing.totalKm,
-        totalCal: existing.totalCal,
-        totalTime: existing.totalTime,
-        activities: existing.activities,
-      })
-      continue
-    }
-
     const aggregate = aggregateByWeek.get(weekKey)
     out.push({
       weekStart: weekKey,
@@ -132,27 +124,9 @@ export async function getWeeklyStatsHistory(userId: string, userType: UserType, 
   return out
 }
 
+/** `weekStart` is the local Monday (a calendar date), from `localWeekStartDate`. */
 export async function upsertWeeklyStatsFromActivities(userId: string, weekStart: Date) {
-  const weekEnd = new Date(weekStart)
-  weekEnd.setUTCDate(weekEnd.getUTCDate() + 7)
-
-  const agg = await db.activity.aggregate({
-    where: {
-      userId,
-      startedAt: { gte: weekStart, lt: weekEnd },
-    },
-    _sum: {
-      distance: true,
-      calories: true,
-      duration: true,
-    },
-    _count: true,
-  })
-
-  const totalKm = agg._sum.distance ?? 0
-  const totalCal = agg._sum.calories ?? 0
-  const totalTime = agg._sum.duration ?? 0
-  const activities = agg._count
+  const { totalKm, totalCal, totalTime, activities } = await sumWeek(userId, weekStart)
 
   const row = await db.weeklyStats.upsert({
     where: {

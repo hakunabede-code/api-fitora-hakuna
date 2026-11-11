@@ -4,35 +4,17 @@ import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import { env } from '../config/env.js'
 import { CACHE_PREFIX, cacheGet, cacheSet, type CachedResult } from '../helpers/cache.js'
+import { localWeekStartDate, monthRange, weekRange } from '../helpers/appCalendar.js'
 
 export type LeaderboardPeriod = 'week' | 'month' | 'all'
 export type LeaderboardMetric = 'distance' | 'calories'
 
-function startOfWeekUTC(d: Date): Date {
-  const x = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))
-  const day = x.getUTCDay()
-  const diff = (day + 6) % 7
-  x.setUTCDate(x.getUTCDate() - diff)
-  x.setUTCHours(0, 0, 0, 0)
-  return x
-}
-
-function startOfMonthUTC(d: Date): Date {
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1, 0, 0, 0, 0))
-}
-
+/** This week and this month in the app's time zone, so the board starts over at local midnight. */
 function rangeForPeriod(period: LeaderboardPeriod, now = new Date()): { start: Date; end: Date } {
   if (period === 'all') {
     return { start: new Date(0), end: new Date(8640000000000000) }
   }
-  const start = period === 'week' ? startOfWeekUTC(now) : startOfMonthUTC(now)
-  const end = new Date(start)
-  if (period === 'week') {
-    end.setUTCDate(end.getUTCDate() + 7)
-  } else {
-    end.setUTCMonth(end.getUTCMonth() + 1)
-  }
-  return { start, end }
+  return period === 'week' ? weekRange(localWeekStartDate(now)) : monthRange(now)
 }
 
 type RankedRow = {

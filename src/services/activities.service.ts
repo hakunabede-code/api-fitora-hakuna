@@ -6,7 +6,8 @@ import {
   invalidateLeaderboardCaches,
   invalidateWeeklyStatsCaches,
 } from './cacheInvalidation.service.js'
-import { startOfWeekUTC, upsertWeeklyStatsFromActivities } from './weeklyStats.service.js'
+import { upsertWeeklyStatsFromActivities } from './weeklyStats.service.js'
+import { localWeekStartDate } from '../helpers/appCalendar.js'
 import logger from '../config/logger.js'
 import {
   DETAIL_ROUTE_MAX_POINTS,
@@ -19,7 +20,7 @@ function canManageAll(userType: UserType) {
 }
 
 function scheduleActivityDerivedStats(userId: string, startedAt: Date): void {
-  const weekStart = startOfWeekUTC(startedAt)
+  const weekStart = localWeekStartDate(startedAt)
   void upsertWeeklyStatsFromActivities(userId, weekStart).catch((e) => {
     logger.warn({ err: (e as Error).message, userId }, 'Weekly stats upsert from activity failed')
   })
