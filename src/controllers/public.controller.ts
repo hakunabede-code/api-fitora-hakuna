@@ -33,6 +33,13 @@ export const getPublicLeaderboard = async (c: Context<AppEnv>): Promise<Response
   return response(c, 200, 'Leaderboard retrieved successfully', data)
 }
 
+export const searchPublicPeople = async (c: Context<AppEnv>): Promise<Response> => {
+  const q = c.get('validatedQuery') as { q: string; limit: number }
+  const items = await followsService.searchPeople(q.q, q.limit)
+  c.header('Cache-Control', PUBLIC_CACHE_CONTROL)
+  return response(c, 200, 'People retrieved successfully', items)
+}
+
 export const listPublicSuggestions = async (c: Context<AppEnv>): Promise<Response> => {
   const q = c.get('validatedQuery') as { limit: number }
   const items = await followsService.listPublicSuggestions(q.limit)

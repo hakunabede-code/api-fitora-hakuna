@@ -3,6 +3,7 @@ import type { AppEnv } from '../types/context.js'
 import { validateZod } from '../middleware/validateZod.middleware.js'
 import * as ctrl from '../controllers/public.controller.js'
 import { leaderboardQuerySchema } from '../validations/leaderboard.validation.js'
+import { peopleSearchQuerySchema } from '../validations/follows.validation.js'
 import {
   publicFeedQuerySchema,
   publicPostIdParamsSchema,
@@ -16,5 +17,6 @@ publicRoutes.get('/feed', validateZod(publicFeedQuerySchema, 'query'), ctrl.list
 publicRoutes.get('/posts/:id', validateZod(publicPostIdParamsSchema, 'params'), ctrl.getPublicPost)
 publicRoutes.get('/leaderboard', validateZod(leaderboardQuerySchema, 'query'), ctrl.getPublicLeaderboard)
 publicRoutes.get('/suggestions', validateZod(publicSuggestionsQuerySchema, 'query'), ctrl.listPublicSuggestions)
+publicRoutes.get('/search', validateZod(peopleSearchQuerySchema, 'query'), ctrl.searchPublicPeople)
 
 export default publicRoutes
