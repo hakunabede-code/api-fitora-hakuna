@@ -295,13 +295,14 @@ async function listExploreRoutePostsUncached(viewerUserId: string, page: number,
       AND COALESCE(lc.like_count, 0) > 0
       AND a.route IS NOT NULL
       AND jsonb_typeof(a.route::jsonb) = 'object'
-      AND (
-        (a.route::jsonb ? 'path' AND jsonb_array_length(COALESCE(a.route::jsonb->'path', '[]'::jsonb)) >= 2)
-        OR (a.route::jsonb ? 'trackedPath' AND jsonb_array_length(COALESCE(a.route::jsonb->'trackedPath', '[]'::jsonb)) >= 2)
-        OR (a.route::jsonb ? 'routePath' AND jsonb_array_length(COALESCE(a.route::jsonb->'routePath', '[]'::jsonb)) >= 2)
-        OR (NULLIF(btrim(a.route::jsonb->>'routeId'), '') IS NOT NULL)
-        OR (NULLIF(btrim(a.route::jsonb->>'id'), '') IS NOT NULL)
-      )
+      -- Only routes with recorded points: the Explore card draws the line. A route id
+      -- alone (a free run, an old preset) has nothing to draw, and counting it made
+      -- pages come back short once the app dropped it.
+      AND GREATEST(
+        jsonb_array_length(CASE WHEN jsonb_typeof(a.route::jsonb->'path') = 'array' THEN a.route::jsonb->'path' ELSE '[]'::jsonb END),
+        jsonb_array_length(CASE WHEN jsonb_typeof(a.route::jsonb->'trackedPath') = 'array' THEN a.route::jsonb->'trackedPath' ELSE '[]'::jsonb END),
+        jsonb_array_length(CASE WHEN jsonb_typeof(a.route::jsonb->'routePath') = 'array' THEN a.route::jsonb->'routePath' ELSE '[]'::jsonb END)
+      ) >= 2
   `
 
   const [idRows, countRows] = await Promise.all([
