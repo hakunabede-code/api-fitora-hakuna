@@ -339,6 +339,36 @@ export async function listPublicSuggestions(limit: number) {
   return users
 }
 
+/**
+ * Explore search: active athletes and trainers whose username or name contains
+ * `q`. Usernames that start with it come first, then the most followed. The
+ * viewer is left out of their own results; a guest search passes no viewer.
+ */
+export async function searchPeople(q: string, limit: number, viewerId?: string) {
+  const term = q.trim()
+  const rows = await db.user.findMany({
+    where: {
+      deletedAt: null,
+      status: 'ACTIVE',
+      type: { in: ['ATHLETE', 'TRAINER'] },
+      ...(viewerId ? { userId: { not: viewerId } } : {}),
+      OR: [
+        { username: { contains: term, mode: 'insensitive' } },
+        { name: { contains: term, mode: 'insensitive' } },
+      ],
+    },
+    orderBy: [{ followers: { _count: 'desc' } }, { username: 'asc' }],
+    // Read a few more than asked so usernames starting with the term can go first.
+    take: Math.min(limit * 3, 60),
+    select: publicUserSelect,
+  })
+  const lower = term.toLowerCase()
+  const startsWithTerm = (u: (typeof rows)[number]) => (u.username ?? '').toLowerCase().startsWith(lower)
+  return [...rows.filter(startsWithTerm), ...rows.filter((u) => !startsWithTerm(u))]
+    .slice(0, limit)
+    .map(withPublicTrainerProfile)
+}
+
 /** Paginated athletes the viewer does not follow — Explore People tab (not the suggestions shortcut). */
 export async function listExplorePeople(
   viewerId: string,

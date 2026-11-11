@@ -6,6 +6,7 @@ import type { AppEnv } from '../types/context.js'
 
 const getPublicLeaderboard = vi.fn()
 const listPublicSuggestions = vi.fn()
+const searchPeople = vi.fn()
 
 vi.mock('../services/publicFeed.service.js', () => ({
   PUBLIC_FEED_MAX: 30,
@@ -17,6 +18,7 @@ vi.mock('../services/leaderboard.service.js', () => ({
 }))
 vi.mock('../services/follows.service.js', () => ({
   listPublicSuggestions: (...a: unknown[]) => listPublicSuggestions(...a),
+  searchPeople: (...a: unknown[]) => searchPeople(...a),
 }))
 
 const { default: publicRoutes } = await import('./public.routes.js')
@@ -32,6 +34,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   getPublicLeaderboard.mockResolvedValue(board)
   listPublicSuggestions.mockResolvedValue([{ userId: 'u1', username: 'runner' }])
+  searchPeople.mockResolvedValue([{ userId: 'u2', username: 'amirul' }])
 })
 
 describe('GET /public/leaderboard', () => {
@@ -77,5 +80,31 @@ describe('GET /public/suggestions', () => {
     const res = await app.request('/api/v1/public/suggestions?limit=5000')
     expect(res.status).toBe(422)
     expect(listPublicSuggestions).not.toHaveBeenCalled()
+  })
+})
+
+describe('GET /public/search', () => {
+  it('searches people without a session, for no particular viewer', async () => {
+    const res = await app.request('/api/v1/public/search?q=ami')
+    expect(res.status).toBe(200)
+    expect(searchPeople).toHaveBeenCalledWith('ami', 10)
+    const body = (await res.json()) as { data: { username: string }[] }
+    expect(body.data[0]!.username).toBe('amirul')
+  })
+
+  it.each([
+    ['too short a term', 'q=a'],
+    ['no term', ''],
+    ['SQL wildcards', 'q=%25ami%25'],
+    ['too many results', 'q=ami&limit=500'],
+  ])('refuses %s', async (_label, query) => {
+    const res = await app.request(`/api/v1/public/search?${query}`)
+    expect(res.status).toBe(422)
+    expect(searchPeople).not.toHaveBeenCalled()
+  })
+
+  it('accepts names with spaces, dots and apostrophes', async () => {
+    const res = await app.request(`/api/v1/public/search?q=${encodeURIComponent("Nur 'Ain.")}`)
+    expect(res.status).toBe(200)
   })
 })

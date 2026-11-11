@@ -62,6 +62,13 @@ export const listFollowing = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 200, 'Following retrieved successfully', items, null, [], meta, links)
 }
 
+export const searchPeople = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const q = c.get('validatedQuery') as { q: string; limit: number }
+  const items = await followsService.searchPeople(q.q, q.limit, user.userId)
+  return response(c, 200, 'People retrieved successfully', items)
+}
+
 export const getSuggestions = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const q = c.get('validatedQuery') as { limit: number }

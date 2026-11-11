@@ -9,6 +9,7 @@ import {
   followListParamsSchema,
   followSuggestionsQuerySchema,
   followListQuerySchema,
+  peopleSearchQuerySchema,
   publicProfileParamsSchema,
   followStatusParamsSchema,
   reportUserBodySchema,
@@ -45,6 +46,7 @@ follows.get(
   ctrl.listPublicPostsForViewer,
 )
 
+follows.get('/search', validateZod(peopleSearchQuerySchema, 'query'), ctrl.searchPeople)
 follows.get(
   '/suggestions',
   validateZod(followSuggestionsQuerySchema, 'query'),
