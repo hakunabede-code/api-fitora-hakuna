@@ -284,7 +284,8 @@ async function listExploreRoutePostsUncached(viewerUserId: string, page: number,
       AND u.deleted_at IS NULL
       AND a.is_public = true
       AND a.distance_km >= 1
-      AND COALESCE(lc.like_count, 0) > 0
+      -- Liked routes come first (ORDER BY below), but a new route is listed too:
+      -- requiring a like kept it out of sight of anyone who could like it.
       AND a.route IS NOT NULL
       AND jsonb_typeof(a.route::jsonb) = 'object'
       -- Only routes with recorded points: the Explore card draws the line. A route id
