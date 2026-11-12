@@ -9,6 +9,7 @@ import {
   invalidateFollowDiscoveryCaches,
 } from './cacheInvalidation.service.js'
 import { profilePictureDocs } from './auth/userPayload.js'
+import { summarizeRatings } from '../helpers/ratingSummary.js'
 import { batchResolvePostImages } from './postImageUrl.service.js'
 import {
   feedListActivitySelect,
@@ -77,17 +78,16 @@ export function formatPublicTrainerProfile(
   trainerProfile: PublicTrainerProfileRow | null | undefined,
 ) {
   if (!trainerProfile) return null
-  const reviewCount = trainerProfile.reviews?.length ?? 0
-  const avgRating =
-    reviewCount > 0
-      ? trainerProfile.reviews.reduce((sum, review) => sum + review.rating, 0) / reviewCount
-      : null
+  const { avgRating, reviewCount, ratingCounts } = summarizeRatings(
+    (trainerProfile.reviews ?? []).map((review) => review.rating),
+  )
   const { reviews: _reviews, ...rest } = trainerProfile
   void _reviews
   return {
     ...rest,
     avgRating,
     reviewCount,
+    ratingCounts,
   }
 }
 
