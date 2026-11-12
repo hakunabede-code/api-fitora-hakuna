@@ -25,6 +25,38 @@ import {
   userInclude,
 } from './userPayload.js'
 import { buildGeneratedUsername } from './username.js'
+import { copyGoogleAvatarToStorage } from './googleAvatar.js'
+import { scheduleBackground } from '../../helpers/scheduleBackground.js'
+
+function googleAvatarUrlOf(user: { user_metadata?: Record<string, unknown> }): string | null {
+  return (
+    (user.user_metadata?.avatar_url as string | undefined)?.trim() ||
+    (user.user_metadata?.picture as string | undefined)?.trim() ||
+    null
+  )
+}
+
+/**
+ * Use the Google photo as the profile picture. The link is saved at once so sign-in
+ * never waits on it; a WebP copy in our storage then replaces it in the background.
+ */
+async function seedGoogleAvatar(userId: string, googleAvatarUrl: string): Promise<void> {
+  const doc = await documentRepository.create({
+    data: {
+      userId,
+      fileName: 'google-avatar.jpg',
+      originalName: 'google-avatar.jpg',
+      mimeType: 'image/jpeg',
+      fileSize: 0,
+      filePath: googleAvatarUrl,
+      fileUrl: googleAvatarUrl,
+      category: 'PROFILE_PICTURE',
+    },
+  })
+  scheduleBackground('google-avatar-copy', async () => {
+    await copyGoogleAvatarToStorage(doc)
+  })
+}
 
 /**
  * Browser OAuth gives a Supabase session in localStorage only. Call with refresh_token after Google redirect.
@@ -103,24 +135,10 @@ export const establishOAuthSession = async (
       },
     })
 
-    const googleAvatarUrl =
-      (sessionUser.user_metadata?.avatar_url as string | undefined)?.trim() ||
-      (sessionUser.user_metadata?.picture as string | undefined)?.trim() ||
-      null
+    const googleAvatarUrl = googleAvatarUrlOf(sessionUser)
     if (googleAvatarUrl) {
       try {
-        await documentRepository.create({
-          data: {
-            userId: sessionUser.id,
-            fileName: 'google-avatar.jpg',
-            originalName: 'google-avatar.jpg',
-            mimeType: 'image/jpeg',
-            fileSize: 0,
-            filePath: googleAvatarUrl,
-            fileUrl: googleAvatarUrl,
-            category: 'PROFILE_PICTURE',
-          },
-        })
+        await seedGoogleAvatar(sessionUser.id, googleAvatarUrl)
       } catch (err) {
         logger.warn({ err, userId: sessionUser.id }, 'Failed to seed Google avatar as profile picture')
       }
@@ -140,24 +158,10 @@ export const establishOAuthSession = async (
 
   // Backfill Google avatar for existing OAuth users who have no profile picture.
   if (sessionHasGoogle && dbUser.documents?.length === 0) {
-    const googleAvatarUrl =
-      (sessionUser.user_metadata?.avatar_url as string | undefined)?.trim() ||
-      (sessionUser.user_metadata?.picture as string | undefined)?.trim() ||
-      null
+    const googleAvatarUrl = googleAvatarUrlOf(sessionUser)
     if (googleAvatarUrl) {
       try {
-        await documentRepository.create({
-          data: {
-            userId: dbUser.userId,
-            fileName: 'google-avatar.jpg',
-            originalName: 'google-avatar.jpg',
-            mimeType: 'image/jpeg',
-            fileSize: 0,
-            filePath: googleAvatarUrl,
-            fileUrl: googleAvatarUrl,
-            category: 'PROFILE_PICTURE',
-          },
-        })
+        await seedGoogleAvatar(dbUser.userId, googleAvatarUrl)
         dbUser = await userRepository.findUnique({
           where: { userId: sessionUser.id },
           include: userInclude,
