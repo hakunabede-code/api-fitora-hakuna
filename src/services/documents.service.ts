@@ -17,7 +17,7 @@ import type { UserType } from '@prisma/client'
 
 const SIGNED_URL_TTL_SEC = 3600
 
-async function invalidateCachesAfterDocumentChange(
+export async function invalidateCachesAfterDocumentChange(
   userId: string,
   category: FileCategory,
 ): Promise<void> {
