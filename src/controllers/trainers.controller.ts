@@ -21,7 +21,7 @@ export const searchTrainers = async (c: Context<AppEnv>): Promise<Response> => {
 
 export const listTrainerReviews = async (c: Context<AppEnv>): Promise<Response> => {
   const { trainerId } = c.get('validatedParams') as { trainerId: string }
-  const q = c.get('validatedQuery') as { page: number; limit: number }
+  const q = c.get('validatedQuery') as { page: number; limit: number; rating?: number }
   const { items, total } = await trainerReviewsService.listTrainerReviews(trainerId, q)
   const { meta, links } = buildPagination(c, q.page, q.limit, total)
   return response(c, 200, 'Trainer reviews retrieved successfully', items, null, [], meta, links)
