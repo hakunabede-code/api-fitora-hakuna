@@ -61,10 +61,10 @@ export async function resolveApprovedTrainer(trainerId: string) {
 
 export async function listTrainerReviews(
   trainerId: string,
-  query: { page: number; limit: number },
+  query: { page: number; limit: number; rating?: number },
 ) {
   await resolveApprovedTrainer(trainerId)
-  const where = { trainerId }
+  const where = query.rating ? { trainerId, rating: query.rating } : { trainerId }
   const skip = (query.page - 1) * query.limit
   const [rows, total] = await Promise.all([
     db.trainerReview.findMany({

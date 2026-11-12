@@ -8,6 +8,8 @@ export const trainerIdParamsSchema = z.object({
 export const trainerReviewsListQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
+  /** Only reviews with this many stars. */
+  rating: z.coerce.number().int().min(1).max(5).optional(),
 })
 
 export const trainerSearchQuerySchema = z.object({
