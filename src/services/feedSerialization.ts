@@ -82,7 +82,9 @@ export const DETAIL_ROUTE_MAX_POINTS = 1000
  * so list endpoints stay responsive.
  *
  * Pass `privacySeed` (the activity id) whenever the viewer is not the owner: the
- * ends of each path are then trimmed — see `helpers/routePrivacy.ts`.
+ * ends of each path are then trimmed — see `helpers/routePrivacy.ts`. When a route
+ * was recorded but lies wholly near its start and finish, nothing is left to draw;
+ * `privacyHidden: true` then tells the app the line is hidden, not missing.
  */
 export function thinActivityRouteForFeedJson(
   route: Prisma.JsonValue | null | undefined,
@@ -99,18 +101,23 @@ export function thinActivityRouteForFeedJson(
     if (typeof v === 'string') next[k] = v
   }
 
+  let recorded = false
+  let shown = false
   for (const key of ['path', 'routePath', 'trackedPath'] as const) {
     const v = o[key]
     if (!Array.isArray(v)) continue
     const parsed = parseLatLngTuples(v)
+    if (parsed.length >= 2) recorded = true
     const pts =
       privacySeed === undefined
         ? parsed
         : trimRoutePathEnds(parsed, routePrivacyRadiusMeters(privacySeed))
     if (pts.length >= 2) {
       next[key] = downsampleLatLngPath(pts, maxPathPoints)
+      shown = true
     }
   }
+  if (recorded && !shown) next.privacyHidden = true
 
   return Object.keys(next).length ? (next as Prisma.JsonObject) : null
 }
