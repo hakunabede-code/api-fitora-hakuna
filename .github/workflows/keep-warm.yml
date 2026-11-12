@@ -1,20 +1,25 @@
-# Render's free plan sleeps a service after ~15 min without traffic, and the
-# first request after that waits 30–60 s for a cold start. Pinging /health every
-# 10 min keeps it awake (one always-on service fits the 750 free hours/month)
-# and keeps the DB pool and Redis connection warm too.
+# Keeping the API awake is an outside monitor's job, not this workflow's.
 #
-# /health runs `SELECT 1`, so it is also database activity: Supabase pauses a
-# free project after 7 days of low activity and only a manual restore brings it
-# back. The run fails when /health answers 503 (database or Redis down, or the
-# project paused), so GitHub's failed-run email is the alarm.
+# Render's free plan sleeps a service after ~15 min without traffic, and the first
+# request after that waits 30–60 s for a cold start. Point a free uptime monitor
+# (UptimeRobot, every 5 min) at https://api-fitora-rnn2.onrender.com/api/v1/health
+# to keep it awake; one always-on service fits Render's 750 free hours a month.
+# A 10-minute cron here did not: GitHub runs schedules late or skips them under
+# load (the API was found asleep, a 43 s cold start, on 2026-11-11), and ~4,300
+# runs a month would use up the 2,000 free Actions minutes of a private repo and
+# stop CI with them.
 #
-# GitHub only runs schedules from the default branch, and may delay them under
-# load — this narrows cold starts, it cannot guarantee zero.
+# This daily run stays as the backstop for the database. /health runs `SELECT 1`,
+# and Supabase pauses a free project after 7 days of low activity, with only a
+# manual restore to bring it back. The run fails when /health answers 503
+# (database or Redis down, or the project paused), so GitHub's failed-run email is
+# the alarm. GitHub only runs schedules from the default branch.
 name: keep-warm
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    # 09:17 in Kuala Lumpur; off the top of the hour, when GitHub is busiest.
+    - cron: '17 1 * * *'
   workflow_dispatch:
 
 jobs:
