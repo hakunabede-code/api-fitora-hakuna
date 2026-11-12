@@ -7,6 +7,7 @@ import type { AppEnv } from './types/context.js'
 import { requestId } from './middleware/requestId.middleware.js'
 import { httpLogger } from './middleware/httpLogger.middleware.js'
 import { apiRateLimit } from './middleware/rateLimit.middleware.js'
+import { requestBodyLimit } from './middleware/bodyLimit.middleware.js'
 import { idempotency } from './middleware/idempotency.middleware.js'
 import { errorHandler } from './middleware/errorHandler.middleware.js'
 import { env } from './config/env.js'
@@ -79,6 +80,7 @@ app.use('*', cors({
 }))
 
 app.use('/api/v1/*', apiRateLimit)
+app.use('/api/v1/*', requestBodyLimit)
 app.use('/api/v1/*', idempotency)
 app.route('/api/v1', api)
 
