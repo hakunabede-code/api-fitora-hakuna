@@ -128,6 +128,39 @@ describe('listMyRooms', () => {
     })
   })
 
+  it('gives each room the number of unread messages for the badge', async () => {
+    const readAt = new Date('2026-11-12T10:00:00.000Z')
+    m.queryRaw
+      .mockResolvedValueOnce([{ roomId: 'dm-x', activityAt: new Date('2026-11-12T11:00:00.000Z') }])
+      .mockResolvedValueOnce([{ room_id: 'dm-x', last_read_at: readAt, joined_at: new Date('2025-01-01') }])
+      .mockResolvedValueOnce([{ roomId: 'dm-x', unread: 7 }])
+      .mockResolvedValueOnce([
+        { roomId: 'dm-x', content: 'jom', createdAt: new Date('2026-11-12T11:00:00.000Z'), userId: PEER, username: 'amirulhakimi', name: null },
+      ])
+      .mockResolvedValue([])
+    m.memberFindMany.mockResolvedValueOnce([membership('dm-x')]).mockResolvedValue([])
+
+    const page = await listMyRooms(ME, { limit: 10 })
+
+    expect(page.items[0]).toMatchObject({ hasUnread: true, unreadCount: 7 })
+  })
+
+  it("reads as no unread when the last message is the viewer's own", async () => {
+    m.queryRaw
+      .mockResolvedValueOnce([{ roomId: 'dm-x', activityAt: new Date('2026-11-12T11:00:00.000Z') }])
+      .mockResolvedValueOnce([{ room_id: 'dm-x', last_read_at: new Date('2026-11-12T10:00:00.000Z'), joined_at: new Date('2025-01-01') }])
+      .mockResolvedValueOnce([{ roomId: 'dm-x', unread: 2 }])
+      .mockResolvedValueOnce([
+        { roomId: 'dm-x', content: 'ok', createdAt: new Date('2026-11-12T11:00:00.000Z'), userId: ME, username: 'pulse_qa', name: null },
+      ])
+      .mockResolvedValue([])
+    m.memberFindMany.mockResolvedValueOnce([membership('dm-x')]).mockResolvedValue([])
+
+    const page = await listMyRooms(ME, { limit: 10 })
+
+    expect(page.items[0]).toMatchObject({ hasUnread: false, unreadCount: 0 })
+  })
+
   it('pages on from the cursor', async () => {
     m.queryRaw.mockResolvedValue([])
     await listMyRooms(ME, { limit: 2, cursor: encodeRoomListCursor(new Date('2026-11-01T00:00:00.000Z'), 'grp-quiet') })

@@ -24,6 +24,8 @@ export const COMMUNITY_CHAT_ROOM_ID = 'fitora-community'
 
 const DM_SYNC_COOLDOWN_SEC = 86_400
 const DEFAULT_ROOMS_PAGE_SIZE = 50
+/** The inbox badge counts unread messages up to here ("99+" beyond). */
+export const UNREAD_COUNT_CAP = 100
 
 /** Inbox pages run newest activity first; the cursor is the last row's activity time and room. */
 export function encodeRoomListCursor(activityAt: Date, roomId: string): string {
@@ -638,6 +640,34 @@ export async function listMyRooms(
     }
   }
 
+  /**
+   * How many messages from others came after the viewer's read cursor, per room, for
+   * the inbox badge. Counted up to UNREAD_COUNT_CAP so a busy community room stays
+   * cheap; the app shows "99+" from there.
+   */
+  const unreadCountByRoomId = new Map<string, number>()
+  if (roomIds.length > 0) {
+    type UnreadRow = { roomId: string; unread: number }
+    const unreadRows = await db.$queryRaw<UnreadRow[]>`
+      SELECT m.room_id AS "roomId", u.n AS "unread"
+      FROM chat_room_members m
+      CROSS JOIN LATERAL (
+        SELECT COUNT(*)::int AS n FROM (
+          SELECT 1
+          FROM messages msg
+          WHERE msg.room_id = m.room_id
+            AND msg.deleted_at IS NULL
+            AND msg.user_id <> m.user_id
+            AND msg.created_at > COALESCE(m.last_read_at, m.joined_at)
+          LIMIT ${UNREAD_COUNT_CAP}
+        ) capped
+      ) u
+      WHERE m.user_id = ${userId}
+        AND m.room_id IN (${Prisma.join(roomIds)})
+    `
+    for (const r of unreadRows) unreadCountByRoomId.set(r.roomId, r.unread)
+  }
+
   const lastMessageByRoomId = new Map<
     string,
     { text: string; createdAt: string; senderUsername: string; senderUserId: string }
@@ -689,7 +719,8 @@ export async function listMyRooms(
         lastMessage.senderUserId !== userId &&
         new Date(lastMessage.createdAt).getTime() > readThrough.getTime(),
     )
-    return { ...m, peerProfilePictureUrl, peerUsername, peerIsTrainer, lastMessage, hasUnread }
+    const unreadCount = hasUnread ? Math.max(1, unreadCountByRoomId.get(m.room.id) ?? 1) : 0
+    return { ...m, peerProfilePictureUrl, peerUsername, peerIsTrainer, lastMessage, hasUnread, unreadCount }
   })
 
   const tail = pageRowsShown[pageRowsShown.length - 1]
