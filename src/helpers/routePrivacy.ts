@@ -1,10 +1,31 @@
 import { haversineMeters } from './routeGeometry.js'
 
 /**
- * Privacy for routes shown to anyone other than their owner.
+ * How much of a route people other than its owner see. The owner picks it per
+ * activity (`route.mapVisibility`), as on Strava:
+ *
+ * - `full`: the whole line. The default, and what an activity saved before the
+ *   choice existed shows.
+ * - `ends`: the line without its start and finish (below).
+ * - `hidden`: no line at all.
+ *
+ * The owner always sees the whole route.
+ */
+export const MAP_VISIBILITY_VALUES = ['full', 'ends', 'hidden'] as const
+export type MapVisibility = (typeof MAP_VISIBILITY_VALUES)[number]
+
+/** The choice saved on a route; anything else, missing included, means `full`. */
+export function mapVisibilityOf(route: unknown): MapVisibility {
+  if (!route || typeof route !== 'object' || Array.isArray(route)) return 'full'
+  const v = (route as Record<string, unknown>).mapVisibility
+  return MAP_VISIBILITY_VALUES.includes(v as MapVisibility) ? (v as MapVisibility) : 'full'
+}
+
+/**
+ * Hiding the start and finish (`ends`).
  *
  * A run usually starts and ends at the runner's front door, so a raw GPS track
- * is a home address. For non-owners we:
+ * is a home address. When the owner chose `ends`, for others we:
  *
  * 1. drop every leading point inside a radius of the start, and every trailing
  *    point inside a radius of the finish;

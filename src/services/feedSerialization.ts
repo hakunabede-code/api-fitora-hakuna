@@ -1,5 +1,5 @@
 import type { Prisma, UserType } from '@prisma/client'
-import { routePrivacyRadiusMeters, trimRoutePathEnds } from '../helpers/routePrivacy.js'
+import { mapVisibilityOf, routePrivacyRadiusMeters, trimRoutePathEnds } from '../helpers/routePrivacy.js'
 
 /** Prisma select shared by feed + profile post lists (`route` thinned before JSON). */
 export const feedListActivitySelect = {
@@ -82,9 +82,11 @@ export const DETAIL_ROUTE_MAX_POINTS = 1000
  * so list endpoints stay responsive.
  *
  * Pass `privacySeed` (the activity id) whenever the viewer is not the owner: the
- * ends of each path are then trimmed — see `helpers/routePrivacy.ts`. When a route
- * was recorded but lies wholly near its start and finish, nothing is left to draw;
- * `privacyHidden: true` then tells the app the line is hidden, not missing.
+ * owner's map choice then applies (`route.mapVisibility`, see
+ * `helpers/routePrivacy.ts`): the whole line, the line without its ends, or none.
+ * When a route was recorded but nothing of it is shown to this viewer (hidden, or
+ * wholly near its start and finish), `privacyHidden: true` tells the app the line
+ * is hidden, not missing; `mapVisibility` says which choice hid it.
  */
 export function thinActivityRouteForFeedJson(
   route: Prisma.JsonValue | null | undefined,
@@ -100,6 +102,8 @@ export function thinActivityRouteForFeedJson(
     const v = o[k]
     if (typeof v === 'string') next[k] = v
   }
+  const visibility = mapVisibilityOf(o)
+  if (o.mapVisibility !== undefined) next.mapVisibility = visibility
 
   let recorded = false
   let shown = false
@@ -108,8 +112,9 @@ export function thinActivityRouteForFeedJson(
     if (!Array.isArray(v)) continue
     const parsed = parseLatLngTuples(v)
     if (parsed.length >= 2) recorded = true
+    if (privacySeed !== undefined && visibility === 'hidden') continue
     const pts =
-      privacySeed === undefined
+      privacySeed === undefined || visibility === 'full'
         ? parsed
         : trimRoutePathEnds(parsed, routePrivacyRadiusMeters(privacySeed))
     if (pts.length >= 2) {
