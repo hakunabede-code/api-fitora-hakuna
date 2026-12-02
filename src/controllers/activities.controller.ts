@@ -3,6 +3,7 @@ import type { AppEnv } from '../types/context.js'
 import { response } from '../helpers/response.js'
 import { buildPagination } from '../helpers/pagination.js'
 import * as activitiesService from '../services/activities.service.js'
+import type { MapVisibility } from '../helpers/routePrivacy.js'
 
 export const listActivities = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
@@ -32,12 +33,15 @@ export const createActivity = async (c: Context<AppEnv>): Promise<Response> => {
     route: unknown
     splits?: unknown | null
     isPublic?: boolean
+    mapVisibility?: MapVisibility
     startedAt: string
     endedAt: string
   }
+  const { mapVisibility, ...fields } = body
+  const route = mapVisibility ? { ...(body.route as object), mapVisibility } : body.route
   const row = await activitiesService.createActivity(user.userId, user.type, {
-    ...body,
-    route: body.route as Parameters<typeof activitiesService.createActivity>[2]['route'],
+    ...fields,
+    route: route as Parameters<typeof activitiesService.createActivity>[2]['route'],
     splits: body.splits ?? null,
     startedAt: new Date(body.startedAt),
     endedAt: new Date(body.endedAt),
@@ -68,6 +72,7 @@ export const patchActivity = async (c: Context<AppEnv>): Promise<Response> => {
   if (body.route !== undefined) data.route = body.route as typeof data.route
   if (body.splits !== undefined) data.splits = body.splits as typeof data.splits
   if (body.isPublic !== undefined) data.isPublic = body.isPublic as boolean
+  if (body.mapVisibility !== undefined) data.mapVisibility = body.mapVisibility as MapVisibility
   if (body.startedAt !== undefined) data.startedAt = new Date(body.startedAt as string)
   if (body.endedAt !== undefined) data.endedAt = new Date(body.endedAt as string)
 

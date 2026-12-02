@@ -288,6 +288,8 @@ async function listExploreRoutePostsUncached(viewerUserId: string, page: number,
       -- requiring a like kept it out of sight of anyone who could like it.
       AND a.route IS NOT NULL
       AND jsonb_typeof(a.route::jsonb) = 'object'
+      -- The owner chose to hide the map: nothing to explore.
+      AND COALESCE(a.route::jsonb->>'mapVisibility', 'full') <> 'hidden'
       -- Only routes with recorded points: the Explore card draws the line. A route id
       -- alone (a free run, an old preset) has nothing to draw, and counting it made
       -- pages come back short once the app dropped it.

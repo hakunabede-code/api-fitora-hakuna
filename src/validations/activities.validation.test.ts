@@ -315,3 +315,15 @@ describe('PATCH shares the same guards', () => {
     expect(updateActivityBodySchema.safeParse({ distance: 40 }).success).toBe(true)
   })
 })
+
+describe('map visibility', () => {
+  it('takes one of the three choices on its own', () => {
+    for (const mapVisibility of ['full', 'ends', 'hidden']) {
+      expect(updateActivityBodySchema.safeParse({ mapVisibility }).success).toBe(true)
+    }
+  })
+
+  it('rejects anything else', () => {
+    expect(updateActivityBodySchema.safeParse({ mapVisibility: 'everyone' }).success).toBe(false)
+  })
+})

@@ -133,7 +133,7 @@ All routes: `authenticate`, `requireVerifiedEmail`, **`ADMIN`** or **`SUPER_ADMI
 | Prefix | Notes |
 |--------|--------|
 | `/me/documents` | Multipart uploads |
-| `/activities` | CRUD + GeoJSON route |
+| `/activities` | CRUD + GeoJSON route. `mapVisibility` (`full`, `ends`, `hidden`; stored on the route, missing means `full`) sets how much of the route others see; the owner always sees all of it (`helpers/routePrivacy.ts`) |
 | `/posts` | Feed, comments, likes |
 | `/weekly-stats` | Aggregates + history |
 | `/messages` | Chat |

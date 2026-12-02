@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { extractRoutePath, routePathDistanceKm } from '../helpers/routeGeometry.js'
+import { MAP_VISIBILITY_VALUES } from '../helpers/routePrivacy.js'
 
 /**
  * Activity ingestion is the only write surface behind the public leaderboard —
@@ -93,6 +94,8 @@ const activityShape = {
   ),
   splits: z.array(z.unknown()).max(500).optional().nullable(),
   isPublic: z.boolean().optional().default(true),
+  /** How much of the route others see (stored on the route). */
+  mapVisibility: z.enum(MAP_VISIBILITY_VALUES).optional(),
   startedAt: z.string().datetime(),
   endedAt: z.string().datetime(),
 }

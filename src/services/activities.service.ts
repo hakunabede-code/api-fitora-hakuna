@@ -3,12 +3,14 @@ import type { UserType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import {
+  invalidateFeedAfterPostWrite,
   invalidateLeaderboardCaches,
   invalidateWeeklyStatsCaches,
 } from './cacheInvalidation.service.js'
 import { upsertWeeklyStatsFromActivities } from './weeklyStats.service.js'
 import { localWeekStartDate } from '../helpers/appCalendar.js'
 import logger from '../config/logger.js'
+import type { MapVisibility } from '../helpers/routePrivacy.js'
 import {
   DETAIL_ROUTE_MAX_POINTS,
   serializeActivityForFeedList,
@@ -199,13 +201,15 @@ export async function updateActivity(
     route: Prisma.InputJsonValue
     splits: Prisma.InputJsonValue | null
     isPublic: boolean
+    /** Stored on the route: how much of it others see. */
+    mapVisibility: MapVisibility
     startedAt: Date
     endedAt: Date
   }>,
 ) {
   const existing = await db.activity.findUnique({
     where: { id },
-    select: { userId: true, startedAt: true },
+    select: { userId: true, startedAt: true, route: true },
   })
   if (!existing) {
     throw new AppError('Activity not found', 404, 'ACTIVITY_NOT_FOUND_404')
@@ -214,10 +218,15 @@ export async function updateActivity(
     throw new AppError('You do not have permission to update this activity', 403, 'FORBIDDEN_403')
   }
 
-  const { splits, ...rest } = data
+  const { splits, mapVisibility, ...rest } = data
   const updateData: Prisma.ActivityUpdateInput = { ...rest }
   if (splits !== undefined) {
     updateData.splits = splits === null ? Prisma.JsonNull : splits
+  }
+  if (mapVisibility !== undefined) {
+    const base = (rest.route ?? existing.route) as Prisma.JsonValue
+    const route = base && typeof base === 'object' && !Array.isArray(base) ? base : {}
+    updateData.route = { ...route, mapVisibility } as Prisma.InputJsonValue
   }
 
   const row = await db.activity.update({
@@ -229,6 +238,10 @@ export async function updateActivity(
   })
   scheduleActivityReadCacheInvalidation(existing.userId)
   scheduleActivityDerivedStats(existing.userId, row.startedAt)
+  // Feeds carry the route as each viewer may see it: a new choice must reach them now.
+  if (mapVisibility !== undefined || rest.route !== undefined) {
+    void invalidateFeedAfterPostWrite(existing.userId, 'PUBLIC')
+  }
   return row
 }
 

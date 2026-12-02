@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { haversineMeters } from './routeGeometry.js'
 import {
   ROUTE_PRIVACY_MIN_RADIUS_M,
+  mapVisibilityOf,
   routePrivacyRadiusMeters,
   trimRoutePathEnds,
 } from './routePrivacy.js'
@@ -51,5 +52,20 @@ describe('trimRoutePathEnds', () => {
   it('returns nothing for a route shorter than both radii', () => {
     expect(trimRoutePathEnds(line.slice(0, 30), 200)).toEqual([])
     expect(trimRoutePathEnds([HOME], 200)).toEqual([])
+  })
+})
+
+describe('mapVisibilityOf', () => {
+  it('reads the choice saved on a route', () => {
+    expect(mapVisibilityOf({ path: [], mapVisibility: 'ends' })).toBe('ends')
+    expect(mapVisibilityOf({ path: [], mapVisibility: 'hidden' })).toBe('hidden')
+    expect(mapVisibilityOf({ path: [], mapVisibility: 'full' })).toBe('full')
+  })
+
+  it('shows the whole route when nothing was chosen, as for activities saved before the choice', () => {
+    expect(mapVisibilityOf({ path: [] })).toBe('full')
+    expect(mapVisibilityOf({ mapVisibility: 'everyone' })).toBe('full')
+    expect(mapVisibilityOf(null)).toBe('full')
+    expect(mapVisibilityOf([])).toBe('full')
   })
 })
