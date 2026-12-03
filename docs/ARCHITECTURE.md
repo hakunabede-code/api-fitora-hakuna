@@ -137,7 +137,7 @@ All routes: `authenticate`, `requireVerifiedEmail`, **`ADMIN`** or **`SUPER_ADMI
 | `/posts` | Feed, comments, likes |
 | `/weekly-stats` | Aggregates + history |
 | `/messages` | Chat |
-| `/torabot/chat` | AI coach |
+| `/torabot` | AI coach (Gemini, `GEMINI_MODEL`). `POST /chat` `{ message ≤ 2000, locale? }` returns `{ question, reply }`; the pair is stored only when Gemini answers, otherwise `503 TORABOT_BUSY_503` / `TORABOT_UNAVAILABLE_503` or `502 TORABOT_FAILED_502` and nothing is saved. Rate limited per user (`RATE_LIMIT_TORABOT_*`, 20 an hour). `GET /messages?before=&limit=` pages the history oldest first; `DELETE /messages` clears it. Each question carries a summary of the person's own activity (this week, the four weeks before, last five activities, goals, weight; no names, places or routes) — `torabot.service.ts` `describeUser` |
 | `/leaderboard` | Rankings |
 
 ---

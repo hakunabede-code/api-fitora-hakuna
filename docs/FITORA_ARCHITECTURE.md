@@ -38,8 +38,9 @@ This document records **architecture choices** for the FITORA fitness app (dark,
 
 | Concern | Choice |
 |--------|--------|
-| **Model provider** | **Google Gemini** (Vertex AI or Google AI Studio) — align env vars with **`@ai-sdk/google`** when you implement streaming. |
-| **UI** | Vercel AI SDK patterns (`streamText`, streaming UI) — see FITORA plan in `.cursor/plans/`. |
+| **Model provider** | **Google Gemini** through Google AI Studio and `@google/genai` (`GOOGLE_GENERATIVE_AI_API_KEY`, `GEMINI_MODEL`, default `gemini-3.1-flash-lite`, fallback alias `gemini-flash-lite-latest`). Google retires model ids, so a 404 means updating `GEMINI_MODEL`. |
+| **Replies** | Whole replies, not streamed: flash-lite answers in about 1–3 s, and the app shows a typing indicator meanwhile. |
+| **Context** | A short summary of the person's own activity and goals goes with each question (see `ARCHITECTURE.md`, `/torabot`). On the free tier Google may use prompts to improve its products; enable billing to stop that. |
 
 ---
 
