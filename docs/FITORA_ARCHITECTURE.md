@@ -40,6 +40,7 @@ This document records **architecture choices** for the FITORA fitness app (dark,
 |--------|--------|
 | **Model provider** | **Google Gemini** through Google AI Studio and `@google/genai` (`GOOGLE_GENERATIVE_AI_API_KEY`, `GEMINI_MODEL`, default `gemini-3.1-flash-lite`, fallback alias `gemini-flash-lite-latest`). Google retires model ids, so a 404 means updating `GEMINI_MODEL`. |
 | **Replies** | Whole replies, not streamed: flash-lite answers in about 1–3 s, and the app shows a typing indicator meanwhile. |
+| **Failures** | `classifyGeminiError` sorts each failure. A retired model, a rate limit or an overloaded model ("high demand", 500/503) tries the fallback alias, then returns `TORABOT_BUSY_503`. A refused key, a restricted key, an unsupported server location or zero free-tier quota returns `TORABOT_UNAVAILABLE_503` without trying another model, and the log names the cause and which key variable was used (`keyFrom`). Anything else returns `502 TORABOT_FAILED_502`. |
 | **Context** | A short summary of the person's own activity and goals goes with each question (see `ARCHITECTURE.md`, `/torabot`). On the free tier Google may use prompts to improve its products; enable billing to stop that. |
 
 ---

@@ -43,7 +43,16 @@ vi.mock('../repositories/base.repository.js', () => ({
   },
 }))
 
-const { chat, describeUser, listMessages, clearMessages, normalizeHistory, systemPrompt } = await import('./torabot.service.js')
+const { chat, classifyGeminiError, describeUser, listMessages, clearMessages, normalizeHistory, systemPrompt } = await import(
+  './torabot.service.js'
+)
+const { default: logger } = await import('../config/logger.js')
+
+// Errors as @google/genai words them.
+const OVERLOADED =
+  '{"error":{"code":503,"message":"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.","status":"UNAVAILABLE"}}'
+const BAD_KEY =
+  '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}'
 
 const noActivities = { _count: 0, _sum: { distance: null, duration: null, calories: null } }
 // Thursday 3 December 2026, 10:00 in Kuala Lumpur.
@@ -138,6 +147,23 @@ describe('normalizeHistory', () => {
   })
 })
 
+describe('classifyGeminiError', () => {
+  it('tells a retired model, a busy one, a refused setup and no quota apart', () => {
+    expect(classifyGeminiError(new Error('{"error":{"code":404,"message":"models/x is not found","status":"NOT_FOUND"}}'))).toBe('model')
+    expect(classifyGeminiError(new Error(OVERLOADED))).toBe('busy')
+    expect(classifyGeminiError(new Error('fetch failed'))).toBe('busy')
+    expect(classifyGeminiError(new Error(BAD_KEY))).toBe('setup')
+    expect(classifyGeminiError(new Error('{"error":{"code":403,"message":"Requests from this referer are blocked.","status":"PERMISSION_DENIED"}}'))).toBe(
+      'setup',
+    )
+    expect(classifyGeminiError(new Error('{"error":{"code":400,"message":"User location is not supported for the API use.","status":"FAILED_PRECONDITION"}}'))).toBe(
+      'setup',
+    )
+    expect(classifyGeminiError(new Error('429 quota exceeded, limit: 0, model: GenerateContent FreeTier'))).toBe('zeroQuota')
+    expect(classifyGeminiError(new Error('Empty model response'))).toBe('other')
+  })
+})
+
 describe('chat', () => {
   it('sends the history and the question, then stores both with the reply after the question', async () => {
     m.messageFindMany.mockResolvedValue([
@@ -175,17 +201,43 @@ describe('chat', () => {
     expect(m.generateContent.mock.calls.map((c) => c[0].model)).toEqual(['gemini-2.0-flash', 'gemini-flash-lite-latest'])
   })
 
+  it('tries the fallback model when the configured one is overloaded', async () => {
+    m.generateContent.mockRejectedValueOnce(new Error(OVERLOADED)).mockResolvedValueOnce({ text: 'ok' })
+    const { reply } = await chat('u1', 'hi')
+    expect(reply.content).toBe('ok')
+    expect(m.generateContent.mock.calls.map((c) => c[0].model)).toEqual(['gemini-3.1-flash-lite', 'gemini-flash-lite-latest'])
+  })
+
   it('stores nothing when Gemini fails, and says why', async () => {
-    m.generateContent.mockRejectedValue(new Error('500 INTERNAL'))
+    m.generateContent.mockRejectedValue(new Error('Empty model response'))
     await expect(chat('u1', 'hi')).rejects.toMatchObject({ statusCode: 502, errorCode: 'TORABOT_FAILED_502' })
     expect(m.messageCreate).not.toHaveBeenCalled()
 
-    m.generateContent.mockRejectedValue(new Error('429 RESOURCE_EXHAUSTED'))
-    await expect(chat('u1', 'hi')).rejects.toMatchObject({ statusCode: 503, errorCode: 'TORABOT_BUSY_503' })
+    for (const busy of ['429 RESOURCE_EXHAUSTED', OVERLOADED, '{"error":{"code":500,"message":"Internal error","status":"INTERNAL"}}']) {
+      m.generateContent.mockRejectedValue(new Error(busy))
+      await expect(chat('u1', 'hi')).rejects.toMatchObject({ statusCode: 503, errorCode: 'TORABOT_BUSY_503' })
+    }
 
     m.generateContent.mockRejectedValue(new Error('429 quota exceeded, limit: 0, model: GenerateContent FreeTier'))
     await expect(chat('u1', 'hi')).rejects.toMatchObject({ errorCode: 'TORABOT_UNAVAILABLE_503' })
     expect(m.messageCreate).not.toHaveBeenCalled()
+  })
+
+  it('says unavailable when the key is refused, without trying another model, and logs which variable it came from', async () => {
+    m.generateContent.mockRejectedValue(new Error(BAD_KEY))
+    await expect(chat('u1', 'hi')).rejects.toMatchObject({ statusCode: 503, errorCode: 'TORABOT_UNAVAILABLE_503' })
+    expect(m.generateContent).toHaveBeenCalledTimes(1)
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'setup', keyFrom: 'GOOGLE_GENERATIVE_AI_API_KEY' }),
+      expect.stringContaining('GOOGLE_GENERATIVE_AI_API_KEY is used before GEMINI_API_KEY'),
+    )
+  })
+
+  it('reports why the configured model failed when the fallback is missing too', async () => {
+    m.generateContent
+      .mockRejectedValueOnce(new Error(OVERLOADED))
+      .mockRejectedValueOnce(new Error('{"error":{"code":404,"message":"models/gemini-flash-lite-latest is not found for API version v1beta","status":"NOT_FOUND"}}'))
+    await expect(chat('u1', 'hi')).rejects.toMatchObject({ errorCode: 'TORABOT_BUSY_503' })
   })
 
   it('does not call Gemini without a key', async () => {

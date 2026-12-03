@@ -45,10 +45,12 @@ function toMessage(row: { id: string; role: string; content: string; createdAt: 
   }
 }
 
-function geminiApiKey(): string | undefined {
+/** The API key and the variable it came from (logged, so a stale key under the other name is easy to spot). */
+function geminiApiKey(): { key: string; from: string } | null {
   const a = env.GOOGLE_GENERATIVE_AI_API_KEY.trim()
+  if (a) return { key: a, from: 'GOOGLE_GENERATIVE_AI_API_KEY' }
   const b = env.GEMINI_API_KEY.trim()
-  return a || b || undefined
+  return b ? { key: b, from: 'GEMINI_API_KEY' } : null
 }
 
 /* ------------------------------------------------------------ the person -- */
@@ -203,35 +205,61 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
-function isRateLimitError(e: unknown): boolean {
-  return /429|Too Many Requests|quota exceeded|rate.limit|RESOURCE_EXHAUSTED/i.test(errorText(e))
-}
+/**
+ * Why Gemini failed, which decides what happens next:
+ * - `zeroQuota`: 429 with free-tier `limit: 0`, so the key's Cloud project has no Gemini quota at all.
+ * - `setup`: the key is wrong or restricted, or Gemini is not offered where this server runs.
+ * - `model`: the model id is retired or mistyped. The fallback model may answer.
+ * - `busy`: rate limited, overloaded ("high demand"), or a passing fault on Google's side. The fallback may answer.
+ * - `other`: anything else, such as an empty reply.
+ * Another model cannot fix `zeroQuota` or `setup`, so those go straight to "unavailable".
+ */
+type GeminiFailure = 'zeroQuota' | 'setup' | 'model' | 'busy' | 'other'
 
-/** 429 with `limit: 0`: the key's Cloud project has no Gemini quota at all. Another model will not help. */
-function isZeroQuota(e: unknown): boolean {
+/** Exported for tests. */
+export function classifyGeminiError(e: unknown): GeminiFailure {
   const s = errorText(e)
-  return /limit:\s*0/i.test(s) && /free.?tier/i.test(s)
+  if (/limit:\s*0/i.test(s) && /free.?tier/i.test(s)) return 'zeroQuota'
+  if (
+    /API.?key not valid|API_KEY_INVALID|API_KEY_SERVICE_BLOCKED|PERMISSION_DENIED|UNAUTHENTICATED|SERVICE_DISABLED|has not been used in project|location is not supported|"code":\s*40[13]\b/i.test(
+      s,
+    )
+  ) {
+    return 'setup'
+  }
+  if (/"code":\s*404\b|\b404\b|NOT_FOUND|no longer available|is not found for API version|not supported for generateContent/i.test(s)) {
+    return 'model'
+  }
+  if (
+    /"code":\s*(429|500|503|504)\b|\b(429|500|503|504)\b|Too Many Requests|quota exceeded|rate.limit|RESOURCE_EXHAUSTED|UNAVAILABLE|INTERNAL|DEADLINE_EXCEEDED|overloaded|high demand|fetch failed|ECONNRESET|ETIMEDOUT|socket hang up/i.test(
+      s,
+    )
+  ) {
+    return 'busy'
+  }
+  return 'other'
 }
 
-function isModelNotFoundError(e: unknown): boolean {
-  return /404|Not Found|no longer available|is not found for API version|not supported for generateContent/i.test(errorText(e))
-}
-
-const ERROR_LOG_MAX = 220
+const ERROR_LOG_MAX = 320
 const ZERO_QUOTA_LOG_COOLDOWN_MS = 45_000
 let lastZeroQuotaLogAt = 0
 
-function logGeminiError(e: unknown): void {
-  if (isZeroQuota(e)) {
+const SETUP_HINT =
+  '[torabot] Gemini refused this server: the API key is wrong or restricted, the Generative Language API is off for its project, ' +
+  'or Gemini (without billing) is not offered where the server runs. GOOGLE_GENERATIVE_AI_API_KEY is used before GEMINI_API_KEY.'
+
+function logGeminiError(e: unknown, kind: GeminiFailure, keyFrom: string): void {
+  if (kind === 'zeroQuota') {
     const now = Date.now()
     if (now - lastZeroQuotaLogAt >= ZERO_QUOTA_LOG_COOLDOWN_MS) {
       lastZeroQuotaLogAt = now
-      logger.warn('[torabot] Gemini: this API key has no quota (limit 0) — check billing on its Cloud project (https://ai.google.dev/gemini-api/docs/rate-limits)')
+      logger.warn({ keyFrom }, '[torabot] Gemini: this API key has no quota (limit 0) — check billing on its Cloud project (https://ai.google.dev/gemini-api/docs/rate-limits)')
     }
     return
   }
   const msg = errorText(e)
-  logger.error({ error: msg.length > ERROR_LOG_MAX ? `${msg.slice(0, ERROR_LOG_MAX)}…` : msg }, '[torabot] Gemini error')
+  const error = msg.length > ERROR_LOG_MAX ? `${msg.slice(0, ERROR_LOG_MAX)}…` : msg
+  logger.error({ kind, keyFrom, model: env.GEMINI_MODEL, error }, kind === 'setup' ? SETUP_HINT : '[torabot] Gemini error')
 }
 
 async function callGemini(apiKey: string, model: string, system: string, contents: Content[]): Promise<string> {
@@ -248,25 +276,27 @@ async function callGemini(apiKey: string, model: string, system: string, content
 
 async function generateReply(apiKey: string, system: string, contents: Content[]): Promise<string> {
   const models = [env.GEMINI_MODEL.trim(), FALLBACK_MODEL].filter((m, i, all) => m && all.indexOf(m) === i)
-  let lastError: unknown
+  const errors: unknown[] = []
   for (const [i, model] of models.entries()) {
     try {
       return await callGemini(apiKey, model, system, contents)
     } catch (e) {
-      lastError = e
-      const tryNext = i < models.length - 1 && (isModelNotFoundError(e) || (isRateLimitError(e) && !isZeroQuota(e)))
+      errors.push(e)
+      const kind = classifyGeminiError(e)
+      const tryNext = i < models.length - 1 && (kind === 'model' || kind === 'busy')
       if (!tryNext) break
-      logger.warn({ model, detail: errorText(e).slice(0, 280) }, '[torabot] model failed, trying the fallback')
+      logger.warn({ model, kind, detail: errorText(e).slice(0, 280) }, '[torabot] model failed, trying the fallback')
     }
   }
-  throw lastError ?? new Error('Gemini request failed')
+  // A missing fallback model should not hide why the configured one failed (busy, say).
+  throw errors.find((e) => classifyGeminiError(e) !== 'model') ?? errors[0] ?? new Error('Gemini request failed')
 }
 
 /* ------------------------------------------------------------------- API -- */
 
 export async function chat(userId: string, text: string, locale: TorabotLocale = 'en') {
-  const apiKey = geminiApiKey()
-  if (!apiKey) throw new AppError('Torabot is not available right now', 503, 'TORABOT_UNAVAILABLE_503')
+  const key = geminiApiKey()
+  if (!key) throw new AppError('Torabot is not available right now', 503, 'TORABOT_UNAVAILABLE_503')
 
   const askedAt = new Date()
   const [recent, aboutUser] = await Promise.all([
@@ -287,11 +317,12 @@ export async function chat(userId: string, text: string, locale: TorabotLocale =
 
   let reply: string
   try {
-    reply = await generateReply(apiKey, systemPrompt(aboutUser, locale), [...history, { role: 'user', parts: [{ text }] }])
+    reply = await generateReply(key.key, systemPrompt(aboutUser, locale), [...history, { role: 'user', parts: [{ text }] }])
   } catch (e) {
-    logGeminiError(e)
-    if (isZeroQuota(e)) throw new AppError('Torabot is not available right now', 503, 'TORABOT_UNAVAILABLE_503')
-    if (isRateLimitError(e)) throw new AppError('Torabot is busy, try again in a minute', 503, 'TORABOT_BUSY_503')
+    const kind = classifyGeminiError(e)
+    logGeminiError(e, kind, key.from)
+    if (kind === 'zeroQuota' || kind === 'setup') throw new AppError('Torabot is not available right now', 503, 'TORABOT_UNAVAILABLE_503')
+    if (kind === 'busy') throw new AppError('Torabot is busy, try again in a minute', 503, 'TORABOT_BUSY_503')
     throw new AppError('Torabot could not reply', 502, 'TORABOT_FAILED_502')
   }
 
