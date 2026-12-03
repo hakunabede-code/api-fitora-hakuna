@@ -132,6 +132,14 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().optional().default(''),
   /** Gemini model id. Google retires model ids: check https://ai.google.dev/gemini-api/docs/models when replies fail with 404. */
   GEMINI_MODEL: z.string().min(1).default('gemini-3.1-flash-lite'),
+  /**
+   * Optional relay for Gemini calls, such as the frontend's `/api/gemini-relay` on Vercel. Gemini refuses some
+   * datacenter IPs ("User location is not supported"), Render Singapore among them. When set, Torabot posts each
+   * request there instead of calling Google directly. The key still lives only here and goes along per request.
+   */
+  TORABOT_RELAY_URL: z.string().optional().default(''),
+  /** Shared secret the relay requires (`x-relay-secret`), so it is not an open proxy. */
+  TORABOT_RELAY_SECRET: z.string().optional().default(''),
   /** Per-user Torabot / Gemini rate limit — protects Gemini spend. */
   RATE_LIMIT_TORABOT_MAX: z.coerce.number().int().positive().default(20),
   RATE_LIMIT_TORABOT_WINDOW_MS: z.coerce.number().int().positive().default(60 * 60 * 1000),
@@ -164,6 +172,9 @@ if (env.NODE_ENV === 'production') {
       'Gemini API key is not set (GOOGLE_GENERATIVE_AI_API_KEY / GEMINI_API_KEY empty) — ' +
         'Torabot will answer that it is unavailable.',
     )
+  }
+  if (env.TORABOT_RELAY_URL && !env.TORABOT_RELAY_SECRET) {
+    logger.warn('TORABOT_RELAY_URL is set without TORABOT_RELAY_SECRET — the relay will refuse every Torabot request.')
   }
   if (env.TRAINER_PAYMENTS_ENABLED) {
     logger.warn(

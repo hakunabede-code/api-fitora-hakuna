@@ -221,7 +221,7 @@ export function classifyGeminiError(e: unknown): GeminiFailure {
   const s = errorText(e)
   if (/limit:\s*0/i.test(s) && /free.?tier/i.test(s)) return 'zeroQuota'
   if (
-    /API.?key not valid|API_KEY_INVALID|API_KEY_SERVICE_BLOCKED|PERMISSION_DENIED|UNAUTHENTICATED|SERVICE_DISABLED|has not been used in project|location is not supported|"code":\s*40[13]\b/i.test(
+    /API.?key not valid|API_KEY_INVALID|API_KEY_SERVICE_BLOCKED|PERMISSION_DENIED|UNAUTHENTICATED|SERVICE_DISABLED|has not been used in project|location is not supported|Relay refused|"code":\s*40[13]\b/i.test(
       s,
     )
   ) {
@@ -246,7 +246,7 @@ let lastZeroQuotaLogAt = 0
 
 const SETUP_HINT =
   '[torabot] Gemini refused this server: the API key is wrong or restricted, the Generative Language API is off for its project, ' +
-  'or Gemini (without billing) is not offered where the server runs. GOOGLE_GENERATIVE_AI_API_KEY is used before GEMINI_API_KEY.'
+  'Gemini is not offered where the server (or the relay) runs, or the relay refused its secret. GOOGLE_GENERATIVE_AI_API_KEY is used before GEMINI_API_KEY.'
 
 function logGeminiError(e: unknown, kind: GeminiFailure, keyFrom: string): void {
   if (kind === 'zeroQuota') {
@@ -259,17 +259,78 @@ function logGeminiError(e: unknown, kind: GeminiFailure, keyFrom: string): void 
   }
   const msg = errorText(e)
   const error = msg.length > ERROR_LOG_MAX ? `${msg.slice(0, ERROR_LOG_MAX)}…` : msg
-  logger.error({ kind, keyFrom, model: env.GEMINI_MODEL, error }, kind === 'setup' ? SETUP_HINT : '[torabot] Gemini error')
+  logger.error(
+    { kind, keyFrom, model: env.GEMINI_MODEL, via: relayEnabled() ? 'relay' : 'direct', error },
+    kind === 'setup' ? SETUP_HINT : '[torabot] Gemini error',
+  )
+}
+
+const GENERATION_CONFIG = { maxOutputTokens: 1024, temperature: 0.65 } as const
+const RELAY_TIMEOUT_MS = 30_000
+
+function relayEnabled(): boolean {
+  return env.TORABOT_RELAY_URL.trim() !== ''
 }
 
 async function callGemini(apiKey: string, model: string, system: string, contents: Content[]): Promise<string> {
+  if (relayEnabled()) return callGeminiViaRelay(apiKey, model, system, contents)
   const ai = new GoogleGenAI({ apiKey })
   const response = await ai.models.generateContent({
     model,
     contents,
-    config: { systemInstruction: system, maxOutputTokens: 1024, temperature: 0.65 },
+    config: { systemInstruction: system, ...GENERATION_CONFIG },
   })
   const text = response.text?.trim()
+  if (!text) throw new Error('Empty model response')
+  return text
+}
+
+type GeminiRestResponse = {
+  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[]
+}
+
+/**
+ * The same request through `TORABOT_RELAY_URL`, which forwards it to Gemini's REST API from a location
+ * Gemini accepts. A failure keeps Google's own error JSON as its message, so `classifyGeminiError` reads it
+ * as it would from the SDK. Failures of the relay itself read as busy (5xx, network) or setup (4xx).
+ */
+async function callGeminiViaRelay(apiKey: string, model: string, system: string, contents: Content[]): Promise<string> {
+  let res: Response
+  try {
+    res = await fetch(env.TORABOT_RELAY_URL.trim(), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-relay-secret': env.TORABOT_RELAY_SECRET,
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        model,
+        request: { systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: GENERATION_CONFIG },
+      }),
+      signal: AbortSignal.timeout(RELAY_TIMEOUT_MS),
+    })
+  } catch (e) {
+    throw new Error(`fetch failed (relay): ${errorText(e)}`)
+  }
+  const body = await res.text()
+  if (!res.ok) {
+    if (/^\s*\{\s*"error"\s*:\s*\{/.test(body)) throw new Error(body)
+    if (res.status >= 500) throw new Error(`Relay unavailable: HTTP ${res.status}`)
+    throw new Error(`Relay refused the request: HTTP ${res.status} ${body.replace(/\s+/g, ' ').slice(0, 120)}`)
+  }
+  let data: GeminiRestResponse
+  try {
+    data = JSON.parse(body) as GeminiRestResponse
+  } catch {
+    throw new Error('Empty model response (relay sent no JSON)')
+  }
+  const parts = data.candidates?.[0]?.content?.parts ?? []
+  const text = parts
+    .filter((p) => !p.thought)
+    .map((p) => p.text ?? '')
+    .join('')
+    .trim()
   if (!text) throw new Error('Empty model response')
   return text
 }

@@ -18,6 +18,8 @@ const m = vi.hoisted(() => ({
     GEMINI_API_KEY: '',
     GEMINI_MODEL: 'gemini-3.1-flash-lite',
     APP_TIMEZONE: 'Asia/Kuala_Lumpur',
+    TORABOT_RELAY_URL: '',
+    TORABOT_RELAY_SECRET: '',
   },
 }))
 
@@ -60,8 +62,11 @@ const NOW = new Date('2026-12-03T02:00:00.000Z')
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
   m.env.GOOGLE_GENERATIVE_AI_API_KEY = 'test-key'
   m.env.GEMINI_MODEL = 'gemini-3.1-flash-lite'
+  m.env.TORABOT_RELAY_URL = ''
+  m.env.TORABOT_RELAY_SECRET = ''
   m.messageFindMany.mockResolvedValue([])
   m.activityAggregate.mockResolvedValue(noActivities)
   m.activityFindMany.mockResolvedValue([])
@@ -238,6 +243,63 @@ describe('chat', () => {
       .mockRejectedValueOnce(new Error(OVERLOADED))
       .mockRejectedValueOnce(new Error('{"error":{"code":404,"message":"models/gemini-flash-lite-latest is not found for API version v1beta","status":"NOT_FOUND"}}'))
     await expect(chat('u1', 'hi')).rejects.toMatchObject({ errorCode: 'TORABOT_BUSY_503' })
+  })
+
+  describe('through the relay', () => {
+    const RELAY = 'https://app.example/api/gemini-relay'
+    const reply = (status: number, body: string) => new Response(body, { status, headers: { 'content-type': 'application/json' } })
+    let fetchMock: ReturnType<typeof vi.fn>
+
+    beforeEach(() => {
+      m.env.TORABOT_RELAY_URL = RELAY
+      m.env.TORABOT_RELAY_SECRET = 'relay-secret'
+      fetchMock = vi.fn()
+      vi.stubGlobal('fetch', fetchMock)
+    })
+
+    it('posts the request with the secret and the key, and reads the reply without thoughts', async () => {
+      fetchMock.mockResolvedValue(
+        reply(200, JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Planning…', thought: true }, { text: ' Easy run today. ' }] } }] })),
+      )
+      const { reply: answer } = await chat('u1', 'What now?', 'ms')
+      expect(answer.content).toBe('Easy run today.')
+      expect(m.generateContent).not.toHaveBeenCalled()
+
+      const [url, init] = fetchMock.mock.calls[0]!
+      expect(url).toBe(RELAY)
+      expect(init.headers).toMatchObject({ 'x-relay-secret': 'relay-secret', 'x-goog-api-key': 'test-key' })
+      const sent = JSON.parse(init.body)
+      expect(sent.model).toBe('gemini-3.1-flash-lite')
+      expect(sent.request.systemInstruction.parts[0].text).toContain('If you cannot tell, use Malay')
+      expect(sent.request.contents.at(-1)).toEqual({ role: 'user', parts: [{ text: 'What now?' }] })
+      expect(sent.request.generationConfig).toEqual({ maxOutputTokens: 1024, temperature: 0.65 })
+    })
+
+    it("reads Google's errors through the relay as it would directly", async () => {
+      fetchMock.mockResolvedValue(reply(400, '{"error":{"code":400,"message":"User location is not supported for the API use.","status":"FAILED_PRECONDITION"}}'))
+      await expect(chat('u1', 'hi')).rejects.toMatchObject({ errorCode: 'TORABOT_UNAVAILABLE_503' })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+
+      fetchMock.mockReset()
+      fetchMock.mockResolvedValueOnce(reply(503, OVERLOADED)).mockResolvedValueOnce(reply(200, JSON.stringify({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] })))
+      expect((await chat('u1', 'hi')).reply.content).toBe('ok')
+      expect(fetchMock.mock.calls.map((c) => JSON.parse(c[1].body).model)).toEqual(['gemini-3.1-flash-lite', 'gemini-flash-lite-latest'])
+    })
+
+    it('treats the relay being down as busy, and the relay refusing as unavailable', async () => {
+      fetchMock.mockImplementation(async () => new Response('<html>Gateway Timeout</html>', { status: 504 }))
+      await expect(chat('u1', 'hi')).rejects.toMatchObject({ errorCode: 'TORABOT_BUSY_503' })
+
+      fetchMock.mockReset()
+      fetchMock.mockRejectedValue(new TypeError('fetch failed'))
+      await expect(chat('u1', 'hi')).rejects.toMatchObject({ errorCode: 'TORABOT_BUSY_503' })
+
+      fetchMock.mockReset()
+      fetchMock.mockImplementation(async () => new Response('<html>404: NOT_FOUND</html>', { status: 404 }))
+      await expect(chat('u1', 'hi')).rejects.toMatchObject({ errorCode: 'TORABOT_UNAVAILABLE_503' })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(m.messageCreate).not.toHaveBeenCalled()
+    })
   })
 
   it('does not call Gemini without a key', async () => {
