@@ -126,12 +126,12 @@ const envSchema = z.object({
     (v) => v === 'true' || v === '1',
     z.boolean(),
   ).default(false),
-  /** Google Gemini API key (Torabot / FitBot). Leave empty to force template-mode responses. */
+  /** Google Gemini API key for Torabot. When empty, Torabot answers 503 TORABOT_UNAVAILABLE_503. */
   GOOGLE_GENERATIVE_AI_API_KEY: z.string().optional().default(''),
   /** Fallback env name for the Gemini key (matches Google SDK examples). */
   GEMINI_API_KEY: z.string().optional().default(''),
-  /** Gemini model id (default: gemini-2.0-flash). */
-  GEMINI_MODEL: z.string().min(1).default('gemini-2.0-flash'),
+  /** Gemini model id. Google retires model ids: check https://ai.google.dev/gemini-api/docs/models when replies fail with 404. */
+  GEMINI_MODEL: z.string().min(1).default('gemini-3.1-flash-lite'),
   /** Per-user Torabot / Gemini rate limit — protects Gemini spend. */
   RATE_LIMIT_TORABOT_MAX: z.coerce.number().int().positive().default(20),
   RATE_LIMIT_TORABOT_WINDOW_MS: z.coerce.number().int().positive().default(60 * 60 * 1000),
@@ -162,7 +162,7 @@ if (env.NODE_ENV === 'production') {
   if (!env.GOOGLE_GENERATIVE_AI_API_KEY && !env.GEMINI_API_KEY) {
     logger.warn(
       'Gemini API key is not set (GOOGLE_GENERATIVE_AI_API_KEY / GEMINI_API_KEY empty) — ' +
-        'Torabot will respond in template mode only.',
+        'Torabot will answer that it is unavailable.',
     )
   }
   if (env.TRAINER_PAYMENTS_ENABLED) {
