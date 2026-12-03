@@ -5,6 +5,7 @@ import type { AppEnv } from '../types/context.js'
 /** The real Torabot routes and validation, with the service mocked: what reaches it, and what comes back. */
 
 const chat = vi.fn()
+const startChatStream = vi.fn()
 const listMessages = vi.fn()
 const clearMessages = vi.fn()
 
@@ -21,6 +22,7 @@ vi.mock('../middleware/rateLimit.middleware.js', () => ({
 }))
 vi.mock('../services/torabot.service.js', () => ({
   chat: (...a: unknown[]) => chat(...a),
+  startChatStream: (...a: unknown[]) => startChatStream(...a),
   listMessages: (...a: unknown[]) => listMessages(...a),
   clearMessages: (...a: unknown[]) => clearMessages(...a),
 }))
@@ -68,6 +70,56 @@ describe('POST /torabot/chat', () => {
     const res = await ask({ message: 'hi' })
     expect(res.status).toBe(503)
     expect(((await res.json()) as { errorCode: string }).errorCode).toBe('TORABOT_BUSY_503')
+  })
+})
+
+describe('POST /torabot/chat/stream', () => {
+  async function* chunks(texts: string[], failWith?: InstanceType<typeof AppError>) {
+    for (const t of texts) yield t
+    if (failWith) throw failWith
+  }
+  const stream = (body: object) => call('/chat/stream', { method: 'POST', body: JSON.stringify(body) })
+
+  it('streams the reply as events, then the stored pair', async () => {
+    const save = vi.fn(async () => ({ question: { id: 'q' }, reply: { id: 'a' } }))
+    startChatStream.mockResolvedValue({ chunks: chunks(['Easy ', 'run.']), save })
+    const res = await stream({ message: ' hi ', locale: 'ms' })
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toContain('text/event-stream')
+    const body = await res.text()
+    expect(body).toBe(
+      'event: delta\ndata: {"text":"Easy "}\n\n' +
+        'event: delta\ndata: {"text":"run."}\n\n' +
+        'event: done\ndata: {"question":{"id":"q"},"reply":{"id":"a"}}\n\n',
+    )
+    expect(startChatStream).toHaveBeenCalledWith('runner-id', 'hi', 'ms')
+    expect(save).toHaveBeenCalledWith('Easy run.')
+  })
+
+  it('answers with a plain error when Gemini fails before the first words', async () => {
+    startChatStream.mockRejectedValue(new AppError('Torabot is busy, try again in a minute', 503, 'TORABOT_BUSY_503'))
+    const res = await stream({ message: 'hi' })
+    expect(res.status).toBe(503)
+    expect(((await res.json()) as { errorCode: string }).errorCode).toBe('TORABOT_BUSY_503')
+  })
+
+  it('ends with an error event when Gemini fails midway, and stores nothing', async () => {
+    const save = vi.fn()
+    const daily = new AppError('Torabot has answered all it can for today', 503, 'TORABOT_DAILY_LIMIT_503', undefined, {
+      retryAt: '2026-12-03T08:00:00.000Z',
+    })
+    startChatStream.mockResolvedValue({ chunks: chunks(['Half '], daily), save })
+    const body = await (await stream({ message: 'hi' })).text()
+    expect(body).toContain('event: delta\ndata: {"text":"Half "}')
+    expect(body).toContain(
+      'event: error\ndata: {"statusCode":503,"errorCode":"TORABOT_DAILY_LIMIT_503","message":"Torabot has answered all it can for today","data":{"retryAt":"2026-12-03T08:00:00.000Z"}}',
+    )
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('validates the question like /chat', async () => {
+    expect((await stream({ message: '   ' })).status).toBe(422)
+    expect(startChatStream).not.toHaveBeenCalled()
   })
 })
 

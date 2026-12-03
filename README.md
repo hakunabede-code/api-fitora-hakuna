@@ -220,7 +220,10 @@ Bearer + verified email.
 
 | Method | Path | Notes |
 |--------|------|--------|
-| POST | `/torabot/chat` | Body per `torabot.validation.ts` |
+| POST | `/torabot/chat/stream` | Body per `torabot.validation.ts`; the reply as server-sent events (`delta`, `done`, `error`) |
+| POST | `/torabot/chat` | Same body; the whole reply as JSON |
+| GET | `/torabot/messages` | History, oldest first: `before`, `limit` |
+| DELETE | `/torabot/messages` | Clear the history |
 
 ### Leaderboard — `/leaderboard`
 

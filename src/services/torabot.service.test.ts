@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
   generateContent: vi.fn(),
+  generateContentStream: vi.fn(),
+  foodFindMany: vi.fn(),
   messageFindMany: vi.fn(),
   messageFindFirst: vi.fn(),
   messageCreate: vi.fn(),
@@ -25,7 +27,7 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@google/genai', () => ({
   GoogleGenAI: class {
-    models = { generateContent: m.generateContent }
+    models = { generateContent: m.generateContent, generateContentStream: m.generateContentStream }
   },
 }))
 vi.mock('../config/env.js', () => ({ env: m.env }))
@@ -41,13 +43,22 @@ vi.mock('../repositories/base.repository.js', () => ({
     activity: { aggregate: m.activityAggregate, findMany: m.activityFindMany },
     userGoal: { findUnique: m.goalFindUnique },
     profile: { findUnique: m.profileFindUnique },
+    nutritionDiaryEntry: { findMany: m.foodFindMany },
     $transaction: m.transaction,
   },
 }))
 
-const { chat, classifyGeminiError, describeUser, listMessages, clearMessages, normalizeHistory, systemPrompt } = await import(
-  './torabot.service.js'
-)
+const {
+  chat,
+  classifyGeminiError,
+  describeUser,
+  listMessages,
+  clearMessages,
+  nextQuotaReset,
+  normalizeHistory,
+  startChatStream,
+  systemPrompt,
+} = await import('./torabot.service.js')
 const { default: logger } = await import('../config/logger.js')
 
 // Errors as @google/genai words them.
@@ -56,7 +67,16 @@ const OVERLOADED =
 const BAD_KEY =
   '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}'
 
-const noActivities = { _count: 0, _sum: { distance: null, duration: null, calories: null } }
+const DAILY_QUOTA =
+  '{"error":{"code":429,"message":"You exceeded your current quota.\\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 500, model: gemini-3.1-flash-lite\\nPlease retry in 19.6s.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier","quotaValue":"500"}]}]}}'
+
+/** A stream the SDK would return: one chunk per text, then optionally a failure. */
+async function* sdkStream(texts: string[], failWith?: string) {
+  for (const text of texts) yield { text }
+  if (failWith) throw new Error(failWith)
+}
+
+const noActivities ={ _count: 0, _sum: { distance: null, duration: null, calories: null } }
 // Thursday 3 December 2026, 10:00 in Kuala Lumpur.
 const NOW = new Date('2026-12-03T02:00:00.000Z')
 
@@ -72,6 +92,7 @@ beforeEach(() => {
   m.activityFindMany.mockResolvedValue([])
   m.goalFindUnique.mockResolvedValue(null)
   m.profileFindUnique.mockResolvedValue(null)
+  m.foodFindMany.mockResolvedValue([])
   m.messageCreate.mockImplementation(({ data }: { data: { role: string; content: string; createdAt: Date } }) => ({
     id: `${data.role}-id`,
     ...data,
@@ -95,8 +116,8 @@ describe('describeUser', () => {
     expect(earlier.lt.toISOString()).toBe('2026-11-29T16:00:00.000Z')
 
     expect(text).toContain('Today: Thursday, 3 December 2026')
-    expect(text).toContain('This week so far (weeks start on Monday): 2 activities, 7.4 km, 52 min, 410 kcal')
-    expect(text).toContain('on average 3.0 activities and 12.5 km a week')
+    expect(text).toContain('This week so far (weeks start on Monday): 2 activities, 7.4 km, 52 min, 410 kcal burned')
+    expect(text).toContain('on average 3 activities and 12.5 km a week')
   })
 
   it('lists the latest activities with pace, or speed for a ride', async () => {
@@ -107,9 +128,9 @@ describe('describeUser', () => {
     ])
     const text = await describeUser('u1', NOW)
     expect(text).toContain('- Wed 2 Dec: walk, 3.4 km in 38 min, pace 11:10 /km')
-    expect(text).toContain('- Tue 1 Dec: ride, 20.0 km in 1 h 15 min, 16.0 km/h, climb 120 m')
+    expect(text).toContain('- Tue 1 Dec: ride, 20 km in 1 h 15 min, 16 km/h, climb 120 m')
     // 59.99 seconds rounds up to the next minute, never "5:60".
-    expect(text).toContain('- Mon 30 Nov: run, 4.0 km in 24 min, pace 6:00 /km')
+    expect(text).toContain('- Mon 30 Nov: run, 4 km in 24 min, pace 6:00 /km')
     expect(m.activityFindMany.mock.calls[0]![0]).toMatchObject({ where: { userId: 'u1' }, take: 5 })
   })
 
@@ -121,8 +142,38 @@ describe('describeUser', () => {
     m.goalFindUnique.mockResolvedValue({ weeklyDistanceKm: 15, weeklyActivitiesGoal: 4, dailyCalorieGoal: 2000 })
     m.profileFindUnique.mockResolvedValue({ bodyWeightKg: '68.50' })
     const text = await describeUser('u1', NOW)
-    expect(text).toContain('Goals: 15.0 km a week; 4 activities a week; 2000 kcal a day')
+    expect(text).toContain('Goals: 15 km a week; 4 activities a week; eat about 2000 kcal a day (food diary goal)')
     expect(text).toContain('Body weight: 68.5 kg')
+  })
+
+  it("adds today's food diary in Malaysian time: totals, what is left of the goal, and the food by meal", async () => {
+    expect(await describeUser('u1', NOW)).toContain('- Food diary today: nothing logged yet')
+    expect(m.foodFindMany.mock.calls[0]![0].where).toEqual({ userId: 'u1', logDate: '2026-12-03' })
+
+    m.goalFindUnique.mockResolvedValue({ weeklyDistanceKm: null, weeklyActivitiesGoal: null, dailyCalorieGoal: 2000 })
+    m.foodFindMany.mockResolvedValue([
+      { meal: 'breakfast', name: 'Nasi lemak telur mata', kcal: 500, protein: 15, carbs: 60, fat: 22, quantity: 1 },
+      { meal: 'lunch', name: 'Chicken rice', kcal: 600, protein: 30, carbs: 75, fat: 18, quantity: 1 },
+      { meal: 'breakfast', name: 'Teh tarik', kcal: 120, protein: 3, carbs: 20, fat: 3, quantity: 2 },
+    ])
+    const text = await describeUser('u1', NOW)
+    expect(text).toContain('- Food diary today: 1340 kcal eaten so far (protein 51 g, carbs 175 g, fat 46 g), 660 kcal left of the 2000 kcal goal')
+    expect(text).toContain('- Eaten today: breakfast: Nasi lemak telur mata, Teh tarik x2; lunch: Chicken rice')
+
+    // 01:00 on 4 December in Kuala Lumpur is still 3 December in UTC.
+    await describeUser('u1', new Date('2026-12-03T17:00:00.000Z'))
+    expect(m.foodFindMany.mock.calls.at(-1)![0].where.logDate).toBe('2026-12-04')
+  })
+
+  it('says when the food goal is passed, and names at most twelve foods', async () => {
+    m.goalFindUnique.mockResolvedValue({ weeklyDistanceKm: null, weeklyActivitiesGoal: null, dailyCalorieGoal: 1500 })
+    m.foodFindMany.mockResolvedValue(
+      Array.from({ length: 14 }, (_, i) => ({ meal: 'snack', name: `Kuih ${i + 1}`, kcal: 150, protein: 1, carbs: 25, fat: 5, quantity: 1 })),
+    )
+    const text = await describeUser('u1', NOW)
+    expect(text).toContain('2100 kcal eaten so far (protein 14 g, carbs 350 g, fat 70 g), 600 kcal over the 1500 kcal goal')
+    expect(text).toContain('Kuih 12; and 2 more')
+    expect(text).not.toContain('Kuih 13')
   })
 
   it('never reads names, places or routes', async () => {
@@ -165,11 +216,33 @@ describe('classifyGeminiError', () => {
       'setup',
     )
     expect(classifyGeminiError(new Error('429 quota exceeded, limit: 0, model: GenerateContent FreeTier'))).toBe('zeroQuota')
+    expect(classifyGeminiError(new Error(DAILY_QUOTA))).toBe('dailyQuota')
     expect(classifyGeminiError(new Error('Empty model response'))).toBe('other')
   })
 })
 
+describe('nextQuotaReset', () => {
+  it('is the next midnight in Pacific time, in winter and in summer', () => {
+    // 18:00 on 2 December in Los Angeles (PST) → midnight 3 December PST, which is 16:00 in Kuala Lumpur.
+    expect(nextQuotaReset(NOW).toISOString()).toBe('2026-12-03T08:00:00.000Z')
+    // 05:00 on 1 July in Los Angeles (PDT) → midnight 2 July PDT.
+    expect(nextQuotaReset(new Date('2026-07-01T12:00:00.000Z')).toISOString()).toBe('2026-07-02T07:00:00.000Z')
+  })
+})
+
 describe('chat', () => {
+  it("tries the fallback when today's quota is used up, then says when Torabot is back", async () => {
+    m.generateContent.mockRejectedValueOnce(new Error(DAILY_QUOTA)).mockResolvedValueOnce({ text: 'ok' })
+    expect((await chat('u1', 'hi')).reply.content).toBe('ok')
+    m.messageCreate.mockClear()
+
+    m.generateContent.mockRejectedValue(new Error(DAILY_QUOTA))
+    const error = await chat('u1', 'hi').catch((e: unknown) => e)
+    expect(error).toMatchObject({ statusCode: 503, errorCode: 'TORABOT_DAILY_LIMIT_503' })
+    expect((error as { data: { retryAt: string } }).data.retryAt).toMatch(/^\d{4}-\d{2}-\d{2}T08:00:00\.000Z$/)
+    expect(m.messageCreate).not.toHaveBeenCalled()
+  })
+
   it('sends the history and the question, then stores both with the reply after the question', async () => {
     m.messageFindMany.mockResolvedValue([
       { role: 'assistant', content: 'Try 3 runs a week.' },
@@ -306,6 +379,84 @@ describe('chat', () => {
     m.env.GOOGLE_GENERATIVE_AI_API_KEY = ''
     await expect(chat('u1', 'hi')).rejects.toMatchObject({ statusCode: 503, errorCode: 'TORABOT_UNAVAILABLE_503' })
     expect(m.generateContent).not.toHaveBeenCalled()
+  })
+})
+
+describe('startChatStream', () => {
+  const collect = async (chunks: AsyncGenerator<string>) => {
+    const out: string[] = []
+    for await (const c of chunks) out.push(c)
+    return out
+  }
+
+  it('hands over the reply chunk by chunk, then stores the whole of it', async () => {
+    m.generateContentStream.mockResolvedValue(sdkStream(['', '  Rest ', 'today, ', 'run easy tomorrow.']))
+    const started = await startChatStream('u1', 'What now?', 'ms')
+    const chunks = await collect(started.chunks)
+    expect(chunks).toEqual(['Rest ', 'today, ', 'run easy tomorrow.'])
+    expect(m.messageCreate).not.toHaveBeenCalled()
+
+    const exchange = await started.save(chunks.join(''))
+    expect(exchange.reply.content).toBe('Rest today, run easy tomorrow.')
+    expect(exchange.question.content).toBe('What now?')
+    const request = m.generateContentStream.mock.calls[0]![0]
+    expect(request.config.systemInstruction).toContain('If you cannot tell, use Malay')
+    expect(request.contents.at(-1)).toEqual({ role: 'user', parts: [{ text: 'What now?' }] })
+  })
+
+  it('tries the fallback when the first model fails before its first words', async () => {
+    m.generateContentStream.mockRejectedValueOnce(new Error(OVERLOADED)).mockResolvedValueOnce(sdkStream(['ok']))
+    expect(await collect((await startChatStream('u1', 'hi')).chunks)).toEqual(['ok'])
+    expect(m.generateContentStream.mock.calls.map((c) => c[0].model)).toEqual(['gemini-3.1-flash-lite', 'gemini-flash-lite-latest'])
+  })
+
+  it('fails before streaming like chat does, so the route can answer with a plain error', async () => {
+    m.generateContentStream.mockRejectedValue(new Error(OVERLOADED))
+    await expect(startChatStream('u1', 'hi')).rejects.toMatchObject({ statusCode: 503, errorCode: 'TORABOT_BUSY_503' })
+
+    m.generateContentStream.mockImplementation(async () => sdkStream(['   ']))
+    await expect(startChatStream('u1', 'hi')).rejects.toMatchObject({ statusCode: 502, errorCode: 'TORABOT_FAILED_502' })
+  })
+
+  it('throws an AppError when Gemini fails midway, and stores nothing', async () => {
+    m.generateContentStream.mockResolvedValue(sdkStream(['Half a '], OVERLOADED))
+    const started = await startChatStream('u1', 'hi')
+    await expect(collect(started.chunks)).rejects.toMatchObject({ errorCode: 'TORABOT_BUSY_503' })
+    expect(m.messageCreate).not.toHaveBeenCalled()
+  })
+
+  it('reads the relay stream, events split across reads and CRLF line ends included', async () => {
+    m.env.TORABOT_RELAY_URL = 'https://app.example/api/gemini-relay'
+    m.env.TORABOT_RELAY_SECRET = 'relay-secret'
+    const event = (text: string) => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] })}\r\n\r\n`
+    const sse = event('Easy ') + event('run ') + event('today.')
+    const pieces = [sse.slice(0, 30), sse.slice(30, 95), sse.slice(95)]
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              for (const p of pieces) controller.enqueue(new TextEncoder().encode(p))
+              controller.close()
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'text/event-stream' } },
+        ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect((await collect((await startChatStream('u1', 'hi')).chunks)).join('')).toBe('Easy run today.')
+    const [, init] = fetchMock.mock.calls[0]! as unknown as [string, RequestInit]
+    expect(JSON.parse(init.body as string)).toMatchObject({ model: 'gemini-3.1-flash-lite', stream: true })
+    expect(m.generateContentStream).not.toHaveBeenCalled()
+  })
+
+  it('treats an error chunk in the relay stream as a failure', async () => {
+    m.env.TORABOT_RELAY_URL = 'https://app.example/api/gemini-relay'
+    const body = `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Half' }] } }] })}\n\ndata: ${OVERLOADED}\n\n`
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })))
+    const started = await startChatStream('u1', 'hi')
+    await expect(collect(started.chunks)).rejects.toMatchObject({ errorCode: 'TORABOT_BUSY_503' })
   })
 })
 
