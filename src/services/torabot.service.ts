@@ -7,9 +7,9 @@ import { AppError } from '../errors/AppError.js'
 import { localDate, localMidnight, localWeekStartDate, weekRange } from '../helpers/appCalendar.js'
 
 /**
- * Torabot, the in-app coach: a chat with Gemini that knows a short summary of the person's own
- * activity (this week, the four weeks before, their last five activities, goals, weight) and what
- * they have logged in the food diary today. No names, places or routes are sent.
+ * Torabot, the in-app coach: a chat with Gemini that knows the person's name and a short summary of
+ * their own activity (this week, the four weeks before, their last five activities, goals, weight,
+ * height and BMI) and what they have logged in the food diary today. No places or routes are sent.
  *
  * Replies stream (`startChatStream`) or come whole (`chat`). Either way a question and its reply
  * are stored together, and only once the reply is complete: when Gemini fails nothing is saved,
@@ -36,6 +36,11 @@ const EARLIER_WEEKS = 4
 /** Food items named in the summary; the totals still count every entry. */
 const FOOD_ITEMS_MAX = 12
 const FOOD_NAME_MAX = 40
+const NAME_MAX = 60
+/** The body measurements the app accepts (Account, Body stats). */
+const HEIGHT_M_MIN = 0.5
+const HEIGHT_M_MAX = 2.5
+const WEIGHT_KG_MAX = 500
 /** Tried when the configured model is retired or busy. Google keeps this alias on a current model. */
 const FALLBACK_MODEL = 'gemini-flash-lite-latest'
 /** Gemini's daily quotas reset at midnight in this zone. */
@@ -154,7 +159,7 @@ export async function describeUser(userId: string, now: Date = new Date()): Prom
   const today = localDate(now).toISOString().slice(0, 10)
 
   const sums = { _sum: { distance: true, duration: true, calories: true }, _count: true } as const
-  const [week, earlier, recent, goal, profile, food] = await Promise.all([
+  const [week, earlier, recent, goal, profile, food, user] = await Promise.all([
     db.activity.aggregate({ where: { userId, startedAt: { gte: thisWeek.start, lt: thisWeek.end } }, ...sums }),
     db.activity.aggregate({ where: { userId, startedAt: { gte: earlierFrom, lt: thisWeek.start } }, ...sums }),
     db.activity.findMany({
@@ -167,16 +172,20 @@ export async function describeUser(userId: string, now: Date = new Date()): Prom
       where: { userId },
       select: { weeklyDistanceKm: true, weeklyActivitiesGoal: true, dailyCalorieGoal: true },
     }),
-    db.profile.findUnique({ where: { userId }, select: { bodyWeightKg: true } }),
+    db.profile.findUnique({ where: { userId }, select: { bodyWeightKg: true, bodyHeightM: true } }),
     db.nutritionDiaryEntry.findMany({
       where: { userId, logDate: today },
       orderBy: { createdAt: 'asc' },
       take: 50,
       select: { meal: true, name: true, kcal: true, protein: true, carbs: true, fat: true, quantity: true },
     }),
+    db.user.findUnique({ where: { userId }, select: { name: true, username: true } }),
   ])
 
-  const lines = [`- Today: ${dayFormatter({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)}`]
+  const lines: string[] = []
+  const name = displayName(user)
+  if (name) lines.push(`- Name: ${name}`)
+  lines.push(`- Today: ${dayFormatter({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)}`)
 
   lines.push(
     week._count > 0
@@ -197,8 +206,7 @@ export async function describeUser(userId: string, now: Date = new Date()): Prom
   if (goal?.dailyCalorieGoal) goals.push(`eat about ${goal.dailyCalorieGoal} kcal a day (food diary goal)`)
   lines.push(goals.length ? `- Goals: ${goals.join('; ')}` : '- Goals: none set')
 
-  const weight = profile?.bodyWeightKg != null ? Number(profile.bodyWeightKg) : null
-  if (weight && weight > 0) lines.push(`- Body weight: ${num(weight)} kg`)
+  lines.push(...describeBody(profile))
 
   lines.push(...describeFood(food, goal?.dailyCalorieGoal ?? null))
 
@@ -209,6 +217,52 @@ export async function describeUser(userId: string, now: Date = new Date()): Prom
     lines.push('- No activities recorded yet')
   }
   return lines.join('\n')
+}
+
+/** The name the person goes by: the name they gave, else their username. One short line. */
+function displayName(user: { name: string | null; username: string } | null): string | null {
+  const raw = user?.name?.trim() || user?.username || ''
+  const clean = raw
+    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, NAME_MAX)
+  return clean || null
+}
+
+type BmiCategory = 'underweight' | 'normal' | 'overweight' | 'obese'
+
+/**
+ * BMI to one decimal and its category, worked out the way the app's Body stats card does
+ * (`lib/fitora/bmi.ts` in the frontend), so Torabot never disagrees with what the person sees.
+ */
+export function bodyMassIndex(weightKg: number, heightM: number): { bmi: number; category: BmiCategory } {
+  const bmi = Math.round((weightKg / (heightM * heightM)) * 10) / 10
+  const category: BmiCategory = bmi < 18.5 ? 'underweight' : bmi <= 24.9 ? 'normal' : bmi <= 29.9 ? 'overweight' : 'obese'
+  return { bmi, category }
+}
+
+/** A stored measurement as a number, or null when it is missing or outside what the app accepts. */
+function measure(value: unknown, min: number, max: number): number | null {
+  if (value == null) return null
+  const n = Number(value)
+  return Number.isFinite(n) && n > 0 && n >= min && n <= max ? n : null
+}
+
+function describeBody(profile: { bodyWeightKg: unknown; bodyHeightM: unknown } | null): string[] {
+  const weight = measure(profile?.bodyWeightKg, 0, WEIGHT_KG_MAX)
+  const height = measure(profile?.bodyHeightM, HEIGHT_M_MIN, HEIGHT_M_MAX)
+  const lines: string[] = []
+  if (weight) lines.push(`- Body weight: ${num(weight)} kg`)
+  if (height) lines.push(`- Height: ${Math.round(height * 100)} cm`)
+  if (weight && height) {
+    const { bmi, category } = bodyMassIndex(weight, height)
+    lines.push(`- BMI: ${bmi.toFixed(1)} (${category})`)
+  } else {
+    const missing = !weight && !height ? 'weight and height' : !weight ? 'weight' : 'height'
+    lines.push(`- BMI: unknown, the ${missing} can be added in Account, under Body stats`)
+  }
+  return lines
 }
 
 /* ---------------------------------------------------------------- prompt -- */
@@ -223,8 +277,10 @@ How to answer:
 - Be brief: usually under 150 words. Write more only for a plan or when asked for detail.
 - Plain text: short paragraphs, "- " bullets or "1." steps, and **bold** for a few words at most. No headings, tables or links.
 - Do not greet or introduce yourself again after the first message; answer straight away.
+- Their name is in the data below. Use it now and then, not in every reply.
 - Use the user's data below when it helps, and say which numbers you used. Never invent activities, foods, numbers or goals that are not listed. If something is missing, say so, or ask.
 - Calories eaten come from the food diary; calories burned come from activities. Keep the two apart.
+- BMI uses the ranges the app shows: under 18.5 underweight, 18.5 to 24.9 normal, 25 to 29.9 overweight, 30 and over obese. It is a rough guide that cannot tell muscle from fat, so bring it up only when it helps.
 - Sports other than running, cycling and hiking (gym, badminton, football) may be recorded as walks.
 - Topics: running, walking, cycling, hiking, strength, mobility, recovery, sleep and everyday nutrition, including Malaysian food. Answer anything else in one line and steer back to fitness.
 - Safety: you are not a doctor. No diagnoses and no medicine doses. For chest pain, fainting or trouble breathing, tell them to stop and call 999. For pain or an injury that does not settle, suggest a doctor or physiotherapist. Never suggest eating under 1,200 kcal a day or losing more than 1 kg a week. Be gentle if someone sounds unhappy about food or their body.

@@ -15,6 +15,7 @@ const m = vi.hoisted(() => ({
   activityFindMany: vi.fn(),
   goalFindUnique: vi.fn(),
   profileFindUnique: vi.fn(),
+  userFindUnique: vi.fn(),
   env: {
     GOOGLE_GENERATIVE_AI_API_KEY: 'test-key',
     GEMINI_API_KEY: '',
@@ -43,12 +44,14 @@ vi.mock('../repositories/base.repository.js', () => ({
     activity: { aggregate: m.activityAggregate, findMany: m.activityFindMany },
     userGoal: { findUnique: m.goalFindUnique },
     profile: { findUnique: m.profileFindUnique },
+    user: { findUnique: m.userFindUnique },
     nutritionDiaryEntry: { findMany: m.foodFindMany },
     $transaction: m.transaction,
   },
 }))
 
 const {
+  bodyMassIndex,
   chat,
   classifyGeminiError,
   describeUser,
@@ -92,6 +95,7 @@ beforeEach(() => {
   m.activityFindMany.mockResolvedValue([])
   m.goalFindUnique.mockResolvedValue(null)
   m.profileFindUnique.mockResolvedValue(null)
+  m.userFindUnique.mockResolvedValue(null)
   m.foodFindMany.mockResolvedValue([])
   m.messageCreate.mockImplementation(({ data }: { data: { role: string; content: string; createdAt: Date } }) => ({
     id: `${data.role}-id`,
@@ -134,16 +138,43 @@ describe('describeUser', () => {
     expect(m.activityFindMany.mock.calls[0]![0]).toMatchObject({ where: { userId: 'u1' }, take: 5 })
   })
 
-  it('includes goals and weight, and says when there is nothing yet', async () => {
+  it('includes goals, weight, height and BMI, and says when there is nothing yet', async () => {
     expect(await describeUser('u1', NOW)).toContain('This week so far (weeks start on Monday): no activities yet')
     expect(await describeUser('u1', NOW)).toContain('Goals: none set')
     expect(await describeUser('u1', NOW)).toContain('No activities recorded yet')
+    expect(await describeUser('u1', NOW)).toContain('- BMI: unknown, the weight and height can be added in Account, under Body stats')
 
     m.goalFindUnique.mockResolvedValue({ weeklyDistanceKm: 15, weeklyActivitiesGoal: 4, dailyCalorieGoal: 2000 })
-    m.profileFindUnique.mockResolvedValue({ bodyWeightKg: '68.50' })
+    m.profileFindUnique.mockResolvedValue({ bodyWeightKg: '68.50', bodyHeightM: '1.72' })
     const text = await describeUser('u1', NOW)
     expect(text).toContain('Goals: 15 km a week; 4 activities a week; eat about 2000 kcal a day (food diary goal)')
-    expect(text).toContain('Body weight: 68.5 kg')
+    expect(text).toContain('- Body weight: 68.5 kg\n- Height: 172 cm\n- BMI: 23.2 (normal)')
+  })
+
+  it('names what is missing for a BMI, and ignores a height the app would not accept', async () => {
+    m.profileFindUnique.mockResolvedValue({ bodyWeightKg: '70', bodyHeightM: null })
+    expect(await describeUser('u1', NOW)).toContain('- BMI: unknown, the height can be added in Account, under Body stats')
+
+    m.profileFindUnique.mockResolvedValue({ bodyWeightKg: null, bodyHeightM: '1.80' })
+    const text = await describeUser('u1', NOW)
+    expect(text).toContain('- Height: 180 cm')
+    expect(text).toContain('- BMI: unknown, the weight can be added in Account, under Body stats')
+
+    m.profileFindUnique.mockResolvedValue({ bodyWeightKg: '70', bodyHeightM: '0.30' })
+    const odd = await describeUser('u1', NOW)
+    expect(odd).not.toContain('Height:')
+    expect(odd).toContain('- BMI: unknown, the height can be added in Account, under Body stats')
+  })
+
+  it("starts with the person's name, or their username when they gave none", async () => {
+    m.userFindUnique.mockResolvedValue({ name: '  Iskandar\n Affi\u200b ', username: 'isk' })
+    expect((await describeUser('u1', NOW)).split('\n')[0]).toBe('- Name: Iskandar Affi')
+
+    m.userFindUnique.mockResolvedValue({ name: '   ', username: 'pulse_qa' })
+    expect((await describeUser('u1', NOW)).split('\n')[0]).toBe('- Name: pulse_qa')
+
+    m.userFindUnique.mockResolvedValue({ name: 'A'.repeat(200), username: 'long' })
+    expect((await describeUser('u1', NOW)).split('\n')[0]).toBe(`- Name: ${'A'.repeat(60)}`)
   })
 
   it("adds today's food diary in Malaysian time: totals, what is left of the goal, and the food by meal", async () => {
@@ -176,12 +207,25 @@ describe('describeUser', () => {
     expect(text).not.toContain('Kuih 13')
   })
 
-  it('never reads names, places or routes', async () => {
+  it('never reads places or routes, and from the profile only weight and height', async () => {
     await describeUser('u1', NOW)
     const selected = Object.keys(m.activityFindMany.mock.calls[0]![0].select)
     expect(selected).not.toContain('route')
     expect(selected).not.toContain('title')
-    expect(Object.keys(m.profileFindUnique.mock.calls[0]![0].select)).toEqual(['bodyWeightKg'])
+    expect(Object.keys(m.profileFindUnique.mock.calls[0]![0].select)).toEqual(['bodyWeightKg', 'bodyHeightM'])
+    expect(Object.keys(m.userFindUnique.mock.calls[0]![0].select)).toEqual(['name', 'username'])
+  })
+})
+
+describe('bodyMassIndex', () => {
+  it("rounds to one decimal and uses the app's ranges", () => {
+    expect(bodyMassIndex(68.5, 1.72)).toEqual({ bmi: 23.2, category: 'normal' })
+    expect(bodyMassIndex(50, 1.7)).toEqual({ bmi: 17.3, category: 'underweight' })
+    expect(bodyMassIndex(80, 1.75)).toEqual({ bmi: 26.1, category: 'overweight' })
+    expect(bodyMassIndex(100, 1.7)).toEqual({ bmi: 34.6, category: 'obese' })
+    // Rounded first, then sorted, as the app does: 24.98 shows as 25.0, overweight.
+    expect(bodyMassIndex(72.1, 1.7)).toEqual({ bmi: 24.9, category: 'normal' })
+    expect(bodyMassIndex(72.2, 1.7)).toEqual({ bmi: 25, category: 'overweight' })
   })
 })
 
@@ -190,6 +234,12 @@ describe('systemPrompt', () => {
     expect(systemPrompt('- Goals: none set', 'ms')).toContain('If you cannot tell, use Malay.')
     expect(systemPrompt('- Goals: none set', 'en')).toContain('If you cannot tell, use English.')
     expect(systemPrompt('- Goals: none set', 'en')).toMatch(/use it only to help them\):\n- Goals: none set$/)
+  })
+
+  it('uses the name sparingly and gives the BMI ranges the app shows', () => {
+    const prompt = systemPrompt('- Name: Iskandar', 'en')
+    expect(prompt).toContain('Use it now and then, not in every reply.')
+    expect(prompt).toContain('under 18.5 underweight, 18.5 to 24.9 normal, 25 to 29.9 overweight, 30 and over obese')
   })
 })
 
