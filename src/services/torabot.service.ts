@@ -4,16 +4,16 @@ import { db } from '../repositories/base.repository.js'
 import { env } from '../config/env.js'
 import logger from '../config/logger.js'
 import { AppError } from '../errors/AppError.js'
-import { localWeekStartDate, weekRange } from '../helpers/appCalendar.js'
+import { localDate, localMidnight, localWeekStartDate, weekRange } from '../helpers/appCalendar.js'
 
 /**
- * Torabot, the in-app coach: a chat with Gemini that knows a short summary of
- * the person's own activity (this week, the four weeks before, their last five
- * activities, goals and weight). No names, places or routes are sent.
+ * Torabot, the in-app coach: a chat with Gemini that knows a short summary of the person's own
+ * activity (this week, the four weeks before, their last five activities, goals, weight) and what
+ * they have logged in the food diary today. No names, places or routes are sent.
  *
- * A question and its reply are stored together, and only once the reply exists:
- * when Gemini fails nothing is saved, so the history never holds error text and
- * the app can offer to send the same question again.
+ * Replies stream (`startChatStream`) or come whole (`chat`). Either way a question and its reply
+ * are stored together, and only once the reply is complete: when Gemini fails nothing is saved,
+ * so the history never holds error text and the app can offer to send the same question again.
  */
 
 export type TorabotLocale = 'en' | 'ms'
@@ -25,14 +25,21 @@ export type TorabotMessage = {
   createdAt: string
 }
 
+export type TorabotExchange = { question: TorabotMessage; reply: TorabotMessage }
+
 /** Messages of history sent with each question (six questions and replies). */
 const HISTORY_TURNS = 12
 /** `chatbot_messages.content` is VARCHAR(8000). */
 const STORED_MAX = 8000
 const RECENT_ACTIVITIES = 5
 const EARLIER_WEEKS = 4
+/** Food items named in the summary; the totals still count every entry. */
+const FOOD_ITEMS_MAX = 12
+const FOOD_NAME_MAX = 40
 /** Tried when the configured model is retired or busy. Google keeps this alias on a current model. */
 const FALLBACK_MODEL = 'gemini-flash-lite-latest'
+/** Gemini's daily quotas reset at midnight in this zone. */
+const QUOTA_TIMEZONE = 'America/Los_Angeles'
 
 const messageSelect = { id: true, role: true, content: true, createdAt: true } as const
 
@@ -62,8 +69,12 @@ const SPORT: Record<ActivityType, string> = {
   HIKING: 'hike',
 }
 
-function round1(n: number): string {
-  return (Math.round(n * 10) / 10).toFixed(1)
+const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'] as const
+
+/** One decimal at most, and none when it is zero: "20", "7.4". The model repeats numbers as written. */
+function num(n: number): string {
+  const r = Math.round(n * 10) / 10
+  return Number.isInteger(r) ? String(r) : r.toFixed(1)
 }
 
 function formatDuration(totalSec: number): string {
@@ -99,14 +110,38 @@ type RecentActivity = {
 
 function describeActivity(a: RecentActivity): string {
   const day = dayFormatter({ weekday: 'short', day: 'numeric', month: 'short' }).format(a.startedAt)
-  const parts = [`${SPORT[a.type]}, ${round1(a.distance)} km in ${formatDuration(a.duration)}`]
+  const parts = [`${SPORT[a.type]}, ${num(a.distance)} km in ${formatDuration(a.duration)}`]
   if (a.type === 'CYCLING') {
-    if (a.avgSpeed > 0) parts.push(`${round1(a.avgSpeed)} km/h`)
+    if (a.avgSpeed > 0) parts.push(`${num(a.avgSpeed)} km/h`)
   } else if (a.avgPace > 0 && Number.isFinite(a.avgPace)) {
     parts.push(`pace ${formatPace(a.avgPace)}`)
   }
   if (a.elevGain >= 10) parts.push(`climb ${Math.round(a.elevGain)} m`)
   return `- ${day}: ${parts.join(', ')}`
+}
+
+type FoodEntry = { meal: string; name: string; kcal: number; protein: number; carbs: number; fat: number; quantity: number }
+
+/** Today's food diary: what was eaten against the goal, and what it was, meal by meal. */
+function describeFood(entries: FoodEntry[], goalKcal: number | null): string[] {
+  if (entries.length === 0) return ['- Food diary today: nothing logged yet']
+  const sum = (k: 'kcal' | 'protein' | 'carbs' | 'fat') => entries.reduce((total, e) => total + e[k] * e.quantity, 0)
+  const eaten = sum('kcal')
+  let line = `- Food diary today: ${eaten} kcal eaten so far (protein ${sum('protein')} g, carbs ${sum('carbs')} g, fat ${sum('fat')} g)`
+  if (goalKcal) line += eaten <= goalKcal ? `, ${goalKcal - eaten} kcal left of the ${goalKcal} kcal goal` : `, ${eaten - goalKcal} kcal over the ${goalKcal} kcal goal`
+
+  const meals = [...MEALS, ...new Set(entries.map((e) => e.meal).filter((m) => !(MEALS as readonly string[]).includes(m)))]
+  const named: string[] = []
+  let shown = 0
+  for (const meal of meals) {
+    const items = entries.filter((e) => e.meal === meal)
+    if (items.length === 0 || shown >= FOOD_ITEMS_MAX) continue
+    const names = items.slice(0, FOOD_ITEMS_MAX - shown).map((e) => `${e.name.trim().slice(0, FOOD_NAME_MAX)}${e.quantity > 1 ? ` x${e.quantity}` : ''}`)
+    shown += names.length
+    named.push(`${meal}: ${names.join(', ')}`)
+  }
+  const more = entries.length - shown
+  return [line, `- Eaten today: ${named.join('; ')}${more > 0 ? `; and ${more} more` : ''}`]
 }
 
 /** What Torabot knows about the person, as lines for the system prompt. Exported for tests. */
@@ -116,9 +151,10 @@ export async function describeUser(userId: string, now: Date = new Date()): Prom
   const earlierStart = new Date(weekStart)
   earlierStart.setUTCDate(earlierStart.getUTCDate() - 7 * EARLIER_WEEKS)
   const earlierFrom = weekRange(earlierStart).start
+  const today = localDate(now).toISOString().slice(0, 10)
 
   const sums = { _sum: { distance: true, duration: true, calories: true }, _count: true } as const
-  const [week, earlier, recent, goal, profile] = await Promise.all([
+  const [week, earlier, recent, goal, profile, food] = await Promise.all([
     db.activity.aggregate({ where: { userId, startedAt: { gte: thisWeek.start, lt: thisWeek.end } }, ...sums }),
     db.activity.aggregate({ where: { userId, startedAt: { gte: earlierFrom, lt: thisWeek.start } }, ...sums }),
     db.activity.findMany({
@@ -132,6 +168,12 @@ export async function describeUser(userId: string, now: Date = new Date()): Prom
       select: { weeklyDistanceKm: true, weeklyActivitiesGoal: true, dailyCalorieGoal: true },
     }),
     db.profile.findUnique({ where: { userId }, select: { bodyWeightKg: true } }),
+    db.nutritionDiaryEntry.findMany({
+      where: { userId, logDate: today },
+      orderBy: { createdAt: 'asc' },
+      take: 50,
+      select: { meal: true, name: true, kcal: true, protein: true, carbs: true, fat: true, quantity: true },
+    }),
   ])
 
   const lines = [`- Today: ${dayFormatter({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(now)}`]
@@ -139,24 +181,26 @@ export async function describeUser(userId: string, now: Date = new Date()): Prom
   lines.push(
     week._count > 0
       ? `- This week so far (weeks start on Monday): ${week._count} ${week._count === 1 ? 'activity' : 'activities'}, ` +
-          `${round1(week._sum.distance ?? 0)} km, ${formatDuration(week._sum.duration ?? 0)}, ${Math.round(week._sum.calories ?? 0)} kcal`
+          `${num(week._sum.distance ?? 0)} km, ${formatDuration(week._sum.duration ?? 0)}, ${Math.round(week._sum.calories ?? 0)} kcal burned`
       : '- This week so far (weeks start on Monday): no activities yet',
   )
   if (earlier._count > 0) {
     lines.push(
-      `- The ${EARLIER_WEEKS} weeks before: on average ${round1(earlier._count / EARLIER_WEEKS)} activities ` +
-        `and ${round1((earlier._sum.distance ?? 0) / EARLIER_WEEKS)} km a week`,
+      `- The ${EARLIER_WEEKS} weeks before: on average ${num(earlier._count / EARLIER_WEEKS)} activities ` +
+        `and ${num((earlier._sum.distance ?? 0) / EARLIER_WEEKS)} km a week`,
     )
   }
 
   const goals: string[] = []
-  if (goal?.weeklyDistanceKm) goals.push(`${round1(goal.weeklyDistanceKm)} km a week`)
+  if (goal?.weeklyDistanceKm) goals.push(`${num(goal.weeklyDistanceKm)} km a week`)
   if (goal?.weeklyActivitiesGoal) goals.push(`${goal.weeklyActivitiesGoal} activities a week`)
-  if (goal?.dailyCalorieGoal) goals.push(`${goal.dailyCalorieGoal} kcal a day`)
+  if (goal?.dailyCalorieGoal) goals.push(`eat about ${goal.dailyCalorieGoal} kcal a day (food diary goal)`)
   lines.push(goals.length ? `- Goals: ${goals.join('; ')}` : '- Goals: none set')
 
   const weight = profile?.bodyWeightKg != null ? Number(profile.bodyWeightKg) : null
-  if (weight && weight > 0) lines.push(`- Body weight: ${round1(weight)} kg`)
+  if (weight && weight > 0) lines.push(`- Body weight: ${num(weight)} kg`)
+
+  lines.push(...describeFood(food, goal?.dailyCalorieGoal ?? null))
 
   if (recent.length) {
     lines.push('- Latest activities, newest first:')
@@ -179,7 +223,8 @@ How to answer:
 - Be brief: usually under 150 words. Write more only for a plan or when asked for detail.
 - Plain text: short paragraphs, "- " bullets or "1." steps, and **bold** for a few words at most. No headings, tables or links.
 - Do not greet or introduce yourself again after the first message; answer straight away.
-- Use the user's data below when it helps, and say which numbers you used. Never invent activities, numbers or goals that are not listed. If something is missing, say so, or ask.
+- Use the user's data below when it helps, and say which numbers you used. Never invent activities, foods, numbers or goals that are not listed. If something is missing, say so, or ask.
+- Calories eaten come from the food diary; calories burned come from activities. Keep the two apart.
 - Sports other than running, cycling and hiking (gym, badminton, football) may be recorded as walks.
 - Topics: running, walking, cycling, hiking, strength, mobility, recovery, sleep and everyday nutrition, including Malaysian food. Answer anything else in one line and steer back to fitness.
 - Safety: you are not a doctor. No diagnoses and no medicine doses. For chest pain, fainting or trouble breathing, tell them to stop and call 999. For pain or an injury that does not settle, suggest a doctor or physiotherapist. Never suggest eating under 1,200 kcal a day or losing more than 1 kg a week. Be gentle if someone sounds unhappy about food or their body.
@@ -210,11 +255,14 @@ function errorText(e: unknown): string {
  * - `zeroQuota`: 429 with free-tier `limit: 0`, so the key's Cloud project has no Gemini quota at all.
  * - `setup`: the key is wrong or restricted, or Gemini is not offered where this server runs.
  * - `model`: the model id is retired or mistyped. The fallback model may answer.
- * - `busy`: rate limited, overloaded ("high demand"), or a passing fault on Google's side. The fallback may answer.
+ * - `dailyQuota`: today's free requests for the model are used up (reset at midnight Pacific time).
+ *   The fallback has its own daily quota, so it may still answer.
+ * - `busy`: rate limited per minute, overloaded ("high demand"), or a passing fault on Google's side.
+ *   The fallback may answer.
  * - `other`: anything else, such as an empty reply.
  * Another model cannot fix `zeroQuota` or `setup`, so those go straight to "unavailable".
  */
-type GeminiFailure = 'zeroQuota' | 'setup' | 'model' | 'busy' | 'other'
+type GeminiFailure = 'zeroQuota' | 'setup' | 'model' | 'dailyQuota' | 'busy' | 'other'
 
 /** Exported for tests. */
 export function classifyGeminiError(e: unknown): GeminiFailure {
@@ -230,6 +278,7 @@ export function classifyGeminiError(e: unknown): GeminiFailure {
   if (/"code":\s*404\b|\b404\b|NOT_FOUND|no longer available|is not found for API version|not supported for generateContent/i.test(s)) {
     return 'model'
   }
+  if (/PerDay/i.test(s) && /429|RESOURCE_EXHAUSTED|quota/i.test(s)) return 'dailyQuota'
   if (
     /"code":\s*(429|500|503|504)\b|\b(429|500|503|504)\b|Too Many Requests|quota exceeded|rate.limit|RESOURCE_EXHAUSTED|UNAVAILABLE|INTERNAL|DEADLINE_EXCEEDED|overloaded|high demand|fetch failed|ECONNRESET|ETIMEDOUT|socket hang up/i.test(
       s,
@@ -240,20 +289,33 @@ export function classifyGeminiError(e: unknown): GeminiFailure {
   return 'other'
 }
 
+/** When Gemini's daily quotas reset: the next midnight in Pacific time. Exported for tests. */
+export function nextQuotaReset(now: Date = new Date()): Date {
+  const tomorrow = localDate(now, QUOTA_TIMEZONE)
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1)
+  return localMidnight(tomorrow, QUOTA_TIMEZONE)
+}
+
 const ERROR_LOG_MAX = 320
-const ZERO_QUOTA_LOG_COOLDOWN_MS = 45_000
-let lastZeroQuotaLogAt = 0
+const QUOTA_LOG_COOLDOWN_MS = 45_000
+const lastQuotaLogAt: Partial<Record<GeminiFailure, number>> = {}
 
 const SETUP_HINT =
   '[torabot] Gemini refused this server: the API key is wrong or restricted, the Generative Language API is off for its project, ' +
   'Gemini is not offered where the server (or the relay) runs, or the relay refused its secret. GOOGLE_GENERATIVE_AI_API_KEY is used before GEMINI_API_KEY.'
 
+const QUOTA_HINT: Partial<Record<GeminiFailure, string>> = {
+  zeroQuota: '[torabot] Gemini: this API key has no quota (limit 0) — check billing on its Cloud project (https://ai.google.dev/gemini-api/docs/rate-limits)',
+  dailyQuota: "[torabot] Gemini: today's free requests are used up; they come back at midnight Pacific time",
+}
+
 function logGeminiError(e: unknown, kind: GeminiFailure, keyFrom: string): void {
-  if (kind === 'zeroQuota') {
+  const quotaHint = QUOTA_HINT[kind]
+  if (quotaHint) {
     const now = Date.now()
-    if (now - lastZeroQuotaLogAt >= ZERO_QUOTA_LOG_COOLDOWN_MS) {
-      lastZeroQuotaLogAt = now
-      logger.warn({ keyFrom }, '[torabot] Gemini: this API key has no quota (limit 0) — check billing on its Cloud project (https://ai.google.dev/gemini-api/docs/rate-limits)')
+    if (now - (lastQuotaLogAt[kind] ?? 0) >= QUOTA_LOG_COOLDOWN_MS) {
+      lastQuotaLogAt[kind] = now
+      logger.warn({ keyFrom, model: env.GEMINI_MODEL }, quotaHint)
     }
     return
   }
@@ -265,6 +327,26 @@ function logGeminiError(e: unknown, kind: GeminiFailure, keyFrom: string): void 
   )
 }
 
+/** Logs a Gemini failure and turns it into what the app is told. */
+function failureFor(e: unknown, keyFrom: string): AppError {
+  if (e instanceof AppError) return e
+  const kind = classifyGeminiError(e)
+  logGeminiError(e, kind, keyFrom)
+  switch (kind) {
+    case 'zeroQuota':
+    case 'setup':
+      return new AppError('Torabot is not available right now', 503, 'TORABOT_UNAVAILABLE_503')
+    case 'dailyQuota':
+      return new AppError("Torabot has answered all it can for today", 503, 'TORABOT_DAILY_LIMIT_503', undefined, {
+        retryAt: nextQuotaReset().toISOString(),
+      })
+    case 'busy':
+      return new AppError('Torabot is busy, try again in a minute', 503, 'TORABOT_BUSY_503')
+    default:
+      return new AppError('Torabot could not reply', 502, 'TORABOT_FAILED_502')
+  }
+}
+
 const GENERATION_CONFIG = { maxOutputTokens: 1024, temperature: 0.65 } as const
 const RELAY_TIMEOUT_MS = 30_000
 
@@ -272,29 +354,26 @@ function relayEnabled(): boolean {
   return env.TORABOT_RELAY_URL.trim() !== ''
 }
 
-async function callGemini(apiKey: string, model: string, system: string, contents: Content[]): Promise<string> {
-  if (relayEnabled()) return callGeminiViaRelay(apiKey, model, system, contents)
-  const ai = new GoogleGenAI({ apiKey })
-  const response = await ai.models.generateContent({
-    model,
-    contents,
-    config: { systemInstruction: system, ...GENERATION_CONFIG },
-  })
-  const text = response.text?.trim()
-  if (!text) throw new Error('Empty model response')
-  return text
-}
-
 type GeminiRestResponse = {
   candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[]
+  error?: unknown
+}
+
+/** The reply text in one REST response or stream chunk, without thinking. */
+function restText(data: GeminiRestResponse): string {
+  const parts = data.candidates?.[0]?.content?.parts ?? []
+  return parts
+    .filter((p) => !p.thought)
+    .map((p) => p.text ?? '')
+    .join('')
 }
 
 /**
- * The same request through `TORABOT_RELAY_URL`, which forwards it to Gemini's REST API from a location
- * Gemini accepts. A failure keeps Google's own error JSON as its message, so `classifyGeminiError` reads it
- * as it would from the SDK. Failures of the relay itself read as busy (5xx, network) or setup (4xx).
+ * Posts a request to `TORABOT_RELAY_URL`, which forwards it to Gemini's REST API from a location
+ * Gemini accepts. A failure keeps Google's own error JSON as its message, so `classifyGeminiError`
+ * reads it as it would from the SDK. Failures of the relay itself read as busy (5xx, network) or setup (4xx).
  */
-async function callGeminiViaRelay(apiKey: string, model: string, system: string, contents: Content[]): Promise<string> {
+async function relayRequest(apiKey: string, model: string, system: string, contents: Content[], stream: boolean): Promise<Response> {
   let res: Response
   try {
     res = await fetch(env.TORABOT_RELAY_URL.trim(), {
@@ -306,6 +385,7 @@ async function callGeminiViaRelay(apiKey: string, model: string, system: string,
       },
       body: JSON.stringify({
         model,
+        ...(stream ? { stream: true } : {}),
         request: { systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: GENERATION_CONFIG },
       }),
       signal: AbortSignal.timeout(RELAY_TIMEOUT_MS),
@@ -313,38 +393,118 @@ async function callGeminiViaRelay(apiKey: string, model: string, system: string,
   } catch (e) {
     throw new Error(`fetch failed (relay): ${errorText(e)}`)
   }
-  const body = await res.text()
   if (!res.ok) {
+    const body = await res.text()
     if (/^\s*\{\s*"error"\s*:\s*\{/.test(body)) throw new Error(body)
     if (res.status >= 500) throw new Error(`Relay unavailable: HTTP ${res.status}`)
     throw new Error(`Relay refused the request: HTTP ${res.status} ${body.replace(/\s+/g, ' ').slice(0, 120)}`)
   }
-  let data: GeminiRestResponse
-  try {
-    data = JSON.parse(body) as GeminiRestResponse
-  } catch {
-    throw new Error('Empty model response (relay sent no JSON)')
+  return res
+}
+
+/** One whole reply. */
+async function callGemini(apiKey: string, model: string, system: string, contents: Content[]): Promise<string> {
+  if (relayEnabled()) {
+    const res = await relayRequest(apiKey, model, system, contents, false)
+    let data: GeminiRestResponse
+    try {
+      data = JSON.parse(await res.text()) as GeminiRestResponse
+    } catch {
+      throw new Error('Empty model response (relay sent no JSON)')
+    }
+    const text = restText(data).trim()
+    if (!text) throw new Error('Empty model response')
+    return text
   }
-  const parts = data.candidates?.[0]?.content?.parts ?? []
-  const text = parts
-    .filter((p) => !p.thought)
-    .map((p) => p.text ?? '')
-    .join('')
-    .trim()
+  const ai = new GoogleGenAI({ apiKey })
+  const response = await ai.models.generateContent({
+    model,
+    contents,
+    config: { systemInstruction: system, ...GENERATION_CONFIG },
+  })
+  const text = response.text?.trim()
   if (!text) throw new Error('Empty model response')
   return text
 }
 
-async function generateReply(apiKey: string, system: string, contents: Content[]): Promise<string> {
+/** The `data:` payloads of a server-sent event stream. */
+async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder()
+  let buffer = ''
+  const take = (event: string) =>
+    event
+      .split('\n')
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).replace(/^ /, ''))
+      .join('\n')
+  for await (const bytes of body as unknown as AsyncIterable<Uint8Array>) {
+    buffer = (buffer + decoder.decode(bytes, { stream: true })).replace(/\r\n/g, '\n')
+    let cut = buffer.indexOf('\n\n')
+    while (cut >= 0) {
+      const data = take(buffer.slice(0, cut))
+      buffer = buffer.slice(cut + 2)
+      if (data) yield data
+      cut = buffer.indexOf('\n\n')
+    }
+  }
+  const last = take((buffer + decoder.decode()).replace(/\r\n/g, '\n'))
+  if (last) yield last
+}
+
+/** A reply as it is written, chunk by chunk. */
+async function* streamGemini(apiKey: string, model: string, system: string, contents: Content[]): AsyncGenerator<string> {
+  if (relayEnabled()) {
+    const res = await relayRequest(apiKey, model, system, contents, true)
+    if (!res.body) throw new Error('Empty model response (relay sent no body)')
+    for await (const data of sseData(res.body)) {
+      let chunk: GeminiRestResponse
+      try {
+        chunk = JSON.parse(data) as GeminiRestResponse
+      } catch {
+        continue
+      }
+      // Gemini reports a failure midway as an error chunk.
+      if (chunk.error) throw new Error(JSON.stringify(chunk))
+      const text = restText(chunk)
+      if (text) yield text
+    }
+    return
+  }
+  const ai = new GoogleGenAI({ apiKey })
+  const stream = await ai.models.generateContentStream({
+    model,
+    contents,
+    config: { systemInstruction: system, ...GENERATION_CONFIG },
+  })
+  for await (const chunk of stream) {
+    const text = chunk.text
+    if (text) yield text
+  }
+}
+
+type OpenedStream = { first: string; rest: AsyncGenerator<string> }
+
+/** Starts a stream and waits for its first words, so a failure up to then can still try the fallback. */
+async function openStream(apiKey: string, model: string, system: string, contents: Content[]): Promise<OpenedStream> {
+  const stream = streamGemini(apiKey, model, system, contents)
+  for (;;) {
+    const { value, done } = await stream.next()
+    if (done) throw new Error('Empty model response')
+    if (value.trim()) return { first: value.replace(/^\s+/, ''), rest: stream }
+  }
+}
+
+/** Runs `attempt` with the configured model, then the fallback when the first is retired, busy or out of today's quota. */
+async function withModelFallback<T>(attempt: (model: string) => Promise<T>): Promise<T> {
   const models = [env.GEMINI_MODEL.trim(), FALLBACK_MODEL].filter((m, i, all) => m && all.indexOf(m) === i)
   const errors: unknown[] = []
   for (const [i, model] of models.entries()) {
     try {
-      return await callGemini(apiKey, model, system, contents)
+      return await attempt(model)
     } catch (e) {
       errors.push(e)
       const kind = classifyGeminiError(e)
-      const tryNext = i < models.length - 1 && (kind === 'model' || kind === 'busy')
+      const tryNext = i < models.length - 1 && (kind === 'model' || kind === 'busy' || kind === 'dailyQuota')
       if (!tryNext) break
       logger.warn({ model, kind, detail: errorText(e).slice(0, 280) }, '[torabot] model failed, trying the fallback')
     }
@@ -355,7 +515,8 @@ async function generateReply(apiKey: string, system: string, contents: Content[]
 
 /* ------------------------------------------------------------------- API -- */
 
-export async function chat(userId: string, text: string, locale: TorabotLocale = 'en') {
+/** The key, the prompt and the conversation for one question. */
+async function prepare(userId: string, text: string, locale: TorabotLocale) {
   const key = geminiApiKey()
   if (!key) throw new AppError('Torabot is not available right now', 503, 'TORABOT_UNAVAILABLE_503')
 
@@ -375,19 +536,16 @@ export async function chat(userId: string, text: string, locale: TorabotLocale =
       .reverse()
       .map((m): Turn => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] })),
   )
-
-  let reply: string
-  try {
-    reply = await generateReply(key.key, systemPrompt(aboutUser, locale), [...history, { role: 'user', parts: [{ text }] }])
-  } catch (e) {
-    const kind = classifyGeminiError(e)
-    logGeminiError(e, kind, key.from)
-    if (kind === 'zeroQuota' || kind === 'setup') throw new AppError('Torabot is not available right now', 503, 'TORABOT_UNAVAILABLE_503')
-    if (kind === 'busy') throw new AppError('Torabot is busy, try again in a minute', 503, 'TORABOT_BUSY_503')
-    throw new AppError('Torabot could not reply', 502, 'TORABOT_FAILED_502')
+  return {
+    key,
+    askedAt,
+    system: systemPrompt(aboutUser, locale),
+    contents: [...history, { role: 'user', parts: [{ text }] }] as Content[],
   }
+}
 
-  // The reply is stored a moment after the question so the two never swap places.
+/** Stores a question with its reply, the reply a moment later so the two never swap places. */
+async function save(userId: string, text: string, reply: string, askedAt: Date): Promise<TorabotExchange> {
   const repliedAt = new Date(Math.max(Date.now(), askedAt.getTime() + 1))
   const [question, answer] = await db.$transaction([
     db.chatbotMessage.create({ data: { userId, role: 'user', content: text, createdAt: askedAt }, select: messageSelect }),
@@ -397,6 +555,52 @@ export async function chat(userId: string, text: string, locale: TorabotLocale =
     }),
   ])
   return { question: toMessage(question), reply: toMessage(answer) }
+}
+
+/** Asks and waits for the whole reply. */
+export async function chat(userId: string, text: string, locale: TorabotLocale = 'en'): Promise<TorabotExchange> {
+  const { key, askedAt, system, contents } = await prepare(userId, text, locale)
+  let reply: string
+  try {
+    reply = await withModelFallback((model) => callGemini(key.key, model, system, contents))
+  } catch (e) {
+    throw failureFor(e, key.from)
+  }
+  return save(userId, text, reply, askedAt)
+}
+
+export type TorabotStream = {
+  /** The reply, chunk by chunk; the first is already there. Throws an AppError if Gemini fails midway. */
+  chunks: AsyncGenerator<string>
+  /** Stores the question with the whole reply. */
+  save: (reply: string) => Promise<TorabotExchange>
+}
+
+/**
+ * Asks, and resolves once the first words of the reply are in. A failure before then throws an
+ * AppError like `chat` does (after trying the fallback model), so the route can still answer with
+ * a plain error instead of an event stream.
+ */
+export async function startChatStream(userId: string, text: string, locale: TorabotLocale = 'en'): Promise<TorabotStream> {
+  const { key, askedAt, system, contents } = await prepare(userId, text, locale)
+  let opened: OpenedStream
+  try {
+    opened = await withModelFallback((model) => openStream(key.key, model, system, contents))
+  } catch (e) {
+    throw failureFor(e, key.from)
+  }
+  async function* chunks(): AsyncGenerator<string> {
+    yield opened.first
+    try {
+      for await (const chunk of opened.rest) yield chunk
+    } catch (e) {
+      throw failureFor(e, key.from)
+    }
+  }
+  return {
+    chunks: chunks(),
+    save: (reply) => save(userId, text, reply.trim(), askedAt),
+  }
 }
 
 /** A page of the conversation, oldest first, ending just before `before` (or at the latest message). */
