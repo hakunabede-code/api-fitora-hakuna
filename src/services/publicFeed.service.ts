@@ -18,8 +18,10 @@ import {
  *
  * Order: admin-featured posts first (newest feature first), then recent public
  * posts that have a photo or a route, so the reel is never empty before anyone
- * has been featured. Capped at {@link PUBLIC_FEED_MAX}; the client ends the reel
- * with a sign-up card.
+ * has been featured. A feature lasts {@link FEATURE_DAYS} days; after that the
+ * post takes its place by date again, so an old post never sits above new ones
+ * for good. Capped at {@link PUBLIC_FEED_MAX}; the client ends the reel with a
+ * sign-up card.
  *
  * Everything served here is what a non-owner may see: public posts by active
  * accounts, routes trimmed by `feedSerialization` (viewer = nobody), and no
@@ -29,6 +31,22 @@ import {
 export const PUBLIC_FEED_MAX = 30
 const PUBLIC_FEED_IDS_KEY = `${CACHE_PREFIX}public-feed:ids`
 const PUBLIC_FEED_IDS_TTL_SEC = 300
+
+/** How long a feature keeps a post at the top of the reel. */
+export const FEATURE_DAYS = 7
+const FEATURE_MS = FEATURE_DAYS * 24 * 60 * 60 * 1000
+
+/** Features picked at or after this moment are still running. */
+export function featureCutoff(now: Date = new Date()): Date {
+  return new Date(now.getTime() - FEATURE_MS)
+}
+
+/** When a running feature ends, or null when the post is not featured (or its feature has ended). */
+export function featuredUntil(featuredAt: Date | null, now: Date = new Date()): Date | null {
+  if (!featuredAt) return null
+  const until = new Date(featuredAt.getTime() + FEATURE_MS)
+  return until > now ? until : null
+}
 
 const publicPostWhere: Prisma.PostWhereInput = {
   visibility: 'PUBLIC',
@@ -69,7 +87,7 @@ async function curatedPostIds(): Promise<string[]> {
   }
 
   const featured = await db.post.findMany({
-    where: { ...publicPostWhere, featuredAt: { not: null } },
+    where: { ...publicPostWhere, featuredAt: { gte: featureCutoff() } },
     orderBy: { featuredAt: 'desc' },
     take: PUBLIC_FEED_MAX,
     select: { id: true },
@@ -80,7 +98,8 @@ async function curatedPostIds(): Promise<string[]> {
     const fill = await db.post.findMany({
       where: {
         ...publicPostWhere,
-        featuredAt: null,
+        // Posts whose feature has ended come back here, in date order.
+        id: { notIn: [...ids] },
         OR: [{ imageUrl: { not: null } }, { activityId: { not: null } }],
       },
       orderBy: { createdAt: 'desc' },
@@ -110,7 +129,7 @@ async function serializePublicPosts(rows: PublicPostRow[]) {
       // Detail pages need an account; the reel shows the summary card only.
       activity: activity ? { ...activity, canOpenDetail: false } : null,
       ...images[idx],
-      featured: featuredAt != null,
+      featured: featuredUntil(featuredAt) != null,
       _count: { likes: _count.likes, comments: _count.comments, saves: 0 },
       likedByMe: false,
       repostedByMe: false,
@@ -160,8 +179,10 @@ export async function invalidatePublicFeed(): Promise<void> {
 }
 
 /**
- * Every post, for moderation and curation. `featured` narrows to (not) picked
- * posts — those are public by definition; `visibility` filters the rest.
+ * Every post, for moderation and curation. `featured` narrows to posts whose
+ * feature is (not) running — those are public by definition; `visibility`
+ * filters the rest. A feature that has ended reads as not featured
+ * (`featuredAt` null), and a running one says when it ends (`featuredUntil`).
  */
 export async function listPostsForAdmin(query: {
   page: number
@@ -178,23 +199,25 @@ export async function listPostsForAdmin(query: {
     query.actorType === 'SUPER_ADMIN'
       ? {}
       : { OR: [{ visibility: 'PUBLIC' }, { reports: { some: {} } }, { hiddenAt: { not: null } }] }
+  const now = new Date()
+  const cutoff = featureCutoff(now)
+  const and: Prisma.PostWhereInput[] = []
+  if (query.featured === false) and.push({ OR: [{ featuredAt: null }, { featuredAt: { lt: cutoff } }] })
+  if (query.search) {
+    and.push({
+      OR: [
+        { content: { contains: query.search, mode: 'insensitive' } },
+        { user: { username: { contains: query.search, mode: 'insensitive' } } },
+      ],
+    })
+  }
   const where: Prisma.PostWhereInput = {
     ...staffCanSee,
     ...(query.hidden ? { hiddenAt: { not: null } } : {}),
     ...(query.featured !== undefined ? publicPostWhere : {}),
-    ...(query.featured === true ? { featuredAt: { not: null } } : {}),
-    ...(query.featured === false ? { featuredAt: null } : {}),
+    ...(query.featured === true ? { featuredAt: { gte: cutoff } } : {}),
     ...(query.visibility ? { visibility: query.visibility } : {}),
-    ...(query.search
-      ? {
-          AND: {
-            OR: [
-              { content: { contains: query.search, mode: 'insensitive' } },
-              { user: { username: { contains: query.search, mode: 'insensitive' } } },
-            ],
-          },
-        }
-      : {}),
+    ...(and.length ? { AND: and } : {}),
   }
   const [rows, total] = await Promise.all([
     db.post.findMany({
@@ -220,24 +243,28 @@ export async function listPostsForAdmin(query: {
   ])
   const images = await batchResolvePostImages(rows)
   return {
-    items: rows.map((row, idx) => ({
-      id: row.id,
-      content: row.content,
-      ...images[idx],
-      visibility: row.visibility,
-      createdAt: row.createdAt,
-      featuredAt: row.featuredAt,
-      hiddenAt: row.hiddenAt,
-      author: {
-        username: row.user.username,
-        name: row.user.name,
-        active: row.user.status === 'ACTIVE' && row.user.deletedAt == null,
-      },
-      hasRoute: row.activityId != null,
-      likes: row._count.likes,
-      comments: row._count.comments,
-      reports: row._count.reports,
-    })),
+    items: rows.map((row, idx) => {
+      const until = featuredUntil(row.featuredAt, now)
+      return {
+        id: row.id,
+        content: row.content,
+        ...images[idx],
+        visibility: row.visibility,
+        createdAt: row.createdAt,
+        featuredAt: until ? row.featuredAt : null,
+        featuredUntil: until,
+        hiddenAt: row.hiddenAt,
+        author: {
+          username: row.user.username,
+          name: row.user.name,
+          active: row.user.status === 'ACTIVE' && row.user.deletedAt == null,
+        },
+        hasRoute: row.activityId != null,
+        likes: row._count.likes,
+        comments: row._count.comments,
+        reports: row._count.reports,
+      }
+    }),
     total,
     page: query.page,
     limit: query.limit,
@@ -255,5 +282,5 @@ export async function setPostFeatured(postId: string, featured: boolean) {
     select: { id: true, featuredAt: true },
   })
   await invalidatePublicFeed()
-  return updated
+  return { ...updated, featuredUntil: featuredUntil(updated.featuredAt) }
 }
