@@ -3,6 +3,7 @@ import type { UserType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import {
+  invalidateChallengeCaches,
   invalidateFeedAfterPostWrite,
   invalidateLeaderboardCaches,
   invalidateWeeklyStatsCaches,
@@ -31,6 +32,7 @@ function scheduleActivityDerivedStats(userId: string, startedAt: Date): void {
 function scheduleActivityReadCacheInvalidation(userId: string): void {
   void Promise.allSettled([
     invalidateLeaderboardCaches(),
+    invalidateChallengeCaches(),
     invalidateWeeklyStatsCaches(userId),
   ]).catch((e) => {
     logger.warn({ err: (e as Error).message, userId }, 'Activity cache invalidation failed')

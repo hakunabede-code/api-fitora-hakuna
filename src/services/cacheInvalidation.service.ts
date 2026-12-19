@@ -6,6 +6,11 @@ export async function invalidateLeaderboardCaches(): Promise<void> {
   await cacheDelPattern(`${CACHE_PREFIX}leaderboard:*`)
 }
 
+/** Challenge progress is summed from activities, so any activity change can move it. */
+export async function invalidateChallengeCaches(): Promise<void> {
+  await cacheDelPattern(`${CACHE_PREFIX}challenges:*`)
+}
+
 export async function invalidateWeeklyStatsCaches(userId?: string): Promise<void> {
   if (userId) {
     await cacheDelPattern(`${CACHE_PREFIX}weekly-stats:${userId}:*`)
@@ -86,6 +91,7 @@ export async function invalidateStatsCaches(): Promise<void> {
   await Promise.allSettled([
     cacheDelPattern(`${CACHE_PREFIX}stats:*`),
     invalidateLeaderboardCaches(),
+    invalidateChallengeCaches(),
     invalidateWeeklyStatsCaches(),
     cacheDelPattern(`${CACHE_PREFIX}follow-suggestions:*`),
     cacheDelPattern(`${CACHE_PREFIX}explore-people:*`),

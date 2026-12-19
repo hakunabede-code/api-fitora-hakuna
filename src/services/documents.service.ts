@@ -3,6 +3,7 @@ import { documentRepository } from '../repositories/document.repository.js'
 import { invalidateProfileMeCache } from './auth/profile.service.js'
 import {
   invalidateFeedCachesForUsers,
+  invalidateChallengeCaches,
   invalidateFollowDiscoveryCaches,
   invalidateLeaderboardCaches,
 } from './cacheInvalidation.service.js'
@@ -25,6 +26,7 @@ export async function invalidateCachesAfterDocumentChange(
     await Promise.allSettled([
       invalidateProfileMeCache(userId),
       invalidateLeaderboardCaches(),
+      invalidateChallengeCaches(),
       invalidateFeedCachesForUsers([userId]),
       invalidateFollowDiscoveryCaches(userId),
     ])

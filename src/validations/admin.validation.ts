@@ -29,7 +29,7 @@ export const adminTrainerStatusBodySchema = z.object({
 export const adminActivityLogQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(50),
-  targetType: z.enum(['USER', 'POST', 'TRAINER']).optional(),
+  targetType: z.enum(['USER', 'POST', 'TRAINER', 'CHALLENGE']).optional(),
 })
 
 export const adminUserIdParamsSchema = z.object({

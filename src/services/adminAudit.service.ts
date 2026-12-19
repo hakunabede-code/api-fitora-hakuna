@@ -3,7 +3,7 @@ import logger from '../config/logger.js'
 
 export type AuditActor = { userId: string; username?: string | null }
 
-export type AuditTargetType = 'USER' | 'POST' | 'TRAINER'
+export type AuditTargetType = 'USER' | 'POST' | 'TRAINER' | 'CHALLENGE'
 
 /**
  * Record a backoffice action. Runs after the action has succeeded and never
