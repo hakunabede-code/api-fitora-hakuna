@@ -21,4 +21,5 @@ export const updateProfileSchema = z.object({
   weeklyDistanceKmGoal: z.coerce.number().min(0).max(5000).optional().nullable(),
   dailyCalorieGoal: z.coerce.number().int().min(0).max(50000).optional().nullable(),
   weeklyActivitiesGoal: z.coerce.number().int().min(0).max(100).optional().nullable(),
+  dailyWaterGlassesGoal: z.coerce.number().int().min(1).max(24).optional().nullable(),
 })

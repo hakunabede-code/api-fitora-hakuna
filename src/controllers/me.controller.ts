@@ -4,6 +4,7 @@ import { response } from '../helpers/response.js'
 import { AppError } from '../errors/AppError.js'
 import * as documentsService from '../services/documents.service.js'
 import * as nutritionDiaryService from '../services/nutrition-diary.service.js'
+import * as bodyWeightService from '../services/body-weight.service.js'
 import * as dashboardService from '../services/dashboard.service.js'
 import * as chatInboxService from '../services/chat-inbox.service.js'
 import * as connectionsShellService from '../services/connections-shell.service.js'
@@ -121,6 +122,13 @@ export const getMyNutritionDiary = async (c: Context<AppEnv>): Promise<Response>
   const { date } = c.get('validatedQuery') as { date: string }
   const data = await nutritionDiaryService.getNutritionDiaryForDate(user.userId, date)
   return response(c, 200, 'Nutrition diary retrieved successfully', data)
+}
+
+export const getMyBodyWeightHistory = async (c: Context<AppEnv>): Promise<Response> => {
+  const user = c.get('user')
+  const { days } = c.get('validatedQuery') as { days: number }
+  const data = await bodyWeightService.getBodyWeightHistory(user.userId, days)
+  return response(c, 200, 'Body weight history retrieved successfully', data)
 }
 
 export const getMyNutritionHistory = async (c: Context<AppEnv>): Promise<Response> => {

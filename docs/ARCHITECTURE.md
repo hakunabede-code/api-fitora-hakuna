@@ -126,13 +126,15 @@ All routes: `authenticate`, `requireVerifiedEmail`, **`ADMIN`** or **`SUPER_ADMI
 | POST | `/auth/login` | Rate limit + Zod |
 | POST | `/auth/refresh` | Cookie-based refresh |
 | GET | `/auth/me` | `authenticate` — profile + optional `goals` |
-| PATCH | `/auth/me/profile` | Profile + optional goal fields |
+| PATCH | `/auth/me/profile` | Profile + optional goal fields (`dailyWaterGlassesGoal` 1–24, null means 8). A saved `bodyWeightKg` is also written to today's row in `body_weight_logs` |
 
 ### Domain routes (summary)
 
 | Prefix | Notes |
 |--------|--------|
 | `/me/documents` | Multipart uploads |
+| `/me/body-weight` | `GET ?days=7–365` (default 90): weigh-ins oldest first plus `heightM` for BMI. One row per Malaysia-time day (`body-weight.service.ts`) |
+| `/me/progress-shell`, `/follows/public/:username` | Both also return `achievements`: weekly streak (current and best), totals and eight badges, worked out from activities on each read (`achievements.service.ts`). A public profile counts public activities only |
 | `/activities` | CRUD + GeoJSON route. `mapVisibility` (`full`, `ends`, `hidden`; stored on the route, missing means `full`) sets how much of the route others see; the owner always sees all of it (`helpers/routePrivacy.ts`) |
 | `/posts` | Feed, comments, likes |
 | `/weekly-stats` | Aggregates + history |

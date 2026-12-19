@@ -18,6 +18,7 @@ import {
 } from '../validations/nutrition-diary.validation.js'
 import { handleUpload } from '../middleware/upload.middleware.js'
 import { accountShellQuerySchema } from '../validations/me-shell.validation.js'
+import { bodyWeightHistoryQuerySchema } from '../validations/body-weight.validation.js'
 
 const me = new Hono<AppEnv>()
 
@@ -67,6 +68,8 @@ me.patch(
   validateZod(patchNutritionDiaryDayBodySchema, 'body'),
   meController.patchMyNutritionDiaryDay,
 )
+
+me.get('/body-weight', validateZod(bodyWeightHistoryQuerySchema, 'query'), meController.getMyBodyWeightHistory)
 
 me.get('/documents', meController.getMyDocuments)
 me.post('/documents', handleUpload(uploadCategorySchema), meController.uploadMyDocument)
