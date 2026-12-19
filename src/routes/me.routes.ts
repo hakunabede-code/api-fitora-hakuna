@@ -19,6 +19,8 @@ import {
 import { handleUpload } from '../middleware/upload.middleware.js'
 import { accountShellQuerySchema } from '../validations/me-shell.validation.js'
 import { bodyWeightHistoryQuerySchema } from '../validations/body-weight.validation.js'
+import { proInterestBodySchema } from '../validations/pro-interest.validation.js'
+import * as impactController from '../controllers/impact.controller.js'
 
 const me = new Hono<AppEnv>()
 
@@ -70,6 +72,10 @@ me.patch(
 )
 
 me.get('/body-weight', validateZod(bodyWeightHistoryQuerySchema, 'query'), meController.getMyBodyWeightHistory)
+
+me.get('/pro-interest', impactController.getMyProInterest)
+me.post('/pro-interest', validateZod(proInterestBodySchema, 'body'), impactController.registerMyProInterest)
+me.delete('/pro-interest', impactController.withdrawMyProInterest)
 
 me.get('/documents', meController.getMyDocuments)
 me.post('/documents', handleUpload(uploadCategorySchema), meController.uploadMyDocument)

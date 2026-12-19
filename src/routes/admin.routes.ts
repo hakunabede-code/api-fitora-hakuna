@@ -43,6 +43,7 @@ import {
   listAdminChallenges,
   patchAdminChallenge,
 } from '../controllers/challenges.controller.js'
+import { getAdminImpact } from '../controllers/impact.controller.js'
 import {
   challengeIdParamsSchema,
   createChallengeBodySchema,
@@ -54,6 +55,7 @@ const admin = new Hono<AppEnv>()
 admin.use('*', authenticate, requireVerifiedEmail, authorize('ADMIN', 'SUPER_ADMIN'))
 
 admin.get('/dashboard', getAdminDashboard)
+admin.get('/impact', getAdminImpact)
 admin.get('/challenges', listAdminChallenges)
 admin.post('/challenges', validateZod(createChallengeBodySchema, 'body'), createAdminChallenge)
 admin.patch(

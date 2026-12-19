@@ -143,6 +143,9 @@ All routes: `authenticate`, `requireVerifiedEmail`, **`ADMIN`** or **`SUPER_ADMI
 | `/leaderboard` | Rankings |
 | `/challenges` | Community challenges for members: `GET /`, `GET /:id`, `POST`/`DELETE /:id/join`. Each challenge sums its participants' **public** activities inside its window and sports (empty `activityTypes` means all) by `DISTANCE`, `ACTIVITIES` or `CALORIES`, the same rules as the leaderboard. Responses add `viewer { joined, value, rank }`. Joining an ended challenge is `409 CHALLENGE_ENDED_409`. Guests read the same lists at `/public/challenges` and `/public/challenges/:id`. Progress is cached per challenge (`CACHE_LEADERBOARD_TTL_SEC`) and dropped when activities, profile pictures or accounts change (`challenges.service.ts`) |
 | `/admin/challenges` | `GET` all, `POST` create, `PATCH /:id` edit or close (`isActive: false`). Audited as `CHALLENGE_*` |
+| `/admin/impact` | Twelve Malaysia-time weeks, oldest first: active members, km, activities, new members, posts; plus totals (members, activities, km, active in the last 28 days, challenge participants, Pro interest). Cached as `stats:impact` (`impact.service.ts`) |
+| `/public/community-stats` | `{ members, activities, km }` for the whole community, sums only. Cached 10 minutes |
+| `/me/pro-interest` | `GET` state, `POST { plan?: 'pro' }` register (keeps the first date), `DELETE` withdraw |
 
 ---
 
