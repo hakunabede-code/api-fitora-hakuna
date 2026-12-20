@@ -133,6 +133,7 @@ All routes: `authenticate`, `requireVerifiedEmail`, **`ADMIN`** or **`SUPER_ADMI
 | Prefix | Notes |
 |--------|--------|
 | `/me/documents` | Multipart uploads |
+| `/me/nutrition-diary`, `/me/log-food-shell`, `/me/dashboard` | Carry the water goal too (`waterGlassesGoal`, 8 when unset; `goal.dailyWaterGlassesGoal`), because the user in `/auth/refresh` has no goals |
 | `/me/body-weight` | `GET ?days=7–365` (default 90): weigh-ins oldest first plus `heightM` for BMI. One row per Malaysia-time day (`body-weight.service.ts`) |
 | `/me/progress-shell`, `/follows/public/:username` | Both also return `achievements`: weekly streak (current and best), totals and eight badges, worked out from activities on each read (`achievements.service.ts`). A public profile counts public activities only |
 | `/activities` | CRUD + GeoJSON route. `mapVisibility` (`full`, `ends`, `hidden`; stored on the route, missing means `full`) sets how much of the route others see; the owner always sees all of it (`helpers/routePrivacy.ts`) |
