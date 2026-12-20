@@ -36,6 +36,12 @@ vi.mock('../config/logger.js', () => ({
   default: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
 }))
 
+/** Tokens Supabase has already confirmed, as the caches would hold them. */
+const knownTokens: Record<string, string> = {}
+vi.mock('../redis/authTokenCache.js', () => ({
+  cachedAuthUserForToken: async (token: string) => (knownTokens[token] ? { id: knownTokens[token] } : null),
+}))
+
 const { authRateLimit, credentialsRateLimit, apiRateLimit } = await import(
   './rateLimit.middleware.js'
 )
@@ -172,6 +178,34 @@ describe('bucket separation', () => {
     expect(nextCalled).toBe(false)
     expect((res as Response).status).toBe(429)
     expect(calls.map((c) => c.bucket)).toEqual(['auth-ip'])
+  })
+
+  describe('ordinary traffic from one shared IP', () => {
+    const bearer = (token: string) => ({ headers: { authorization: `Bearer ${token}` } })
+    beforeEach(() => Object.assign(knownTokens, { 'token-a': 'user-a', 'token-a2': 'user-a', 'token-b': 'user-b' }))
+
+    it('counts each signed-in person on their own', async () => {
+      await run(apiRateLimit, bearer('token-a'))
+      await run(apiRateLimit, bearer('token-b'))
+      expect(calls.map((c) => c.key)).toEqual(['user:user-a', 'user:user-b'])
+    })
+
+    it('keeps one count for a person across their devices', async () => {
+      await run(apiRateLimit, bearer('token-a'))
+      await run(apiRateLimit, bearer('token-a2'))
+      expect(new Set(calls.map((c) => c.key)).size).toBe(1)
+    })
+
+    it('counts guests by IP', async () => {
+      await run(apiRateLimit)
+      expect(calls[0]!.key).toBe('203.0.113.9')
+    })
+
+    it('gives a made-up token no budget of its own', async () => {
+      await run(apiRateLimit, bearer('made-up-1'))
+      await run(apiRateLimit, bearer('made-up-2'))
+      expect(calls.map((c) => c.key)).toEqual(['203.0.113.9', '203.0.113.9'])
+    })
   })
 
   it("prefers Cloudflare's client IP over a spoofable X-Forwarded-For", async () => {

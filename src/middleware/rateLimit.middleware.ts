@@ -10,6 +10,7 @@ import {
   sessionLimiter,
   torabotLimiter,
 } from '../config/ratelimit.js'
+import { cachedAuthUserForToken } from '../redis/authTokenCache.js'
 import type { AppEnv } from '../types/context.js'
 import logger from '../config/logger.js'
 
@@ -55,6 +56,19 @@ const ipEmailIdentifier: KeyResolver = async (c) => {
 const userIdentifier: KeyResolver = (c) => {
   const user = c.get('user')
   return user?.userId ?? `ip:${ipIdentifier(c)}`
+}
+
+/**
+ * Ordinary traffic: signed-in people are counted one by one, everyone else by IP.
+ * A campus or office shares one IP, so counting only by IP let a handful of people
+ * use up the whole building's budget. The limiter runs before `authenticate`, so
+ * only a token already known to be good gets its own count: the first request with a
+ * new token, and any made-up one, still counts against the IP.
+ */
+const signedInUserOrIp: KeyResolver = async (c) => {
+  const header = c.req.header('authorization')
+  const user = header?.startsWith('Bearer ') ? await cachedAuthUserForToken(header.slice(7)) : null
+  return user ? `user:${user.id}` : clientIp(c)
 }
 
 interface RateLimitOptions {
@@ -165,6 +179,7 @@ export const loginHintRateLimit = createRateLimitMiddleware(loginHintLimiter, {
 
 export const apiRateLimit = createRateLimitMiddleware(apiLimiter, {
   message: 'Too many requests, please try again later',
+  keyResolver: signedInUserOrIp,
 })
 
 /** A 6-digit code is guessable without a tight limit. Per user, so it follows them across networks. */
