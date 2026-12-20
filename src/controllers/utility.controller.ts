@@ -2,6 +2,7 @@ import type { Context } from 'hono'
 import type { AppEnv } from '../types/context.js'
 import { response } from '../helpers/response.js'
 import * as statsService from '../services/stats.service.js'
+import { ACTIVITY_TYPES } from '../constants/activity-types.js'
 
 export const getEnums = async (c: Context<AppEnv>): Promise<Response> => {
   return response(c, 200, 'Enums retrieved successfully', {
@@ -13,7 +14,7 @@ export const getEnums = async (c: Context<AppEnv>): Promise<Response> => {
       'Terengganu', 'KualaLumpur', 'Labuan', 'Putrajaya',
     ],
     fileCategories: ['PROFILE_PICTURE', 'ACTIVITY_MEDIA', 'DOCUMENT', 'OTHER'],
-    activityTypes: ['RUNNING', 'CYCLING', 'WALKING', 'HIKING'],
+    activityTypes: [...ACTIVITY_TYPES],
     userStatuses: ['ACTIVE', 'INACTIVE', 'SUSPENDED'],
     userTypes: ['ATHLETE', 'TRAINER', 'ADMIN', 'SUPER_ADMIN'],
   })

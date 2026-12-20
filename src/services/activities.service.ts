@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import type { UserType } from '@prisma/client'
+import type { ActivityType, UserType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { AppError } from '../errors/AppError.js'
 import {
@@ -10,6 +10,7 @@ import {
 } from './cacheInvalidation.service.js'
 import { upsertWeeklyStatsFromActivities } from './weeklyStats.service.js'
 import { localWeekStartDate } from '../helpers/appCalendar.js'
+import { notifyOvertaken } from './leaderboard-overtake.service.js'
 import logger from '../config/logger.js'
 import type { MapVisibility } from '../helpers/routePrivacy.js'
 import {
@@ -118,7 +119,7 @@ export async function createActivity(
   userId: string,
   userType: UserType,
   data: {
-    type: 'RUNNING' | 'CYCLING' | 'WALKING' | 'HIKING'
+    type: ActivityType
     title: string
     distance: number
     duration: number
@@ -160,6 +161,9 @@ export async function createActivity(
   })
   scheduleActivityReadCacheInvalidation(userId)
   scheduleActivityDerivedStats(userId, data.startedAt)
+  void notifyOvertaken(userId, row).catch((e) => {
+    logger.warn({ err: (e as Error).message, userId }, 'Leaderboard overtake notice failed')
+  })
   return row
 }
 
@@ -192,7 +196,7 @@ export async function updateActivity(
   actorUserId: string,
   actorType: UserType,
   data: Partial<{
-    type: 'RUNNING' | 'CYCLING' | 'WALKING' | 'HIKING'
+    type: ActivityType
     title: string
     distance: number
     duration: number

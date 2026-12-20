@@ -1,4 +1,5 @@
 import type { Context } from 'hono'
+import type { ActivityType } from '@prisma/client'
 import type { AppEnv } from '../types/context.js'
 import { response } from '../helpers/response.js'
 import { buildPagination } from '../helpers/pagination.js'
@@ -22,7 +23,7 @@ export const listActivities = async (c: Context<AppEnv>): Promise<Response> => {
 export const createActivity = async (c: Context<AppEnv>): Promise<Response> => {
   const user = c.get('user')
   const body = c.get('validatedBody') as {
-    type: 'RUNNING' | 'CYCLING' | 'WALKING' | 'HIKING'
+    type: ActivityType
     title: string
     distance: number
     duration: number

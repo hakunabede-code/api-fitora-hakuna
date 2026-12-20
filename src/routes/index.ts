@@ -27,6 +27,8 @@ import trainers from './trainers.routes.js'
 import admin from './admin.routes.js'
 import publicRoutes from './public.routes.js'
 import challenges from './challenges.routes.js'
+import meetups from './meetups.routes.js'
+import jobs from './jobs.routes.js'
 
 const api = new Hono<AppEnv>()
 
@@ -89,6 +91,8 @@ api.route('/trainers', trainers)
 api.route('/admin', admin)
 api.route('/public', publicRoutes)
 api.route('/challenges', challenges)
+api.route('/meetups', meetups)
+api.route('/jobs', jobs)
 
 if (env.NODE_ENV === 'development') {
   api.get('/test-error', () => {

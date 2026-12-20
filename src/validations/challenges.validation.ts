@@ -1,12 +1,13 @@
 import { z } from 'zod'
+import { ACTIVITY_TYPES } from '../constants/activity-types.js'
 
-const activityTypeSchema = z.enum(['RUNNING', 'CYCLING', 'WALKING', 'HIKING'])
+const activityTypeSchema = z.enum(ACTIVITY_TYPES)
 const metricSchema = z.enum(['DISTANCE', 'ACTIVITIES', 'CALORIES'])
 
 /** An empty list counts every sport; duplicates are dropped. */
 const activityTypesSchema = z
   .array(activityTypeSchema)
-  .max(4)
+  .max(ACTIVITY_TYPES.length)
   .transform((types) => [...new Set(types)])
 
 export const challengeIdParamsSchema = z.object({

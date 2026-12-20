@@ -228,6 +228,7 @@ export function notificationTargetUrl(dto: NotificationDto): string {
   if (dto.type === 'follow' && dto.actorUsername?.trim()) {
     return `${base}/profile/${encodeURIComponent(dto.actorUsername.trim())}`
   }
+  if (dto.type === 'leaderboard') return `${base}/leaderboard`
   return `${base}/notifications`
 }
 

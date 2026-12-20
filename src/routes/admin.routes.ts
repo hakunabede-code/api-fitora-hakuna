@@ -44,6 +44,8 @@ import {
   patchAdminChallenge,
 } from '../controllers/challenges.controller.js'
 import { getAdminImpact } from '../controllers/impact.controller.js'
+import { cancelAdminMeetup, listAdminMeetups } from '../controllers/meetups.controller.js'
+import { meetupIdParamsSchema } from '../validations/meetups.validation.js'
 import {
   challengeIdParamsSchema,
   createChallengeBodySchema,
@@ -56,6 +58,8 @@ admin.use('*', authenticate, requireVerifiedEmail, authorize('ADMIN', 'SUPER_ADM
 
 admin.get('/dashboard', getAdminDashboard)
 admin.get('/impact', getAdminImpact)
+admin.get('/meetups', listAdminMeetups)
+admin.delete('/meetups/:id', validateZod(meetupIdParamsSchema, 'params'), cancelAdminMeetup)
 admin.get('/challenges', listAdminChallenges)
 admin.post('/challenges', validateZod(createChallengeBodySchema, 'body'), createAdminChallenge)
 admin.patch(

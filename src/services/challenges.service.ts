@@ -76,8 +76,12 @@ export function summarizeProgress(metric: ChallengeMetric, rows: ContributionRow
  * private run never shows up on a shared board.
  */
 async function queryContributions(challenge: Challenge): Promise<ContributionRow[]> {
-  const typeFilter = challenge.activityTypes.length
-    ? Prisma.sql`AND act.type::text IN (${Prisma.join(challenge.activityTypes)})`
+  // The app shows walks and hikes as one sport, so a walking challenge counts both.
+  const types: string[] = challenge.activityTypes.includes('WALKING')
+    ? [...new Set([...challenge.activityTypes, 'HIKING'])]
+    : challenge.activityTypes
+  const typeFilter = types.length
+    ? Prisma.sql`AND act.type::text IN (${Prisma.join(types)})`
     : Prisma.empty
   return db.$queryRaw<ContributionRow[]>(Prisma.sql`
     SELECT

@@ -71,6 +71,9 @@ enum ActivityType {
   CYCLING
   WALKING
   HIKING
+  WORKOUT
+  BADMINTON
+  FOOTBALL
 }
 
 enum ChatRoomMemberRole {
@@ -123,6 +126,8 @@ model User {
   challengesCreated           Challenge[]        @relation("ChallengeCreator")
   challengeParticipations     ChallengeParticipant[]
   proInterest                 ProInterest?
+  meetupsHosted               Meetup[]           @relation("MeetupHost")
+  meetupMemberships           MeetupMember[]
 
   @@index([type])
   @@index([status])
@@ -664,6 +669,44 @@ model ChallengeParticipant {
   @@id([challengeId, userId])
   @@index([userId])
   @@map("challenge_participants")
+}
+
+// ==================== JOM BERSUKAN (GROUP SESSIONS) ====================
+
+/** "Jom lari petang Rabu": a session a member hosts and others join. The host is a member too. */
+model Meetup {
+  id          String       @id @default(cuid()) @map("id")
+  hostId      String       @map("host_id") @db.Uuid
+  host        User         @relation("MeetupHost", fields: [hostId], references: [userId], onDelete: Cascade)
+  title       String       @map("title") @db.VarChar(80)
+  sport       ActivityType @map("sport")
+  /// A public place in words, never coordinates.
+  place       String       @map("place") @db.VarChar(160)
+  note        String?      @map("note") @db.VarChar(500)
+  startsAt    DateTime     @map("starts_at")
+  /// Host included; null means no limit.
+  capacity    Int?         @map("capacity")
+  cancelledAt DateTime?    @map("cancelled_at")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  members MeetupMember[]
+
+  @@index([startsAt])
+  @@index([hostId, startsAt])
+  @@map("meetups")
+}
+
+model MeetupMember {
+  meetupId String   @map("meetup_id")
+  meetup   Meetup   @relation(fields: [meetupId], references: [id], onDelete: Cascade)
+  userId   String   @map("user_id") @db.Uuid
+  user     User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  joinedAt DateTime @default(now()) @map("joined_at")
+
+  @@id([meetupId, userId])
+  @@index([userId])
+  @@map("meetup_members")
 }
 
 /** Members who tapped "I'm interested" on the upcoming FITORA Pro plan. */
