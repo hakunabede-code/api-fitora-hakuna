@@ -1,3 +1,4 @@
+import type { User } from '@supabase/supabase-js'
 import { stableHash, cacheGet, cacheSet } from '../helpers/cache.js'
 import { env } from '../config/env.js'
 import { supabase } from '../config/supabase.js'
@@ -32,6 +33,23 @@ function writeLocal(token: string, user: CachedAuthIdentity): void {
 }
 
 /**
+ * Remember whose token this is, straight from the Supabase answer that gave it out. An app
+ * that has just refreshed its session sends several requests at once, and each would
+ * otherwise arrive before anyone had looked the new token up.
+ */
+export function rememberAccessToken(token: string, user: User): CachedAuthIdentity {
+  const identity: CachedAuthIdentity = {
+    id: user.id,
+    email: user.email,
+    email_confirmed_at: user.email_confirmed_at,
+    user_metadata: user.user_metadata as Record<string, unknown> | undefined,
+  }
+  writeLocal(token, identity)
+  void cacheSet(cacheKey(token), identity, env.AUTH_TOKEN_CACHE_TTL_SEC)
+  return identity
+}
+
+/**
  * The user of a token Supabase has already vouched for, from the caches alone.
  * A token nobody has checked yet gives null and costs no Supabase call, so this
  * is safe to ask before a request has been rate limited.
@@ -61,15 +79,7 @@ export async function resolveAuthUserForToken(
   const promise = (async (): Promise<CachedAuthIdentity | null> => {
     const { data: { user }, error } = await supabase.auth.getUser(token)
     if (error || !user) return null
-    const cached: CachedAuthIdentity = {
-      id: user.id,
-      email: user.email,
-      email_confirmed_at: user.email_confirmed_at,
-      user_metadata: user.user_metadata as Record<string, unknown> | undefined,
-    }
-    writeLocal(token, cached)
-    void cacheSet(cacheKey(token), cached, env.AUTH_TOKEN_CACHE_TTL_SEC)
-    return cached
+    return rememberAccessToken(token, user)
   })()
 
   inflight.set(token, promise)
