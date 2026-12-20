@@ -501,6 +501,7 @@ describe('startChatStream', () => {
     expect(exchange.question.content).toBe('What now?')
     const request = m.generateContentStream.mock.calls[0]![0]
     expect(request.config.systemInstruction).toContain('If you cannot tell, use Malay')
+    expect(request.config.systemInstruction).toContain('In Malay call them "anda"')
     expect(request.contents.at(-1)).toEqual({ role: 'user', parts: [{ text: 'What now?' }] })
   })
 
