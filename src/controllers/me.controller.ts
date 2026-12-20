@@ -4,6 +4,7 @@ import { response } from '../helpers/response.js'
 import { AppError } from '../errors/AppError.js'
 import * as documentsService from '../services/documents.service.js'
 import * as nutritionDiaryService from '../services/nutrition-diary.service.js'
+import * as foodEstimateService from '../services/food-estimate.service.js'
 import * as bodyWeightService from '../services/body-weight.service.js'
 import * as dashboardService from '../services/dashboard.service.js'
 import * as chatInboxService from '../services/chat-inbox.service.js'
@@ -136,6 +137,12 @@ export const getMyNutritionHistory = async (c: Context<AppEnv>): Promise<Respons
   const { limit } = c.get('validatedQuery') as { limit: number }
   const data = await nutritionDiaryService.getNutritionDiaryHistorySummaries(user.userId, limit)
   return response(c, 200, 'Nutrition history retrieved successfully', data)
+}
+
+export const estimateFood = async (c: Context<AppEnv>): Promise<Response> => {
+  const body = c.get('validatedBody') as Parameters<typeof foodEstimateService.estimateFood>[0]
+  const estimate = await foodEstimateService.estimateFood(body)
+  return response(c, 200, 'OK', estimate)
 }
 
 export const postMyNutritionDiaryEntry = async (c: Context<AppEnv>): Promise<Response> => {

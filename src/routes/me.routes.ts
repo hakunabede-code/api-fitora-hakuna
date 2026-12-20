@@ -12,10 +12,12 @@ import {
   nutritionDiaryQuerySchema,
   nutritionHistoryQuerySchema,
   createNutritionDiaryEntryBodySchema,
+  foodEstimateBodySchema,
   nutritionEntryIdParamsSchema,
   updateNutritionDiaryEntryBodySchema,
   patchNutritionDiaryDayBodySchema,
 } from '../validations/nutrition-diary.validation.js'
+import { foodEstimateRateLimit } from '../middleware/rateLimit.middleware.js'
 import { handleUpload } from '../middleware/upload.middleware.js'
 import { accountShellQuerySchema } from '../validations/me-shell.validation.js'
 import { bodyWeightHistoryQuerySchema } from '../validations/body-weight.validation.js'
@@ -49,6 +51,13 @@ me.get(
   meController.getMyNutritionHistory,
 )
 me.get('/nutrition-diary', validateZod(nutritionDiaryQuerySchema, 'query'), meController.getMyNutritionDiary)
+/** Calories and macros for a food by name, from Gemini. Saves nothing: the app fills in its form. */
+me.post(
+  '/nutrition-diary/estimate',
+  foodEstimateRateLimit,
+  validateZod(foodEstimateBodySchema, 'body'),
+  meController.estimateFood,
+)
 me.post(
   '/nutrition-diary/entries',
   validateZod(createNutritionDiaryEntryBodySchema, 'body'),

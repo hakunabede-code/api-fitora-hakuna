@@ -1,4 +1,4 @@
-import { GoogleGenAI, type Content } from '@google/genai'
+import { GoogleGenAI, type Content, type Schema } from '@google/genai'
 import type { ActivityType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
 import { env } from '../config/env.js'
@@ -273,6 +273,19 @@ function describeBody(profile: { bodyWeightKg: unknown; bodyHeightM: unknown } |
 
 /* ---------------------------------------------------------------- prompt -- */
 
+/**
+ * What the app can and cannot do, for questions about FITORA itself. Torabot once told someone that
+ * Log Food looks calories up by itself, which it did not: without this list it guesses. Keep it true:
+ * change it with the app.
+ */
+const APP_GUIDE = `- Screens (English / Malay): Home / Utama, Progress / Kemajuan, Start activity / Mula aktiviti (the play button), Messages / Mesej, Account / Akaun.
+- Log Food / Log makanan (from Progress or Account): tap + on a meal, type the food's name, then tap "Estimate with AI" / "Anggar dengan AI" to fill in calories, protein, carbs and fat, or type the numbers in. Nothing is filled in until that button is tapped, the numbers can be changed, and the food is saved with "Log Food". Glasses of water are logged there too.
+- Start activity records running, walking, cycling, workouts, badminton and football, with time, distance and the route by GPS.
+- Progress shows the week, weight and BMI over time, water, weekly streak and badges. Goals, weight and height are set in Account.
+- Challenges / Cabaran, Group sessions / Jom Bersukan, Leaderboard / Papan pendahulu, posts, chats and group chats.
+- Not in the app: scanning barcodes, reading food from a photo, and syncing with watches or other apps.
+- You cannot do anything in the app for the user: not log food, record an activity, change a goal or send a message. Tell them where to do it.`
+
 /** Exported for tests. */
 export function systemPrompt(aboutUser: string, locale: TorabotLocale): string {
   const fallbackLanguage = locale === 'ms' ? 'Malay' : 'English'
@@ -290,7 +303,11 @@ How to answer:
 - Gym, badminton and football sessions from before late December 2026 may be recorded as walks.
 - Topics: running, walking, cycling, hiking, strength, mobility, recovery, sleep and everyday nutrition, including Malaysian food. Answer anything else in one line and steer back to fitness.
 - Safety: you are not a doctor. No diagnoses and no medicine doses. For chest pain, fainting or trouble breathing, tell them to stop and call 999. For pain or an injury that does not settle, suggest a doctor or physiotherapist. Never suggest eating under 1,200 kcal a day or losing more than 1 kg a week. Be gentle if someone sounds unhappy about food or their body.
+- Questions about the app: answer only from "The app" below. If it is not there, say you are not sure the app does that; never guess at a feature. If an earlier reply of yours got the app wrong, correct it.
 - If asked who you are: Torabot, FITORA's AI coach, and you can make mistakes.
+
+The app:
+${APP_GUIDE}
 
 The user's data from FITORA (use it only to help them):
 ${aboutUser}`
@@ -409,7 +426,14 @@ function failureFor(e: unknown, keyFrom: string): AppError {
   }
 }
 
-const GENERATION_CONFIG = { maxOutputTokens: 1024, temperature: 0.65 } as const
+type GenerationConfig = {
+  maxOutputTokens: number
+  temperature: number
+  responseMimeType?: 'application/json'
+  responseSchema?: Schema
+}
+
+const CHAT_CONFIG: GenerationConfig = { maxOutputTokens: 1024, temperature: 0.65 }
 const RELAY_TIMEOUT_MS = 30_000
 
 function relayEnabled(): boolean {
@@ -435,7 +459,14 @@ function restText(data: GeminiRestResponse): string {
  * Gemini accepts. A failure keeps Google's own error JSON as its message, so `classifyGeminiError`
  * reads it as it would from the SDK. Failures of the relay itself read as busy (5xx, network) or setup (4xx).
  */
-async function relayRequest(apiKey: string, model: string, system: string, contents: Content[], stream: boolean): Promise<Response> {
+async function relayRequest(
+  apiKey: string,
+  model: string,
+  system: string,
+  contents: Content[],
+  generationConfig: GenerationConfig,
+  stream: boolean,
+): Promise<Response> {
   let res: Response
   try {
     res = await fetch(env.TORABOT_RELAY_URL.trim(), {
@@ -448,7 +479,7 @@ async function relayRequest(apiKey: string, model: string, system: string, conte
       body: JSON.stringify({
         model,
         ...(stream ? { stream: true } : {}),
-        request: { systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: GENERATION_CONFIG },
+        request: { systemInstruction: { parts: [{ text: system }] }, contents, generationConfig },
       }),
       signal: AbortSignal.timeout(RELAY_TIMEOUT_MS),
     })
@@ -465,9 +496,15 @@ async function relayRequest(apiKey: string, model: string, system: string, conte
 }
 
 /** One whole reply. */
-async function callGemini(apiKey: string, model: string, system: string, contents: Content[]): Promise<string> {
+async function callGemini(
+  apiKey: string,
+  model: string,
+  system: string,
+  contents: Content[],
+  config: GenerationConfig = CHAT_CONFIG,
+): Promise<string> {
   if (relayEnabled()) {
-    const res = await relayRequest(apiKey, model, system, contents, false)
+    const res = await relayRequest(apiKey, model, system, contents, config, false)
     let data: GeminiRestResponse
     try {
       data = JSON.parse(await res.text()) as GeminiRestResponse
@@ -482,7 +519,7 @@ async function callGemini(apiKey: string, model: string, system: string, content
   const response = await ai.models.generateContent({
     model,
     contents,
-    config: { systemInstruction: system, ...GENERATION_CONFIG },
+    config: { systemInstruction: system, ...config },
   })
   const text = response.text?.trim()
   if (!text) throw new Error('Empty model response')
@@ -516,7 +553,7 @@ async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string
 /** A reply as it is written, chunk by chunk. */
 async function* streamGemini(apiKey: string, model: string, system: string, contents: Content[]): AsyncGenerator<string> {
   if (relayEnabled()) {
-    const res = await relayRequest(apiKey, model, system, contents, true)
+    const res = await relayRequest(apiKey, model, system, contents, CHAT_CONFIG, true)
     if (!res.body) throw new Error('Empty model response (relay sent no body)')
     for await (const data of sseData(res.body)) {
       let chunk: GeminiRestResponse
@@ -536,7 +573,7 @@ async function* streamGemini(apiKey: string, model: string, system: string, cont
   const stream = await ai.models.generateContentStream({
     model,
     contents,
-    config: { systemInstruction: system, ...GENERATION_CONFIG },
+    config: { systemInstruction: system, ...CHAT_CONFIG },
   })
   for await (const chunk of stream) {
     const text = chunk.text
@@ -617,6 +654,24 @@ async function save(userId: string, text: string, reply: string, askedAt: Date):
     }),
   ])
   return { question: toMessage(question), reply: toMessage(answer) }
+}
+
+/**
+ * One question outside the chat, answered as JSON that fits `schema`: nothing about the person is sent
+ * and nothing is stored. Uses the same key, relay and fallback model as the chat, and fails the same way.
+ */
+export async function askForJson(system: string, text: string, schema: Schema): Promise<unknown> {
+  const key = geminiApiKey()
+  if (!key) throw new AppError('Torabot is not available right now', 503, 'TORABOT_UNAVAILABLE_503')
+  const config: GenerationConfig = { maxOutputTokens: 256, temperature: 0.1, responseMimeType: 'application/json', responseSchema: schema }
+  try {
+    return await withModelFallback(async (model) => {
+      const reply = await callGemini(key.key, model, system, [{ role: 'user', parts: [{ text }] }], config)
+      return JSON.parse(reply) as unknown
+    })
+  } catch (e) {
+    throw failureFor(e, key.from)
+  }
 }
 
 /** Asks and waits for the whole reply. */

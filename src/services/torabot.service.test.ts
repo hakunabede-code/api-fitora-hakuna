@@ -51,6 +51,7 @@ vi.mock('../repositories/base.repository.js', () => ({
 }))
 
 const {
+  askForJson,
   bodyMassIndex,
   chat,
   classifyGeminiError,
@@ -240,6 +241,55 @@ describe('systemPrompt', () => {
     const prompt = systemPrompt('- Name: Iskandar', 'en')
     expect(prompt).toContain('Use it now and then, not in every reply.')
     expect(prompt).toContain('under 18.5 underweight, 18.5 to 24.9 normal, 25 to 29.9 overweight, 30 and over obese')
+  })
+})
+
+describe('what Torabot says about the app', () => {
+  const prompt = systemPrompt('- Goals: none set', 'ms')
+
+  it('answers from the list of what the app does, and never guesses', () => {
+    expect(prompt).toContain('answer only from "The app" below')
+    expect(prompt).toContain('Nothing is filled in until that button is tapped')
+    expect(prompt).toContain('You cannot do anything in the app for the user')
+  })
+
+  it('corrects an earlier reply that got it wrong, as the history is sent back to it', () => {
+    expect(prompt).toContain('If an earlier reply of yours got the app wrong, correct it.')
+  })
+})
+
+describe('askForJson', () => {
+  const schema = { type: 'OBJECT' } as never
+
+  it('asks for JSON only, with nothing about the person, and stores nothing', async () => {
+    m.generateContent.mockResolvedValue({ text: '{"kcal":450}' })
+    await expect(askForJson('rules', 'nasi lemak', schema)).resolves.toEqual({ kcal: 450 })
+    const sent = m.generateContent.mock.calls.at(-1)![0]
+    expect(sent.contents).toEqual([{ role: 'user', parts: [{ text: 'nasi lemak' }] }])
+    expect(sent.config).toMatchObject({ systemInstruction: 'rules', responseMimeType: 'application/json', responseSchema: schema })
+    expect(m.messageCreate).not.toHaveBeenCalled()
+  })
+
+  it('sends the same settings through the relay', async () => {
+    m.env.TORABOT_RELAY_URL = 'https://relay.test'
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"kcal":1}' }] } }] })),
+    )
+    try {
+      await expect(askForJson('rules', 'teh', schema)).resolves.toEqual({ kcal: 1 })
+      const body = JSON.parse(fetchMock.mock.calls[0]![1]!.body as string)
+      expect(body.request.generationConfig).toMatchObject({ responseMimeType: 'application/json', responseSchema: { type: 'OBJECT' } })
+    } finally {
+      m.env.TORABOT_RELAY_URL = ''
+      fetchMock.mockRestore()
+    }
+  })
+
+  it('fails the way the chat does', async () => {
+    m.generateContent.mockRejectedValue(new Error(BAD_KEY))
+    await expect(askForJson('rules', 'teh', schema)).rejects.toMatchObject({ errorCode: 'TORABOT_UNAVAILABLE_503' })
+    m.generateContent.mockResolvedValue({ text: 'not json' })
+    await expect(askForJson('rules', 'teh', schema)).rejects.toMatchObject({ errorCode: 'TORABOT_FAILED_502' })
   })
 })
 
