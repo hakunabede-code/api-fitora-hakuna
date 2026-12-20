@@ -140,6 +140,7 @@ export function formatUserResponse(user: AuthUser) {
     weeklyDistanceKm: number | null
     dailyCalorieGoal: number | null
     weeklyActivitiesGoal: number | null
+    dailyWaterGlassesGoal: number | null
   } | null
   const tp = user.trainerProfile as {
     id: string
@@ -177,6 +178,7 @@ export function formatUserResponse(user: AuthUser) {
           weeklyDistanceKm: ug.weeklyDistanceKm,
           dailyCalorieGoal: ug.dailyCalorieGoal,
           weeklyActivitiesGoal: ug.weeklyActivitiesGoal,
+          dailyWaterGlassesGoal: ug.dailyWaterGlassesGoal,
         }
       : null,
     trainerProfile: tp

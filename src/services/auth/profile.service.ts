@@ -38,6 +38,7 @@ import {
 } from './userPayload.js'
 import { REALTIME_EVENTS } from '../../constants/realtime-events.js'
 import { db } from '../../repositories/base.repository.js'
+import { logBodyWeight } from '../body-weight.service.js'
 import { deriveUsernameFromIdentity } from './username.js'
 import {
   CACHE_PREFIX,
@@ -206,6 +207,7 @@ export const updateProfile = async (
     weeklyDistanceKmGoal?: number | null
     dailyCalorieGoal?: number | null
     weeklyActivitiesGoal?: number | null
+    dailyWaterGlassesGoal?: number | null
   },
 ) => {
   const bioVal = data.bio === undefined ? undefined : data.bio
@@ -290,10 +292,16 @@ export const updateProfile = async (
     throw err
   }
 
+  // Each saved weight also lands in the history the Progress chart draws.
+  if (typeof bodyWeightVal === 'number' || typeof bodyWeightVal === 'string') {
+    await logBodyWeight(userId, Number(bodyWeightVal))
+  }
+
   if (
     data.weeklyDistanceKmGoal !== undefined ||
     data.dailyCalorieGoal !== undefined ||
-    data.weeklyActivitiesGoal !== undefined
+    data.weeklyActivitiesGoal !== undefined ||
+    data.dailyWaterGlassesGoal !== undefined
   ) {
     await db.userGoal.upsert({
       where: { userId },
@@ -302,6 +310,7 @@ export const updateProfile = async (
         weeklyDistanceKm: data.weeklyDistanceKmGoal ?? null,
         dailyCalorieGoal: data.dailyCalorieGoal ?? null,
         weeklyActivitiesGoal: data.weeklyActivitiesGoal ?? null,
+        dailyWaterGlassesGoal: data.dailyWaterGlassesGoal ?? null,
       },
       update: {
         ...(data.weeklyDistanceKmGoal !== undefined
@@ -310,6 +319,9 @@ export const updateProfile = async (
         ...(data.dailyCalorieGoal !== undefined ? { dailyCalorieGoal: data.dailyCalorieGoal } : {}),
         ...(data.weeklyActivitiesGoal !== undefined
           ? { weeklyActivitiesGoal: data.weeklyActivitiesGoal }
+          : {}),
+        ...(data.dailyWaterGlassesGoal !== undefined
+          ? { dailyWaterGlassesGoal: data.dailyWaterGlassesGoal }
           : {}),
       },
     })

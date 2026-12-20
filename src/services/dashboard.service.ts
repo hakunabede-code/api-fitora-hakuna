@@ -22,7 +22,12 @@ export type DashboardShellPayload = {
   nutritionHistory: Awaited<ReturnType<typeof nutritionDiaryService.getNutritionDiaryHistorySummaries>>
   notificationsUnreadCount: number
   /** Weekly targets for the goal ring; all null until the user sets them. */
-  goal: { weeklyDistanceKm: number | null; weeklyActivitiesGoal: number | null; dailyCalorieGoal: number | null }
+  goal: {
+    weeklyDistanceKm: number | null
+    weeklyActivitiesGoal: number | null
+    dailyCalorieGoal: number | null
+    dailyWaterGlassesGoal: number | null
+  }
   /** Start time + type of every activity in the last 8 days — the client buckets them into its local week. */
   weekActivityDays: { startedAt: Date; type: string; distance: number }[]
 }
@@ -51,7 +56,7 @@ export async function getDashboardShell(
       notificationsService.countUnreadNotifications(userId),
       db.userGoal.findUnique({
         where: { userId },
-        select: { weeklyDistanceKm: true, weeklyActivitiesGoal: true, dailyCalorieGoal: true },
+        select: { weeklyDistanceKm: true, weeklyActivitiesGoal: true, dailyCalorieGoal: true, dailyWaterGlassesGoal: true },
       }),
       db.activity.findMany({
         where: { userId, startedAt: { gte: new Date(Date.now() - WEEK_DAYS_LOOKBACK_MS) } },
@@ -68,7 +73,7 @@ export async function getDashboardShell(
     feedPreview: [],
     nutritionHistory,
     notificationsUnreadCount,
-    goal: goal ?? { weeklyDistanceKm: null, weeklyActivitiesGoal: null, dailyCalorieGoal: null },
+    goal: goal ?? { weeklyDistanceKm: null, weeklyActivitiesGoal: null, dailyCalorieGoal: null, dailyWaterGlassesGoal: null },
     weekActivityDays,
   }
 }

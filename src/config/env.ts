@@ -143,6 +143,8 @@ const envSchema = z.object({
   /** Per-user Torabot / Gemini rate limit — protects Gemini spend. */
   RATE_LIMIT_TORABOT_MAX: z.coerce.number().int().positive().default(20),
   RATE_LIMIT_TORABOT_WINDOW_MS: z.coerce.number().int().positive().default(60 * 60 * 1000),
+  /** Shared secret for scheduled calls to `POST /jobs/*` (`x-job-secret`). Empty: the jobs routes answer 404. */
+  JOBS_SECRET: z.string().optional().default(''),
 })
 
 const result = envSchema.safeParse(process.env)

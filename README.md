@@ -1,6 +1,6 @@
 # FITORA — Backend API
 
-REST API for **FITORA**: fitness activities, social feed, chat, weekly stats, leaderboard, Torabot (AI coach), and auth (email/password + OAuth via Supabase).
+REST API for **FITORA**: fitness activities (six sports), social feed, chat, weekly stats, leaderboard, community challenges, group sessions, weight and water tracking, badges, Torabot (AI coach), and auth (email/password + OAuth via Supabase).
 
 ## Tech stack
 

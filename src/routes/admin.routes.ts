@@ -38,12 +38,36 @@ import {
   adminUserIdParamsSchema,
   adminUsersQuerySchema,
 } from '../validations/admin.validation.js'
+import {
+  createAdminChallenge,
+  listAdminChallenges,
+  patchAdminChallenge,
+} from '../controllers/challenges.controller.js'
+import { getAdminImpact } from '../controllers/impact.controller.js'
+import { cancelAdminMeetup, listAdminMeetups } from '../controllers/meetups.controller.js'
+import { meetupIdParamsSchema } from '../validations/meetups.validation.js'
+import {
+  challengeIdParamsSchema,
+  createChallengeBodySchema,
+  updateChallengeBodySchema,
+} from '../validations/challenges.validation.js'
 
 const admin = new Hono<AppEnv>()
 
 admin.use('*', authenticate, requireVerifiedEmail, authorize('ADMIN', 'SUPER_ADMIN'))
 
 admin.get('/dashboard', getAdminDashboard)
+admin.get('/impact', getAdminImpact)
+admin.get('/meetups', listAdminMeetups)
+admin.delete('/meetups/:id', validateZod(meetupIdParamsSchema, 'params'), cancelAdminMeetup)
+admin.get('/challenges', listAdminChallenges)
+admin.post('/challenges', validateZod(createChallengeBodySchema, 'body'), createAdminChallenge)
+admin.patch(
+  '/challenges/:id',
+  validateZod(challengeIdParamsSchema, 'params'),
+  validateZod(updateChallengeBodySchema, 'body'),
+  patchAdminChallenge,
+)
 admin.get('/reports', validateZod(adminReportsQuerySchema, 'query'), listAdminReports)
 admin.delete('/posts/:postId/reports', validateZod(adminPostIdParamsSchema, 'params'), dismissAdminReports)
 admin.get('/reports/users', validateZod(adminReportsQuerySchema, 'query'), listAdminUserReports)

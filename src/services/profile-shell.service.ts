@@ -1,4 +1,5 @@
 import * as followsService from './follows.service.js'
+import * as achievementsService from './achievements.service.js'
 
 const PROFILE_POSTS_LIMIT = 10
 
@@ -11,6 +12,8 @@ export type ProfileShellPayload = {
     following: boolean
     mutualFriend: boolean
   } | null
+  /** Worked out from public activities only. */
+  achievements: achievementsService.Achievements
 }
 
 /** One round-trip for `/profile/:username` — header, first posts page, counts, follow state. */
@@ -20,7 +23,7 @@ export async function getPublicProfileShell(
 ): Promise<ProfileShellPayload> {
   const profile = await followsService.getPublicProfileByUsername(username)
 
-  const [postsResult, followCounts, viewerRelationship] = await Promise.all([
+  const [postsResult, followCounts, viewerRelationship, achievements] = await Promise.all([
     followsService.listPublicPostsByUsername(
       username,
       { page: 1, limit: PROFILE_POSTS_LIMIT },
@@ -33,6 +36,7 @@ export async function getPublicProfileShell(
           followsService.areMutualFriends(viewerUserId, profile.userId),
         ]).then(([following, mutualFriend]) => ({ following, mutualFriend }))
       : Promise.resolve(null),
+    achievementsService.getAchievements(profile.userId, { publicOnly: true }),
   ])
 
   return {
@@ -41,5 +45,6 @@ export async function getPublicProfileShell(
     postsHasMore: postsResult.total > PROFILE_POSTS_LIMIT,
     followCounts,
     viewerRelationship,
+    achievements,
   }
 }

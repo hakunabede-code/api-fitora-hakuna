@@ -41,7 +41,12 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) �
    │  ├─ push.routes.ts
    │  ├─ notifications.routes.ts
    │  ├─ trainer.routes.ts
-   │  └─ trainers.routes.ts
+   │  ├─ trainers.routes.ts
+   │  ├─ challenges.routes.ts
+   │  ├─ meetups.routes.ts                (Jom Bersukan group sessions)
+   │  ├─ jobs.routes.ts                   (daily reminders, x-job-secret)
+   │  ├─ admin.routes.ts
+   │  └─ public.routes.ts                 (no sign-in: feed, challenges, community stats)
    │
    ├─ controllers/
    │  ├─ auth.controller.ts
@@ -57,6 +62,10 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) �
    │  ├─ notifications.controller.ts
    │  ├─ trainer.controller.ts
    │  ├─ trainers.controller.ts
+   │  ├─ challenges.controller.ts
+   │  ├─ meetups.controller.ts
+   │  ├─ impact.controller.ts
+   │  ├─ admin.controller.ts, public.controller.ts, staffMfa.controller.ts
    │  └─ utility.controller.ts
    │
    ├─ services/
@@ -65,6 +74,15 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) �
    │  ├─ posts.service.ts
    │  ├─ weeklyStats.service.ts
    │  ├─ leaderboard.service.ts
+   │  ├─ leaderboard-overtake.service.ts   ("X passed you" notifications)
+   │  ├─ challenges.service.ts
+   │  ├─ meetups.service.ts
+   │  ├─ achievements.service.ts           (streaks and badges, worked out on read)
+   │  ├─ body-weight.service.ts
+   │  ├─ impact.service.ts                 (admin impact report, public community stats)
+   │  ├─ pro-interest.service.ts
+   │  ├─ reminders.service.ts              (push nudges on quiet days 3, 7 and 14)
+   │  ├─ admin*.service.ts                 (accounts, audit, content, reports, trainers)
    │  ├─ messages.service.ts
    │  ├─ chat-inbox.service.ts
    │  ├─ torabot.service.ts
@@ -116,7 +134,9 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) �
    │  ├─ messages.validation.ts (+ messages.validation.test.ts)
    │  ├─ torabot.validation.ts, leaderboard.validation.ts
    │  ├─ documentValidation.ts, follows.validation.ts
-   │  ├─ nutrition-diary.validation.ts
+   │  ├─ nutrition-diary.validation.ts, body-weight.validation.ts, pro-interest.validation.ts
+   │  ├─ challenges.validation.ts, meetups.validation.ts
+   │  ├─ admin.validation.ts, public.validation.ts
    │  ├─ push.validation.ts (+ push.validation.test.ts)
    │  ├─ notifications.validation.ts (+ notifications.validation.test.ts)
    │  ├─ trainer.validation.ts, trainers.validation.ts
@@ -124,9 +144,9 @@ BE: api-ts-prisma/ (Hono + TypeScript + Prisma + Redis + Supabase + web-push) �
    │  ├─ username.validation.ts (+ username.validation.test.ts)
    │  └─ shared/ (id.validation, phone.validation)
    │
-   ├─ constants/realtime-events.ts
+   ├─ constants/                       (realtime-events, activity-types)
    ├─ helpers/                         (response, pagination, cache, cookies, feedCursor, pushOrigin, … + *.test.ts)
-   ├─ redis/                           (blacklist, refresh rotation, OTP, reset token, signed URL cache, authTokenCache)
+   ├─ redis/                           (blacklist, refresh rotation, OTP, reset token, signed URL cache, authTokenCache, claimOnce)
    ├─ errors/                          (AppError, supabaseAuthErrorMap)
    └─ types/context.ts
 

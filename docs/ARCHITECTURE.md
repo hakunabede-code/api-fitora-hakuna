@@ -126,19 +126,30 @@ All routes: `authenticate`, `requireVerifiedEmail`, **`ADMIN`** or **`SUPER_ADMI
 | POST | `/auth/login` | Rate limit + Zod |
 | POST | `/auth/refresh` | Cookie-based refresh |
 | GET | `/auth/me` | `authenticate` — profile + optional `goals` |
-| PATCH | `/auth/me/profile` | Profile + optional goal fields |
+| PATCH | `/auth/me/profile` | Profile + optional goal fields (`dailyWaterGlassesGoal` 1–24, null means 8). A saved `bodyWeightKg` is also written to today's row in `body_weight_logs` |
 
 ### Domain routes (summary)
 
 | Prefix | Notes |
 |--------|--------|
 | `/me/documents` | Multipart uploads |
-| `/activities` | CRUD + GeoJSON route. `mapVisibility` (`full`, `ends`, `hidden`; stored on the route, missing means `full`) sets how much of the route others see; the owner always sees all of it (`helpers/routePrivacy.ts`) |
+| `/me/nutrition-diary`, `/me/log-food-shell`, `/me/dashboard` | Carry the water goal too (`waterGlassesGoal`, 8 when unset; `goal.dailyWaterGlassesGoal`), because the user in `/auth/refresh` has no goals |
+| `/me/body-weight` | `GET ?days=7–365` (default 90): weigh-ins oldest first plus `heightM` for BMI. One row per Malaysia-time day (`body-weight.service.ts`) |
+| `/me/progress-shell`, `/follows/public/:username` | Both also return `achievements`: weekly streak (current and best), totals and eight badges, worked out from activities on each read (`achievements.service.ts`). A public profile counts public activities only |
+| `/activities` | CRUD + GeoJSON route. `type` is one of `ACTIVITY_TYPES` (`constants/activity-types.ts`): `RUNNING`, `WALKING`, `CYCLING`, `WORKOUT`, `BADMINTON`, `FOOTBALL`, and `HIKING`, which the app no longer offers and shows as walking. A new public activity also tells up to three members it took this week's distance lead from (`leaderboard-overtake.service.ts`, notification type `LEADERBOARD`, once a week per pair). `mapVisibility` (`full`, `ends`, `hidden`; stored on the route, missing means `full`) sets how much of the route others see; the owner always sees all of it (`helpers/routePrivacy.ts`) |
 | `/posts` | Feed, comments, likes |
 | `/weekly-stats` | Aggregates + history |
 | `/messages` | Chat |
 | `/torabot` | AI coach (Gemini, `GEMINI_MODEL`). `POST /chat/stream` `{ message ≤ 2000, locale? }` answers with server-sent events: `delta` `{ text }` as the reply is written, then `done` `{ question, reply }` once both are stored, or `error` `{ statusCode, errorCode, message, data? }` if Gemini stops midway. A failure before the first words is a plain JSON error. `POST /chat` takes the same body and returns `{ question, reply }` whole. Either way the pair is stored only when the reply is complete, otherwise nothing is saved and the error is `503 TORABOT_BUSY_503`, `TORABOT_UNAVAILABLE_503`, `TORABOT_DAILY_LIMIT_503` (the free tier's daily quota is used up; `data.retryAt` is the next midnight Pacific, when Google resets it) or `502 TORABOT_FAILED_502`. Rate limited per user across both routes (`RATE_LIMIT_TORABOT_*`, 20 an hour). `GET /messages?before=&limit=` pages the history oldest first; `DELETE /messages` clears it. Each question carries the person's name (the name they gave, else their username) and a summary of their own data: this week, the four weeks before, the last five activities (calories burned), goals, weight, height and BMI (worked out as the app's Body stats card does; when one is missing it says where to add it), and today's food diary (calories and macros eaten against the eating goal, plus up to 12 food names). No places or routes — `torabot.service.ts` `describeUser` |
 | `/leaderboard` | Rankings |
+| `/challenges` | Community challenges for members: `GET /`, `GET /:id`, `POST`/`DELETE /:id/join`. Each challenge sums its participants' **public** activities inside its window and sports (empty `activityTypes` means all; `WALKING` also counts `HIKING`) by `DISTANCE`, `ACTIVITIES` or `CALORIES`, the same rules as the leaderboard. Responses add `viewer { joined, value, rank }`. Joining an ended challenge is `409 CHALLENGE_ENDED_409`. Guests read the same lists at `/public/challenges` and `/public/challenges/:id`. Progress is cached per challenge (`CACHE_LEADERBOARD_TTL_SEC`) and dropped when activities, profile pictures or accounts change (`challenges.service.ts`) |
+| `/meetups` | Group sessions ("Jom Bersukan"), verified members only because a session says where people will be. `GET /` soonest first (until two hours after the start; a cancelled one stays for those who had joined), `POST /` `{ title, sport, place, startsAt, capacity?, note? }` within 60 days and at most five upcoming per host (`409 MEETUP_LIMIT_409`), `GET /:id` with everyone going, `DELETE /:id` cancels (host only), `POST`/`DELETE /:id/join`. Joining locks the session row, so the last place goes to one person: `409 MEETUP_FULL_409`, or `MEETUP_CLOSED_409` once started or cancelled. The host is a member and cannot leave (`409 MEETUP_HOST_CANNOT_LEAVE_409`). Joining pushes to the host once a day per person, cancelling pushes to everyone else |
+| `/admin/meetups` | `GET` the latest 100, `DELETE /:id` cancels. Audited as `MEETUP_CANCELLED` |
+| `/jobs/reminders` | `POST` with the `x-job-secret` header, called daily by `.github/workflows/reminders.yml`. Pushes to members who turned reminders on and have logged nothing for exactly 3, 7 or 14 days. Runs once a day however often it is called. Without `JOBS_SECRET` every `/jobs/*` route is a 404, and `GET /notifications/preferences` answers `remindersAvailable: false`, which hides the switch in the app |
+| `/admin/challenges` | `GET` all, `POST` create, `PATCH /:id` edit or close (`isActive: false`). Audited as `CHALLENGE_*` |
+| `/admin/impact` | Twelve Malaysia-time weeks, oldest first: active members, km, activities, new members, posts; plus totals (members, activities, km, active in the last 28 days, challenge participants, Pro interest). Cached as `stats:impact` (`impact.service.ts`) |
+| `/public/community-stats` | `{ members, activities, km }` for the whole community, sums only. Cached 10 minutes |
+| `/me/pro-interest` | `GET` state, `POST { plan?: 'pro' }` register (keeps the first date), `DELETE` withdraw |
 
 ---
 

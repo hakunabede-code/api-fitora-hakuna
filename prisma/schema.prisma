@@ -71,6 +71,9 @@ enum ActivityType {
   CYCLING
   WALKING
   HIKING
+  WORKOUT
+  BADMINTON
+  FOOTBALL
 }
 
 enum ChatRoomMemberRole {
@@ -119,6 +122,12 @@ model User {
   notificationsActed          Notification[]     @relation("NotificationActor")
   trainerProfile              TrainerProfile?
   trainerReviewsGiven         TrainerReview[]    @relation("trainerReviewsGiven")
+  bodyWeightLogs              BodyWeightLog[]
+  challengesCreated           Challenge[]        @relation("ChallengeCreator")
+  challengeParticipations     ChallengeParticipant[]
+  proInterest                 ProInterest?
+  meetupsHosted               Meetup[]           @relation("MeetupHost")
+  meetupMemberships           MeetupMember[]
 
   @@index([type])
   @@index([status])
@@ -156,12 +165,28 @@ model UserGoal {
   weeklyDistanceKm      Float?   @map("weekly_distance_km")
   dailyCalorieGoal      Int?     @map("daily_calorie_goal")
   weeklyActivitiesGoal  Int?     @map("weekly_activities_goal")
+  /// Glasses of water per day; null means the app default of 8.
+  dailyWaterGlassesGoal Int?     @map("daily_water_glasses_goal")
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
 
   user User @relation(fields: [userId], references: [userId], onDelete: Cascade)
 
   @@map("user_goals")
+}
+
+/** One weigh-in per user per calendar day (local YYYY-MM-DD). The profile keeps the latest value. */
+model BodyWeightLog {
+  id        String   @id @default(cuid()) @map("id")
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  logDate   String   @map("log_date") @db.VarChar(10)
+  weightKg  Decimal  @map("weight_kg") @db.Decimal(6, 2)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, logDate])
+  @@map("body_weight_logs")
 }
 
 /** One row per user per calendar day (local YYYY-MM-DD) — water and future day-level fields. */
@@ -602,4 +627,95 @@ model TrainerReview {
   @@unique([trainerId, reviewerId])
   @@index([trainerId])
   @@map("trainer_reviews")
+}
+
+// ==================== COMMUNITY CHALLENGES ====================
+
+enum ChallengeMetric {
+  DISTANCE
+  ACTIVITIES
+  CALORIES
+}
+
+/** A shared goal the whole community works towards. Empty `activityTypes` counts every sport. */
+model Challenge {
+  id            String          @id @default(cuid()) @map("id")
+  title         String          @map("title") @db.VarChar(120)
+  description   String?         @map("description") @db.VarChar(1000)
+  metric        ChallengeMetric @map("metric")
+  target        Float           @map("target")
+  activityTypes ActivityType[]  @map("activity_types")
+  startsAt      DateTime        @map("starts_at")
+  endsAt        DateTime        @map("ends_at")
+  isActive      Boolean         @default(true) @map("is_active")
+  createdById   String?         @map("created_by_id") @db.Uuid
+  createdBy     User?           @relation("ChallengeCreator", fields: [createdById], references: [userId], onDelete: SetNull)
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  participants ChallengeParticipant[]
+
+  @@index([isActive, endsAt])
+  @@map("challenges")
+}
+
+model ChallengeParticipant {
+  challengeId String    @map("challenge_id")
+  challenge   Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  userId      String    @map("user_id") @db.Uuid
+  user        User      @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  joinedAt    DateTime  @default(now()) @map("joined_at")
+
+  @@id([challengeId, userId])
+  @@index([userId])
+  @@map("challenge_participants")
+}
+
+// ==================== JOM BERSUKAN (GROUP SESSIONS) ====================
+
+/** "Jom lari petang Rabu": a session a member hosts and others join. The host is a member too. */
+model Meetup {
+  id          String       @id @default(cuid()) @map("id")
+  hostId      String       @map("host_id") @db.Uuid
+  host        User         @relation("MeetupHost", fields: [hostId], references: [userId], onDelete: Cascade)
+  title       String       @map("title") @db.VarChar(80)
+  sport       ActivityType @map("sport")
+  /// A public place in words, never coordinates.
+  place       String       @map("place") @db.VarChar(160)
+  note        String?      @map("note") @db.VarChar(500)
+  startsAt    DateTime     @map("starts_at")
+  /// Host included; null means no limit.
+  capacity    Int?         @map("capacity")
+  cancelledAt DateTime?    @map("cancelled_at")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  members MeetupMember[]
+
+  @@index([startsAt])
+  @@index([hostId, startsAt])
+  @@map("meetups")
+}
+
+model MeetupMember {
+  meetupId String   @map("meetup_id")
+  meetup   Meetup   @relation(fields: [meetupId], references: [id], onDelete: Cascade)
+  userId   String   @map("user_id") @db.Uuid
+  user     User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  joinedAt DateTime @default(now()) @map("joined_at")
+
+  @@id([meetupId, userId])
+  @@index([userId])
+  @@map("meetup_members")
+}
+
+/** Members who tapped "I'm interested" on the upcoming FITORA Pro plan. */
+model ProInterest {
+  userId    String   @id @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  plan      String   @map("plan") @db.VarChar(32)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("pro_interests")
 }

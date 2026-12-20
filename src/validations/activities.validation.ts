@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { extractRoutePath, routePathDistanceKm } from '../helpers/routeGeometry.js'
 import { MAP_VISIBILITY_VALUES } from '../helpers/routePrivacy.js'
+import { ACTIVITY_TYPES } from '../constants/activity-types.js'
 
 /**
  * Activity ingestion is the only write surface behind the public leaderboard —
@@ -38,6 +39,9 @@ const MAX_AVG_SPEED_KMH_BY_TYPE = {
   HIKING: 20,
   RUNNING: 45,
   CYCLING: 120,
+  WORKOUT: 20,
+  BADMINTON: 20,
+  FOOTBALL: 25,
 } as const
 
 /**
@@ -73,7 +77,7 @@ const SPEED_CHECK_MIN_DISTANCE_KM = 0.05
 const MAX_DISTANCE_OVER_PATH_RATIO = 3
 
 const activityShape = {
-  type: z.enum(['RUNNING', 'CYCLING', 'WALKING', 'HIKING']),
+  type: z.enum(ACTIVITY_TYPES),
   title: z.string().trim().min(1).max(200),
   distance: z
     .number()

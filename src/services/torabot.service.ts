@@ -72,6 +72,9 @@ const SPORT: Record<ActivityType, string> = {
   CYCLING: 'ride',
   WALKING: 'walk',
   HIKING: 'hike',
+  WORKOUT: 'workout',
+  BADMINTON: 'badminton',
+  FOOTBALL: 'football',
 }
 
 const MEALS = ['breakfast', 'lunch', 'dinner', 'snack'] as const
@@ -113,12 +116,15 @@ type RecentActivity = {
   startedAt: Date
 }
 
+/** Pace means something on foot; a badminton or gym session only has a length. */
+const ON_FOOT = new Set<ActivityType>(['RUNNING', 'WALKING', 'HIKING'])
+
 function describeActivity(a: RecentActivity): string {
   const day = dayFormatter({ weekday: 'short', day: 'numeric', month: 'short' }).format(a.startedAt)
   const parts = [`${SPORT[a.type]}, ${num(a.distance)} km in ${formatDuration(a.duration)}`]
   if (a.type === 'CYCLING') {
     if (a.avgSpeed > 0) parts.push(`${num(a.avgSpeed)} km/h`)
-  } else if (a.avgPace > 0 && Number.isFinite(a.avgPace)) {
+  } else if (ON_FOOT.has(a.type) && a.avgPace > 0 && Number.isFinite(a.avgPace)) {
     parts.push(`pace ${formatPace(a.avgPace)}`)
   }
   if (a.elevGain >= 10) parts.push(`climb ${Math.round(a.elevGain)} m`)
@@ -281,7 +287,7 @@ How to answer:
 - Use the user's data below when it helps, and say which numbers you used. Never invent activities, foods, numbers or goals that are not listed. If something is missing, say so, or ask.
 - Calories eaten come from the food diary; calories burned come from activities. Keep the two apart.
 - BMI uses the ranges the app shows: under 18.5 underweight, 18.5 to 24.9 normal, 25 to 29.9 overweight, 30 and over obese. It is a rough guide that cannot tell muscle from fat, so bring it up only when it helps.
-- Sports other than running, cycling and hiking (gym, badminton, football) may be recorded as walks.
+- Gym, badminton and football sessions from before late December 2026 may be recorded as walks.
 - Topics: running, walking, cycling, hiking, strength, mobility, recovery, sleep and everyday nutrition, including Malaysian food. Answer anything else in one line and steer back to fitness.
 - Safety: you are not a doctor. No diagnoses and no medicine doses. For chest pain, fainting or trouble breathing, tell them to stop and call 999. For pain or an injury that does not settle, suggest a doctor or physiotherapist. Never suggest eating under 1,200 kcal a day or losing more than 1 kg a week. Be gentle if someone sounds unhappy about food or their body.
 - If asked who you are: Torabot, FITORA's AI coach, and you can make mistakes.

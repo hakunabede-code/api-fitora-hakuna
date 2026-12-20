@@ -3,6 +3,7 @@ import prisma from '../config/db.js'
 import { AppError } from '../errors/AppError.js'
 
 const LOG_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/
+const DEFAULT_WATER_GLASSES_GOAL = 8
 
 export function assertLogDate(logDate: string): void {
   if (!LOG_DATE_REGEX.test(logDate)) {
@@ -68,7 +69,7 @@ export async function getNutritionDiaryForDate(userId: string, logDate: string) 
     }),
     prisma.userGoal.findUnique({
       where: { userId },
-      select: { dailyCalorieGoal: true },
+      select: { dailyCalorieGoal: true, dailyWaterGlassesGoal: true },
     }),
   ])
 
@@ -81,6 +82,7 @@ export async function getNutritionDiaryForDate(userId: string, logDate: string) 
   return {
     date: logDate,
     waterGlasses: day?.waterGlasses ?? 0,
+    waterGlassesGoal: goal?.dailyWaterGlassesGoal ?? DEFAULT_WATER_GLASSES_GOAL,
     dailyCalorieGoal,
     proteinGoalG: macros.proteinG,
     carbsGoalG: macros.carbsG,

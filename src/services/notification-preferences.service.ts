@@ -1,18 +1,26 @@
 import type { NotificationType } from '@prisma/client'
 import { db } from '../repositories/base.repository.js'
+import { env } from '../config/env.js'
 
 export type NotificationPreferencesDto = {
   reactions: boolean
   leaderboard: boolean
   reminders: boolean
   tips: boolean
+  /** Read-only: whether this server can send reminders. The app hides the switch when it cannot. */
+  remindersAvailable: boolean
 }
+
+type PreferencesPatch = Partial<Omit<NotificationPreferencesDto, 'remindersAvailable'>>
+
+const remindersAvailable = Boolean(env.JOBS_SECRET)
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferencesDto = {
   reactions: true,
   leaderboard: true,
   reminders: false,
   tips: false,
+  remindersAvailable,
 }
 
 function rowToDto(row: {
@@ -26,6 +34,7 @@ function rowToDto(row: {
     leaderboard: row.notifyLeaderboard,
     reminders: row.notifyReminders,
     tips: row.notifyTorabotTips,
+    remindersAvailable,
   }
 }
 
@@ -39,7 +48,7 @@ export async function getNotificationPreferences(
 
 export async function updateNotificationPreferences(
   userId: string,
-  patch: Partial<NotificationPreferencesDto>,
+  patch: PreferencesPatch,
 ): Promise<NotificationPreferencesDto> {
   const data: {
     notifyReactions?: boolean
