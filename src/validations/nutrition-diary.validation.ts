@@ -27,6 +27,13 @@ export const createNutritionDiaryEntryBodySchema = z.object({
   quantity: z.number().int().min(1).max(999).optional().default(1),
 })
 
+export const foodEstimateBodySchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  servingLabel: z.string().trim().max(50).optional(),
+  /** The language of the serving that comes back. */
+  locale: z.enum(['en', 'ms']).optional(),
+})
+
 export const nutritionEntryIdParamsSchema = z.object({
   entryId: z.string().min(1),
 })

@@ -179,3 +179,9 @@ export const torabotRateLimit = createRateLimitMiddleware(torabotLimiter, {
   message: 'Too many Torabot requests — please wait a moment and try again.',
   keyResolver: userIdentifier,
 })
+
+/** The same cap for food estimates, counted apart so logging a day's meals does not use up the chat. */
+export const foodEstimateRateLimit = createRateLimitMiddleware(torabotLimiter, {
+  message: 'Too many food estimates — please wait a while and try again.',
+  keyResolver: async (c) => `food:${await userIdentifier(c)}`,
+})
