@@ -3,6 +3,7 @@ import { documentRepository } from '../../repositories/document.repository.js'
 import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { AppError } from '../../errors/AppError.js'
 import logger from '../../config/logger.js'
+import { rememberAccessToken } from '../../redis/authTokenCache.js'
 import {
   finalizeRefreshRotation,
   getUserIdForActiveRefresh,
@@ -311,6 +312,7 @@ export const establishOAuthSession = async (
     await registerRefreshTokenFingerprint(newRefresh, sessionUser.id)
   }
 
+  rememberAccessToken(data.session.access_token, sessionUser)
   return {
     accessToken: data.session.access_token,
     refreshToken: newRefresh,

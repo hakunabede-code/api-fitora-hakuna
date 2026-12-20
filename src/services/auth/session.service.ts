@@ -2,6 +2,7 @@ import { supabase, supabaseAdmin } from '../../config/supabase.js'
 import { AppError } from '../../errors/AppError.js'
 import logger from '../../config/logger.js'
 import { blacklistAccessToken } from '../../redis/accessTokenBlacklist.js'
+import { rememberAccessToken } from '../../redis/authTokenCache.js'
 import {
   finalizeRefreshRotation,
   getUserIdForActiveRefresh,
@@ -87,6 +88,7 @@ export const refreshTokens = async (
     }
   }
 
+  rememberAccessToken(data.session.access_token, data.user)
   return {
     accessToken: data.session.access_token,
     refreshToken: newRefreshToken,
