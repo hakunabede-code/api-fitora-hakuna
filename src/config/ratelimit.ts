@@ -60,8 +60,8 @@ export const loginHintLimiter = new Ratelimit({
 
 /**
  * Limits general API requests
- * Prevents API abuse and scraping
- * Example: max 100 requests per minute per IP
+ * Prevents API abuse and scraping. Counted per signed-in user, or per IP for
+ * guests — see `apiRateLimit`.
  */
 export const apiLimiter = new Ratelimit({
   redis,

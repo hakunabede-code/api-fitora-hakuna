@@ -32,20 +32,28 @@ function writeLocal(token: string, user: CachedAuthIdentity): void {
 }
 
 /**
+ * The user of a token Supabase has already vouched for, from the caches alone.
+ * A token nobody has checked yet gives null and costs no Supabase call, so this
+ * is safe to ask before a request has been rate limited.
+ */
+export async function cachedAuthUserForToken(token: string): Promise<CachedAuthIdentity | null> {
+  const local = readLocal(token)
+  if (local) return local
+
+  const redisHit = await cacheGet<CachedAuthIdentity>(cacheKey(token))
+  if (redisHit) writeLocal(token, redisHit)
+  return redisHit
+}
+
+/**
  * Resolve Supabase user for a bearer token with in-process dedupe + short TTL caches.
  * Parallel requests with the same token share one `getUser` round trip.
  */
 export async function resolveAuthUserForToken(
   token: string,
 ): Promise<CachedAuthIdentity | null> {
-  const local = readLocal(token)
-  if (local) return local
-
-  const redisHit = await cacheGet<CachedAuthIdentity>(cacheKey(token))
-  if (redisHit) {
-    writeLocal(token, redisHit)
-    return redisHit
-  }
+  const known = await cachedAuthUserForToken(token)
+  if (known) return known
 
   const existing = inflight.get(token)
   if (existing) return existing

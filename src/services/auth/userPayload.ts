@@ -78,6 +78,11 @@ export type SessionUser = {
   profilePictureUrl: string | null
   hasPasswordLogin: boolean
   hasGoogleLogin: boolean
+  isEmailVerified: boolean
+  emailVerifiedAt: Date | null
+  lastLoginAt: Date | null
+  createdAt: Date
+  updatedAt: Date
 }
 
 /** Map Supabase Auth ISO timestamps to `Date` for API responses. */
@@ -210,6 +215,12 @@ export function formatSessionUser(user: AuthUser): SessionUser {
     profilePictureUrl: docs?.[0]?.fileUrl ?? null,
     hasPasswordLogin: user.hasPasswordLogin,
     hasGoogleLogin: user.hasGoogleLogin,
+    // The account status screen reads these; without them it called a verified account unverified.
+    isEmailVerified: user.isEmailVerified,
+    emailVerifiedAt: user.emailVerifiedAt,
+    lastLoginAt: user.lastLoginAt,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
   }
 }
 
